@@ -1,0 +1,998 @@
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import {
+  CLOCK_FACE_POSITION,
+  CLOCK_FACE_RADIUS,
+  GRAVITY,
+  SPAWN_POSITION,
+} from '../config/constants.js';
+const CONST_2 = 4.6;
+const CONST_3 = 5.1;
+const CONST_4 = 8.5;
+const CONST_5 = 0.13;
+const _vec18 = new Vector3(0, 1, 0);
+const _vec19 = new Vector3(0, 0, -1);
+const _vec20 = new Vector3();
+const _vec21 = new Vector3();
+const _vec22 = new Vector3();
+const _vec23 = new Vector3();
+const _vec24 = new Vector3();
+const _vec25 = new Vector3();
+const _vec26 = new Vector3();
+const _vec27 = new Vector3();
+const _vec28 = new Vector3();
+const _vec29 = new Vector3();
+const _vec30 = new Vector3();
+const _vec31 = new Vector3();
+const _vec32 = new Vector3();
+const _vec33 = new Vector3();
+const _vec34 = new Vector3();
+const _vec35 = new Vector3();
+const _vec36 = new Vector3();
+const _quat1 = new Quaternion();
+const _quat2 = new Quaternion();
+const _vec37 = new Vector3();
+const _vec38 = new Vector3();
+const _mat1 = new Matrix4();
+export class SpiderController {
+  constructor(t, e, n, i, r) {
+    this.rig = t;
+    this.collisionWorld = e;
+    this.focusPounce = n;
+    this.silkSystem = i;
+    this.grappleSystem = r;
+    this.pos = SPAWN_POSITION.clone();
+    this.vel = new Vector3();
+    this.surfaceNormal = _vec18.clone();
+    this.forward = _vec19.clone();
+    this.visualQuat = new Quaternion();
+    this.grounded = true;
+    this.currentSupport = null;
+    this.ridingGear = null;
+    this.lastCheckpoint = SPAWN_POSITION.clone();
+    this.lastCheckpointForward = _vec19.clone();
+    this.activeCheckpointId = null;
+    this.goalReached = false;
+    this.onGoalReached = null;
+    this.onRespawnVisual = null;
+    this.onCameraReset = null;
+    this.onScuttleStep = null;
+    this.onPounceLaunch = null;
+    this.onLand = null;
+    this.onNonStickSlip = null;
+    this.onSilkWeave = null;
+    this.onSwingLaunch = null;
+    this.onCheckpointActivated = null;
+    this.onPendulumImpact = null;
+    this.onTowerCompleted = null;
+    this.towerCompleted = false;
+    this.groundSpeed = 0;
+    this.airborneTime = 0;
+    this.coyoteTimer = 0;
+    this.edgeWrapCooldown = 0;
+    this.postGrappleAirDampTimer = 0;
+    this.nonStickSlipCount = 0;
+    this.silkWovenCount = 0;
+    this.fallCount = 0;
+    this._stepDistAccum = 0;
+    this.respawnPhase = 'none';
+    this.respawnTimer = 0;
+    this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
+    this._syncRigTransform(1);
+  }
+  get yaw() {
+    return Math.atan2(-this.forward.x, -this.forward.z);
+  }
+  set yaw(t) {
+    this.forward.set(-Math.sin(t), 0, -Math.cos(t));
+    this._orthogonalizeForward();
+  }
+  get isSwinging() {
+    return this.grappleSystem.isSwinging || this.grappleSystem.isZipping;
+  }
+  reset() {
+    this.pos.copy(SPAWN_POSITION);
+    this.vel.set(0, 0, 0);
+    this.surfaceNormal.copy(_vec18);
+    this.forward.copy(_vec19);
+    this.grounded = true;
+    this.currentSupport = null;
+    this.ridingGear = null;
+    this.lastCheckpoint.copy(SPAWN_POSITION);
+    this.lastCheckpointForward.copy(_vec19);
+    this.activeCheckpointId = null;
+    this.goalReached = false;
+    this.towerCompleted = false;
+    this.collisionWorld.setTowerUnlocked(false);
+    this.groundSpeed = 0;
+    this.airborneTime = 0;
+    this.coyoteTimer = 0;
+    this.edgeWrapCooldown = 0;
+    this.postGrappleAirDampTimer = 0;
+    this.nonStickSlipCount = 0;
+    this.silkWovenCount = 0;
+    this.fallCount = 0;
+    this._stepDistAccum = 0;
+    this.respawnPhase = 'none';
+    this.respawnTimer = 0;
+    this.focusPounce.cancel();
+    this.grappleSystem.reset();
+    this.silkSystem.reset();
+    if (this.onRespawnVisual) {
+      this.onRespawnVisual('none');
+    }
+    this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
+    this._syncRigTransform(1);
+  }
+  respawnAtLastCheckpoint() {
+    this._completeCheckpointRespawn();
+  }
+  triggerJump() {
+    if (this.goalReached || this.respawnPhase !== 'none') {
+      return false;
+    }
+    if (this.grappleSystem.isSwinging || this.grappleSystem.isZipping) {
+      this._releaseGrapple(true);
+      if (this.onPounceLaunch) {
+        this.onPounceLaunch();
+      }
+      return true;
+    }
+    if (this.grounded || this.coyoteTimer > 0) {
+      const n = this.surfaceNormal;
+      const moveLen = _vec25.lengthSq() > 0.01 ? 1 : 0;
+      const horizSpeed = moveLen ? 6.8 : 2.2;
+      const dirX = moveLen ? _vec25.x : this.forward.x;
+      const dirZ = moveLen ? _vec25.z : this.forward.z;
+
+      // Combine surface normal push (for crisp wall-jumps) with upward lift & forward momentum
+      this.vel.set(
+        n.x * 5.2 + dirX * horizSpeed,
+        Math.max(7.6, n.y * 8.4 + 2.2),
+        n.z * 5.2 + dirZ * horizSpeed,
+      );
+      this.pos.addScaledVector(n, 0.16);
+      this.grounded = false;
+      this.coyoteTimer = 0;
+      this.airborneTime = 0;
+      this.currentSupport = null;
+      this.ridingGear = null;
+      this.surfaceNormal.copy(_vec18);
+      const h = Math.hypot(this.vel.x, this.vel.z);
+      if (h > 0.25) {
+        this.forward.set(this.vel.x / h, 0, this.vel.z / h);
+      }
+      if (this.onPounceLaunch) {
+        this.onPounceLaunch();
+      }
+      return true;
+    }
+    return false;
+  }
+  beginPounceAim() {
+    this.triggerJump();
+  }
+  releasePounce() {}
+  cancelPounceAim() {
+    if (this.focusPounce.isActive) {
+      this.focusPounce.cancel();
+    }
+  }
+  triggerSilk() {
+    if (this.goalReached || this.respawnPhase !== 'none') {
+      return false;
+    }
+    const ok = this.silkSystem.triggerSilk(this.pos, this.surfaceNormal, this.grounded);
+    if (ok) {
+      this.silkWovenCount += 1;
+      if (this.onSilkWeave) {
+        this.onSilkWeave();
+      }
+    }
+    return ok;
+  }
+  beginSwing() {
+    if (this.goalReached || this.respawnPhase !== 'none') {
+      return false;
+    }
+    if (this.grappleSystem.isSwinging) {
+      return true;
+    }
+    const anchor = this.grappleSystem.attachSwing(this.pos);
+    if (!anchor) {
+      return false;
+    }
+    this.focusPounce.cancel();
+    const wasGrounded = this.grounded;
+    this.grounded = false;
+    this.coyoteTimer = 0;
+    this.airborneTime = 0;
+    this.postGrappleAirDampTimer = 0;
+    this.currentSupport = null;
+    this.ridingGear = null;
+    this.surfaceNormal.copy(_vec18);
+    if (wasGrounded) {
+      this.pos.y += 0.35;
+      this.vel.x += this.forward.x * 5.2;
+      this.vel.y = Math.max(this.vel.y, 2.2);
+      this.vel.z += this.forward.z * 5.2;
+    } else if (Math.hypot(this.vel.x, this.vel.z) < 3.5) {
+      this.vel.x += this.forward.x * 4.0;
+      this.vel.z += this.forward.z * 4.0;
+    }
+    if (this.onSwingLaunch) {
+      this.onSwingLaunch();
+    }
+    return true;
+  }
+  endSwing() {
+    if (this.grappleSystem.isSwinging) {
+      this._releaseGrapple(false);
+      return true;
+    }
+    return false;
+  }
+  triggerWebZip() {
+    if (this.goalReached || this.respawnPhase !== 'none') {
+      return false;
+    }
+    const anchor = this.grappleSystem.attachZip(this.pos);
+    if (!anchor) {
+      return false;
+    }
+    this.focusPounce.cancel();
+    this.grounded = false;
+    this.coyoteTimer = 0;
+    this.airborneTime = 0;
+    this.postGrappleAirDampTimer = 0;
+    this.currentSupport = null;
+    this.ridingGear = null;
+    this.surfaceNormal.copy(_vec18);
+    if (this.onSwingLaunch) {
+      this.onSwingLaunch();
+    }
+    return true;
+  }
+  triggerSwing() {
+    if (this.grappleSystem.isSwinging) {
+      this._releaseGrapple(true);
+      return true;
+    }
+    return this.beginSwing();
+  }
+  _releaseGrapple(boost = false) {
+    this.grappleSystem.detach();
+    if (boost) {
+      const horiz = Math.hypot(this.vel.x, this.vel.z);
+      const dirX = horiz > 0.5 ? this.vel.x / horiz : this.forward.x;
+      const dirZ = horiz > 0.5 ? this.vel.z / horiz : this.forward.z;
+      const targetSpeed = Math.min(15.5, Math.max(7.5, horiz * 1.18 + 2.5));
+      this.vel.x = dirX * targetSpeed;
+      this.vel.z = dirZ * targetSpeed;
+      this.vel.y = Math.max(this.vel.y + 4.8, 7.2);
+    }
+  }
+  update(t, e, n, i) {
+    if (this.respawnPhase !== 'none') {
+      this._stepRespawnTransition(t);
+      return;
+    }
+    if (this.edgeWrapCooldown > 0) {
+      this.edgeWrapCooldown = Math.max(0, this.edgeWrapCooldown - t);
+    }
+    if (this.grounded && this.ridingGear) {
+      const o = this.ridingGear;
+      const c = o.angularVelocity * e;
+      const l = this.pos.x - o.cx;
+      const h = this.pos.z - o.cz;
+      const u = Math.cos(c);
+      const d = Math.sin(c);
+      this.pos.x = o.cx + l * u + h * d;
+      this.pos.z = o.cz - l * d + h * u;
+      const f = this.forward.x;
+      const g = this.forward.z;
+      this.forward.x = f * u + g * d;
+      this.forward.z = -f * d + g * u;
+      this.forward.normalize();
+    }
+    this.focusPounce.update(
+      t,
+      this,
+      n.moveX,
+      n.moveZ,
+      i,
+      this.grounded && !this.grappleSystem.isSwinging && !this.goalReached,
+    );
+    const r = Math.min(1, Math.hypot(n.moveX, n.moveZ));
+    if (r > 0.08 && !this.goalReached) {
+      i.getBasisVectors(_vec20, _vec21, _vec22);
+      const o = this.grounded ? this.surfaceNormal : _vec18;
+      const c = Math.max(-1, Math.min(1, _vec21.dot(o)));
+      if (c > 0.9995) {
+        _vec23.copy(_vec22);
+        _vec24.copy(_vec20);
+      } else if (c < -0.9995) {
+        _vec23.copy(_vec22).addScaledVector(o, -_vec22.dot(o));
+        if (_vec23.lengthSq() < 1e-4) {
+          _vec23.copy(this.forward);
+        }
+        _vec23.normalize();
+        _vec24.copy(_vec20).addScaledVector(o, -_vec20.dot(o)).normalize();
+      } else {
+        _quat1.setFromUnitVectors(_vec21, o);
+        _vec23.copy(_vec22).applyQuaternion(_quat1).normalize();
+        _vec24.copy(_vec20).applyQuaternion(_quat1).normalize();
+      }
+      _vec25.copy(_vec24).multiplyScalar(n.moveX).addScaledVector(_vec23, -n.moveZ);
+      if (_vec25.lengthSq() > 1e-5) {
+        _vec25.normalize();
+      } else {
+        _vec25.set(0, 0, 0);
+      }
+    } else {
+      _vec25.set(0, 0, 0);
+    }
+    if (this.grounded) {
+      this.coyoteTimer = 0.14;
+    } else if (this.coyoteTimer > 0) {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - t);
+    }
+    if (this.grappleSystem.isZipping && this.grappleSystem.activeAnchor) {
+      this._stepWebZip(e);
+    } else if (this.grappleSystem.isSwinging && this.grappleSystem.activeAnchor) {
+      this._stepGrappleSwing(e, r);
+    } else if (this.focusPounce.isActive && this.grounded) {
+      this._stepFocusAim(t);
+    } else if (this.grounded) {
+      this._stepGrounded(e, r);
+    } else {
+      this._stepAirborne(e, r);
+    }
+    this._checkDiegeticCheckpoints();
+    if (!this.goalReached) {
+      _vec36.copy(this.pos).addScaledVector(this.surfaceNormal, 0.14);
+      const o = this.collisionWorld.checkPendulumHit(_vec36, 0.24);
+      if (o) {
+        this._triggerPendulumImpact(o.knockDir);
+        return;
+      }
+    }
+    if (this.pos.y < this.collisionWorld.shaftBounds.abyssY) {
+      this._triggerFallRespawn();
+      return;
+    }
+    this.silkSystem.update(t, this.pos, i.camera, this.grounded);
+    this.grappleSystem.updateAvailability(t, this.pos, i.camera);
+    this._syncRigTransform(1 - Math.exp(-15 * t));
+    this.rig.update(t, {
+      speed: this.groundSpeed,
+      grounded: this.grounded,
+      isFocusing: this.focusPounce.isActive,
+      isSwinging: this.grappleSystem.isSwinging || this.grappleSystem.isZipping,
+      velocityY: this.vel.y,
+    });
+    if (this.grappleSystem.isSwinging || this.grappleSystem.isZipping) {
+      this.rig.getSpinneretWorldPos(_vec32);
+      this.grappleSystem.updateTetherVisual(_vec32);
+    } else {
+      this.grappleSystem.updateTetherVisual(this.pos);
+    }
+    const a = this.grounded
+      ? null
+      : this.collisionWorld.sampleSurfaceBelow(this.pos.x, this.pos.y + 0.08, this.pos.z, CONST_5);
+    this.rig.updateShadow(this.pos, a, this.grounded, this.surfaceNormal);
+  }
+  _stepFocusAim(t) {
+    this.groundSpeed = 0;
+    _vec23
+      .copy(this.focusPounce.launchVel)
+      .addScaledVector(this.surfaceNormal, -this.focusPounce.launchVel.dot(this.surfaceNormal));
+    if (_vec23.lengthSq() > 0.04) {
+      _vec23.normalize();
+      this.forward.lerp(_vec23, Math.min(1, t * 16)).normalize();
+      this._orthogonalizeForward();
+    }
+    if (this.surfaceNormal.y > 0.7 && (this.ridingGear || this.currentSupport?.type === 'silk')) {
+      const e = this.collisionWorld.findSupport(
+        this.pos.x,
+        this.pos.y,
+        this.pos.z,
+        CONST_5,
+        0.3,
+        0.35,
+      );
+      if (e) {
+        this.pos.y = e.y;
+        this.currentSupport = e;
+        this.ridingGear = e.type === 'gear' ? e.ref : null;
+      } else {
+        this.grounded = false;
+        this.ridingGear = null;
+        this.focusPounce.cancel();
+      }
+    }
+  }
+  _stepGrounded(t, e) {
+    const n = this.currentSupport && this.currentSupport.type === 'silk';
+    const r = e * (n ? CONST_3 : CONST_2);
+    this.groundSpeed = r;
+    if (e <= 0.08) {
+      if (this.surfaceNormal.y > 0.7) {
+        const d = this.collisionWorld.findSupport(
+          this.pos.x,
+          this.pos.y,
+          this.pos.z,
+          CONST_5,
+          0.35,
+          0.32,
+        );
+        if (d) {
+          this.pos.y = d.y;
+          const f = d.type === 'box' ? d.ref : null;
+          if (!(
+            n &&
+            f &&
+            (this.pos.x < f.minX ||
+              this.pos.x > f.maxX ||
+              this.pos.z < f.minZ ||
+              this.pos.z > f.maxZ)
+          )) {
+            this.currentSupport = d;
+          }
+          this.ridingGear = d.type === 'gear' ? d.ref : null;
+          this._handleSupportEvents(d);
+        } else {
+          this._detachToFall(0, 0);
+        }
+      }
+      return;
+    }
+    this.forward.lerp(_vec25, Math.min(1, t * 15));
+    this._orthogonalizeForward();
+    const a = r * t;
+    this._stepDistAccum += a;
+    if (this._stepDistAccum >= 0.46 && ((this._stepDistAccum = 0), this.onScuttleStep)) {
+      const d = this.currentSupport?.surfaceMaterial || (this.ridingGear ? 'brass' : 'timber');
+      this.onScuttleStep(d);
+    }
+    if (this.edgeWrapCooldown <= 0) {
+      _vec26.copy(this.pos).addScaledVector(this.surfaceNormal, 0.16);
+      const d = this.collisionWorld.raycastBoxes(_vec26, _vec25, a + 0.24, 0);
+      if (d) {
+        if (d.climbable === false) {
+          this._deflectFromNonStick(d.point, d.normal, true);
+          return;
+        }
+        if (d.normal.dot(this.surfaceNormal) < 0.65) {
+          this._transitionToSurface(d.point, d.normal, d.ref, d.surfaceMaterial);
+          return;
+        }
+      }
+    }
+    _vec28.copy(this.pos).addScaledVector(_vec25, a);
+    const o = this.collisionWorld.shaftBounds;
+    _vec28.x = Math.max(o.minX, Math.min(o.maxX, _vec28.x));
+    _vec28.z = Math.max(o.minZ, Math.min(o.maxZ, _vec28.z));
+    if (
+      this.surfaceNormal.y > 0.7 &&
+      this.collisionWorld.isBlockedByBelfryParapet(_vec28.x, this.pos.y)
+    ) {
+      _vec28.z = Math.max(this.collisionWorld.belfryNorthParapet.minZ, _vec28.z);
+    }
+    let c = null;
+    if (
+      this.surfaceNormal.y > 0.7 &&
+      ((c = this.collisionWorld.findSupport(_vec28.x, _vec28.y, _vec28.z, CONST_5, 0.42, 0.32)),
+      c && (c.type === 'gear' || c.type === 'silk'))
+    ) {
+      this.pos.set(_vec28.x, c.y, _vec28.z);
+      this.vel.set(0, 0, 0);
+      this.surfaceNormal.copy(_vec18);
+      this.currentSupport = c;
+      this.ridingGear = c.type === 'gear' ? c.ref : null;
+      if (c.type === 'silk') {
+        const d = Math.min(1, t * 8.5);
+        this.pos.x += (c.snapX - this.pos.x) * d;
+        this.pos.z += (c.snapZ - this.pos.z) * d;
+      }
+      this._handleSupportEvents(c);
+      return;
+    }
+    _vec26.copy(_vec28).addScaledVector(this.surfaceNormal, 0.26);
+    _vec27.copy(this.surfaceNormal).negate();
+    const l = this.collisionWorld.raycastBoxes(_vec26, _vec27, 0.56, 0);
+    if (l) {
+      if (l.climbable === false) {
+        this._deflectFromNonStick(l.point, l.normal, true);
+        return;
+      }
+      if (l.normal.dot(this.surfaceNormal) > 0.7) {
+        this.pos.copy(l.point);
+        this.vel.set(0, 0, 0);
+        this.surfaceNormal.copy(l.normal);
+        this.currentSupport = {
+          type: 'box',
+          y: l.point.y,
+          ref: l.ref,
+          normal: l.normal,
+          surfaceMaterial: l.surfaceMaterial || 'timber',
+        };
+        this.ridingGear = null;
+        this._handleSupportEvents(this.currentSupport);
+        return;
+      }
+    }
+    let h = false;
+    if (n && !c && this.surfaceNormal.y > 0.7) {
+      const d = this.collisionWorld.findSupport(_vec28.x, _vec28.y, _vec28.z, 0.38, 0.32, 0.32);
+      if (d && d.type === 'box') {
+        c = d;
+        h = true;
+      }
+    }
+    if (n && c && c.type === 'box') {
+      const d = c.ref;
+      const f = Math.max(d.minX + 0.01, Math.min(d.maxX - 0.01, _vec28.x));
+      const g = Math.max(d.minZ + 0.01, Math.min(d.maxZ - 0.01, _vec28.z));
+      const v = _vec25.x * (f - _vec28.x) + _vec25.z * (g - _vec28.z);
+      this.vel.set(0, 0, 0);
+      this.surfaceNormal.copy(_vec18);
+      this.ridingGear = null;
+      if (h || v >= -1e-4) {
+        this.pos.set(f, c.y, g);
+        this.currentSupport = c;
+      } else {
+        this.pos.set(_vec28.x, c.y, _vec28.z);
+      }
+      this._handleSupportEvents(c);
+      return;
+    }
+    if (
+      !this.ridingGear &&
+      (!this.currentSupport || this.currentSupport.type === 'box') &&
+      this.edgeWrapCooldown <= 0
+    ) {
+      _vec29.copy(_vec28).addScaledVector(_vec25, 0.14).addScaledVector(this.surfaceNormal, -0.18);
+      _vec30.copy(_vec25).negate();
+      let d = this.collisionWorld.raycastBoxes(_vec29, _vec30, 0.72, 0);
+      if (!d) {
+        _vec29.copy(_vec28).addScaledVector(this.surfaceNormal, -0.2);
+        _vec30.copy(this.pos).addScaledVector(this.surfaceNormal, -0.2).sub(_vec29);
+        const f = _vec30.length();
+        if (f > 1e-4) {
+          _vec30.divideScalar(f);
+          d = this.collisionWorld.raycastBoxes(_vec29, _vec30, f + 0.45, 0);
+        }
+      }
+      if (d) {
+        if (d.climbable === false) {
+          this._deflectFromNonStick(d.point, d.normal, true);
+          return;
+        }
+        if (d.normal.dot(this.surfaceNormal) < 0.5) {
+          this._transitionToSurface(d.point, d.normal, d.ref, d.surfaceMaterial);
+          return;
+        }
+      }
+    }
+    this._detachToFall(_vec25.x * r * 0.72, _vec25.z * r * 0.72);
+  }
+  _deflectFromNonStick(t, e, n) {
+    const i = Math.abs(e.x) > 0.25 ? e.x : this.surfaceNormal.x;
+    const r = Math.abs(e.z) > 0.25 ? e.z : this.surfaceNormal.z;
+    if (n) {
+      this.pos.x += i * 0.22;
+      this.pos.y = Math.min(this.pos.y, t.y - (e.y < -0.5 ? 0.16 : 0.04));
+      this.pos.z += r * 0.22;
+      this.grounded = false;
+      this.airborneTime = 0;
+      this.currentSupport = null;
+      this.ridingGear = null;
+      this.surfaceNormal.copy(_vec18);
+      this._orthogonalizeForward();
+      this.vel.set(i * 2, -2.4, r * 2);
+    } else {
+      this.pos.copy(t).addScaledVector(e, 0.22);
+      this.grounded = false;
+      this.vel.x = i * 2.4;
+      this.vel.z = r * 2.4;
+      this.vel.y = Math.min(this.vel.y * 0.2, -1.9);
+    }
+    this.nonStickSlipCount += 1;
+    if (this.onNonStickSlip) {
+      this.onNonStickSlip();
+    }
+  }
+  _transitionToSurface(t, e, n, i = 'timber') {
+    if (Math.max(-1, Math.min(1, this.surfaceNormal.dot(e))) > -0.999) {
+      _quat1.setFromUnitVectors(this.surfaceNormal, e);
+      this.forward.applyQuaternion(_quat1);
+    }
+    this.surfaceNormal.copy(e).normalize();
+    this._orthogonalizeForward();
+    this.pos.copy(t);
+    this.vel.set(0, 0, 0);
+    this.grounded = true;
+    this.ridingGear = null;
+    this.edgeWrapCooldown = 0.065;
+    this.currentSupport = {
+      type: 'box',
+      y: t.y,
+      ref: n,
+      normal: this.surfaceNormal.clone(),
+      surfaceMaterial: i,
+    };
+    this._handleSupportEvents(this.currentSupport);
+  }
+  _detachToFall(t, e) {
+    this.grounded = false;
+    this.airborneTime = 0;
+    this.currentSupport = null;
+    this.ridingGear = null;
+    this.surfaceNormal.copy(_vec18);
+    this._orthogonalizeForward();
+    this.vel.set(t, -0.5, e);
+  }
+  _stepAirborne(t, e) {
+    this.groundSpeed = 0;
+    this.airborneTime += t;
+    if (this.postGrappleAirDampTimer > 0) {
+      this.postGrappleAirDampTimer = Math.max(0, this.postGrappleAirDampTimer - t);
+    }
+    if (e > 0.08) {
+      const a = this.postGrappleAirDampTimer > 0 && _vec25.z < 0 ? 0.2 : 1;
+      this.vel.x += _vec25.x * CONST_4 * e * t;
+      this.vel.z += _vec25.z * CONST_4 * a * e * t;
+      if (this.postGrappleAirDampTimer > 0) {
+        this.vel.z = Math.max(this.vel.z, -6.2);
+      }
+      const o = Math.hypot(this.vel.x, this.vel.z);
+      if (o > 10.5) {
+        this.vel.x = (this.vel.x / o) * 10.5;
+        this.vel.z = (this.vel.z / o) * 10.5;
+      }
+      this.forward.lerp(_vec25, Math.min(1, t * 8));
+      this.forward.y = 0;
+      if (this.forward.lengthSq() > 1e-4) {
+        this.forward.normalize();
+      }
+    }
+    _vec33.copy(this.pos);
+    const n = this.vel.y;
+    this.vel.y = Math.max(this.vel.y + GRAVITY * t, -26);
+    const i = 0.5 * (n + this.vel.y);
+    this.pos.x += this.vel.x * t;
+    this.pos.y += i * t;
+    this.pos.z += this.vel.z * t;
+    const r = this.collisionWorld.shaftBounds;
+    this.pos.x = Math.max(r.minX, Math.min(r.maxX, this.pos.x));
+    this.pos.z = Math.max(r.minZ, Math.min(r.maxZ, this.pos.z));
+    if (this.airborneTime >= 0.08) {
+      _vec34.subVectors(this.pos, _vec33);
+      const a = _vec34.length();
+      if (a > 1e-4) {
+        _vec35.copy(_vec34).divideScalar(a);
+        const o = this.collisionWorld.raycastSurface(_vec33, _vec35, a + 0.16, 0.14);
+        if (o && _vec35.dot(o.normal) < 0.15 && (o.type !== 'gear' || o.distance <= a + 0.01)) {
+          if (o.climbable === false) {
+            this._deflectFromNonStick(o.point, o.normal, false);
+            return;
+          }
+          const c = Math.min(1, this.vel.length() / 14);
+          const l =
+            o.surfaceMaterial ||
+            (o.type === 'gear' ? 'brass' : o.type === 'silk' ? 'silk' : 'timber');
+          this.pos.copy(o.point);
+          this.surfaceNormal.copy(o.normal).normalize();
+          _vec23
+            .copy(this.vel)
+            .addScaledVector(this.surfaceNormal, -this.vel.dot(this.surfaceNormal));
+          if (_vec23.lengthSq() > 0.09) {
+            this.forward.copy(_vec23).normalize();
+          }
+          this._orthogonalizeForward();
+          this.vel.set(0, 0, 0);
+          this.grounded = true;
+          this.airborneTime = 0;
+          this.postGrappleAirDampTimer = 0;
+          this.currentSupport = {
+            type: o.type,
+            y: o.point.y,
+            ref: o.ref,
+            normal: this.surfaceNormal.clone(),
+            snapX: o.snapX,
+            snapZ: o.snapZ,
+            surfaceMaterial: l,
+          };
+          this.ridingGear = o.type === 'gear' ? o.ref : null;
+          this.rig.triggerLandPulse(c);
+          if (this.onLand) {
+            this.onLand(l, c);
+          }
+          this._handleSupportEvents(this.currentSupport);
+          return;
+        }
+      }
+    }
+    if (this.vel.y <= 2) {
+      const a = this.collisionWorld.findSupport(
+        this.pos.x,
+        this.pos.y,
+        this.pos.z,
+        CONST_5 + 0.03,
+        0.44,
+        0.38,
+      );
+      const o =
+        a &&
+        a.type === 'gear' &&
+        this.vel.y <= 0.15 &&
+        _vec33.y >= a.y - 0.02 &&
+        this.pos.y <= a.y + 0.015 &&
+        (this.airborneTime < 0.08 ? this.pos.y >= a.y - 0.25 : this.pos.y >= a.y - 0.02) &&
+        this.collisionWorld.isPointOnGear(a.ref, this.pos.x, this.pos.z, 0.14);
+      const c = a && a.type !== 'gear' && _vec33.y >= a.y - 0.44 && this.pos.y <= a.y + 0.34;
+      if (o || c) {
+        const l = Math.min(1, Math.abs(this.vel.y) / 14);
+        const h =
+          a.surfaceMaterial ||
+          (a.type === 'gear' ? 'brass' : a.type === 'silk' ? 'silk' : 'timber');
+        this.pos.y = a.y;
+        this.vel.set(0, 0, 0);
+        this.surfaceNormal.copy(_vec18);
+        this._orthogonalizeForward();
+        this.grounded = true;
+        this.airborneTime = 0;
+        this.postGrappleAirDampTimer = 0;
+        this.currentSupport = a;
+        this.ridingGear = a.type === 'gear' ? a.ref : null;
+        this.rig.triggerLandPulse(l);
+        if (this.onLand) {
+          this.onLand(h, l);
+        }
+        this._handleSupportEvents(a);
+      }
+    }
+    if (!this.grounded) {
+      const a = this.pos.z;
+      this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
+      const o = this.collisionWorld.belfryNorthParapet;
+      if (
+        o &&
+        a < o.minZ &&
+        this.pos.z >= o.minZ &&
+        this.collisionWorld.isBlockedByBelfryParapet(this.pos.x, this.pos.y)
+      ) {
+        this.vel.z = Math.max(0, this.vel.z);
+      }
+    }
+  }
+  _stepGrappleSwing(dt, moveMag) {
+    const anchor = this.grappleSystem.activeAnchor;
+    this.grappleSystem.swingElapsed += dt;
+    this.groundSpeed = 0;
+
+    // Gravity pulls down; player stick/WASD pumps tangential momentum in camera basis
+    this.vel.y += GRAVITY * 0.92 * dt;
+    if (moveMag > 0.08) {
+      const pump = 13.5 * moveMag * dt;
+      this.vel.x += _vec25.x * pump;
+      this.vel.z += _vec25.z * pump;
+    }
+
+    // Gentle air drag to keep top swing speed controllable
+    const drag = Math.max(0, 1 - 0.14 * dt);
+    this.vel.x *= drag;
+    this.vel.z *= drag;
+
+    this.pos.x += this.vel.x * dt;
+    this.pos.y += this.vel.y * dt;
+    this.pos.z += this.vel.z * dt;
+
+    // Subtle ground-clearance reel-in so you don't scrape cobbles at bottom of arc
+    const below = this.collisionWorld.sampleSurfaceBelow(
+      this.pos.x,
+      this.pos.y + 0.2,
+      this.pos.z,
+      CONST_5,
+    );
+    if (below && this.pos.y - below.y < 1.1 && this.grappleSystem.ropeLength > 3.6) {
+      this.grappleSystem.ropeLength = Math.max(3.6, this.grappleSystem.ropeLength - 4.5 * dt);
+    }
+
+    // 3D pendulum constraint
+    _vec31.subVectors(this.pos, anchor);
+    const dist = _vec31.length();
+    if (dist > this.grappleSystem.ropeLength && dist > 0.001) {
+      _vec31.divideScalar(dist);
+      this.pos.copy(anchor).addScaledVector(_vec31, this.grappleSystem.ropeLength);
+      const radialVel = this.vel.dot(_vec31);
+      if (radialVel > 0) {
+        this.vel.addScaledVector(_vec31, -radialVel);
+      }
+    }
+
+    // Keep within world bounds and resolve wall collisions
+    const bounds = this.collisionWorld.shaftBounds;
+    this.pos.x = Math.max(bounds.minX, Math.min(bounds.maxX, this.pos.x));
+    this.pos.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, this.pos.z));
+    this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
+
+    const horiz = Math.hypot(this.vel.x, this.vel.z);
+    if (horiz > 0.4) {
+      _vec23.set(this.vel.x / horiz, 0, this.vel.z / horiz);
+      this.forward.lerp(_vec23, Math.min(1, dt * 10)).normalize();
+    }
+  }
+  _stepWebZip(dt) {
+    const anchor = this.grappleSystem.activeAnchor;
+    this.grappleSystem.zipElapsed += dt;
+    this.groundSpeed = 0;
+
+    _vec31.subVectors(anchor, this.pos);
+    const dist = _vec31.length();
+    const zipSpeed = 24;
+    const step = zipSpeed * dt;
+
+    if (dist <= step + 0.35 || this.grappleSystem.zipElapsed > 1.35) {
+      // Snap cleanly onto the destination surface normal
+      const normal = this.grappleSystem.activeNormal;
+      this.pos.copy(anchor).addScaledVector(normal, 0.04);
+      this.surfaceNormal.copy(normal).normalize();
+      this._orthogonalizeForward();
+      this.vel.set(0, 0, 0);
+      this.grounded = true;
+      this.airborneTime = 0;
+      this.currentSupport = {
+        type: 'box',
+        y: this.pos.y,
+        ref: null,
+        normal: this.surfaceNormal.clone(),
+        surfaceMaterial: 'stone',
+      };
+      this.ridingGear = null;
+      this.grappleSystem.detach();
+      this.rig.triggerLandPulse(0.75);
+      if (this.onLand) {
+        this.onLand('stone', 0.75);
+      }
+      return;
+    }
+
+    _vec31.divideScalar(dist);
+    this.vel.copy(_vec31).multiplyScalar(zipSpeed);
+    this.pos.addScaledVector(_vec31, step);
+    const horiz = Math.hypot(_vec31.x, _vec31.z);
+    if (horiz > 0.15) {
+      _vec23.set(_vec31.x / horiz, 0, _vec31.z / horiz);
+      this.forward.lerp(_vec23, Math.min(1, dt * 14)).normalize();
+    }
+  }
+  _checkDiegeticCheckpoints() {
+    const t = this.collisionWorld.checkpoints;
+    for (let e = 0; e < t.length; e++) {
+      const n = t[e];
+      if (this.pos.distanceTo(n.pos) <= n.radius && Math.abs(this.pos.y - n.pos.y) <= 2.4) {
+        const i = n.activate();
+        this.lastCheckpoint.copy(n.spawnPos);
+        this.lastCheckpointForward.copy(n.spawnForward);
+        this.activeCheckpointId = n.id;
+        if (i && this.onCheckpointActivated) {
+          this.onCheckpointActivated(n.id);
+        }
+      }
+    }
+  }
+  _handleSupportEvents(t) {
+    if (
+      t.type === 'box' &&
+      t.ref &&
+      t.ref.isGoal &&
+      this.surfaceNormal.y > 0.7 &&
+      !this.towerCompleted &&
+      Math.hypot(this.pos.x - CLOCK_FACE_POSITION.x, this.pos.z - CLOCK_FACE_POSITION.z) <=
+        CLOCK_FACE_RADIUS
+    ) {
+      this.towerCompleted = true;
+      this.collisionWorld.setTowerUnlocked(true);
+      this.lastCheckpoint.copy(CLOCK_FACE_POSITION).setY(16.5);
+      this.lastCheckpointForward.set(0, 0, -1);
+      if (this.onTowerCompleted) {
+        this.onTowerCompleted();
+      }
+    }
+  }
+  _triggerPendulumImpact(t) {
+    this.fallCount += 1;
+    this.respawnPhase = 'impact';
+    this.respawnTimer = 0.36;
+    this.grounded = false;
+    this.ridingGear = null;
+    this.currentSupport = null;
+    this.focusPounce.cancel();
+    this.grappleSystem.detach();
+    this.vel.copy(t).multiplyScalar(9.2);
+    this.vel.y = Math.max(this.vel.y, 4);
+    if (this.onRespawnVisual) {
+      this.onRespawnVisual('impact');
+    }
+    if (this.onPendulumImpact) {
+      this.onPendulumImpact();
+    }
+  }
+  _triggerFallRespawn() {
+    this.fallCount += 1;
+    this.respawnPhase = 'fade';
+    this.respawnTimer = 0.24;
+    this.grounded = false;
+    this.ridingGear = null;
+    this.currentSupport = null;
+    this.focusPounce.cancel();
+    this.grappleSystem.detach();
+    if (this.onRespawnVisual) {
+      this.onRespawnVisual('fade');
+    }
+  }
+  _stepRespawnTransition(t) {
+    this.respawnTimer -= t;
+    if (this.respawnPhase === 'impact') {
+      this.vel.y += GRAVITY * t;
+      this.pos.addScaledVector(this.vel, t);
+      this._syncRigTransform(Math.min(1, t * 12));
+    }
+    if (this.respawnTimer <= 0) {
+      this._completeCheckpointRespawn();
+    }
+  }
+  _completeCheckpointRespawn() {
+    this.respawnPhase = 'none';
+    this.respawnTimer = 0;
+    this.pos.copy(this.lastCheckpoint);
+    this.vel.set(0, 0, 0);
+    this.surfaceNormal.copy(_vec18);
+    this.forward.copy(this.lastCheckpointForward).normalize();
+    this.grounded = true;
+    this.airborneTime = 0;
+    this.edgeWrapCooldown = 0;
+    this.postGrappleAirDampTimer = 0;
+    this.currentSupport = null;
+    this.ridingGear = null;
+    this.focusPounce.cancel();
+    this.grappleSystem.detach();
+    this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
+    this._syncRigTransform(1);
+    this.rig.triggerLandPulse(0.7);
+    if (this.onCameraReset) {
+      this.onCameraReset(this.pos, this.surfaceNormal, this.forward);
+    }
+    if (this.onRespawnVisual) {
+      this.onRespawnVisual('none');
+    }
+  }
+  _orthogonalizeForward() {
+    this.forward.addScaledVector(this.surfaceNormal, -this.forward.dot(this.surfaceNormal));
+    if (this.forward.lengthSq() < 1e-5) {
+      if (Math.abs(this.surfaceNormal.y) < 0.9) {
+        this.forward.set(0, 1, 0).addScaledVector(this.surfaceNormal, -this.surfaceNormal.y);
+      } else {
+        this.forward.set(0, 0, -1).addScaledVector(this.surfaceNormal, this.surfaceNormal.z);
+      }
+    }
+    this.forward.normalize();
+  }
+  _computeTargetQuat(t, e, n) {
+    _vec38.copy(e).negate().normalize();
+    _vec37.crossVectors(t, _vec38).normalize();
+    _mat1.makeBasis(_vec37, t, _vec38);
+    n.setFromRotationMatrix(_mat1).normalize();
+  }
+  _syncRigTransform(t) {
+    this._computeTargetQuat(this.surfaceNormal, this.forward, _quat2);
+    if (t >= 0.999) {
+      this.visualQuat.copy(_quat2);
+    } else {
+      this.visualQuat.slerp(_quat2, t).normalize();
+    }
+    this.rig.root.position.copy(this.pos);
+    this.rig.root.quaternion.copy(this.visualQuat);
+  }
+}

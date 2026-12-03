@@ -1,0 +1,402 @@
+import './styles.css';
+import {
+  ACESFilmicToneMapping,
+  HalfFloatType,
+  PMREMGenerator,
+  PerspectiveCamera,
+  SRGBColorSpace,
+  Scene,
+  Vector2,
+  WebGLRenderTarget,
+  WebGLRenderer,
+} from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GrappleSystem } from './abilities/GrappleSystem.js';
+import { SilkSystem } from './abilities/SilkSystem.js';
+import { AudioEngine } from './audio/AudioEngine.js';
+import { FollowCamera } from './camera/FollowCamera.js';
+import { GOAL_ELEVATION } from './config/constants.js';
+import { ImpactParticles } from './fx/ImpactParticles.js';
+import { CollisionWorld } from './physics/CollisionWorld.js';
+import { createMaterialPalette } from './render/materials.js';
+import { FocusPounce } from './spider/FocusPounce.js';
+import { SpiderController } from './spider/SpiderController.js';
+import { SpiderRig } from './spider/SpiderRig.js';
+import { SettingsStore } from './state/SettingsStore.js';
+import { DemoShell } from './ui/DemoShell.js';
+import { Hud } from './ui/Hud.js';
+import { buildClockworkTown } from './world/clockworkTown.js';
+import { buildCollectiblesSystem } from './world/collectibles.js';
+function bootstrap() {
+  const s = document.getElementById('game-canvas');
+  const t = document.getElementById('respawn-overlay');
+  const e = new SettingsStore();
+  const n = () => (e.get('graphicsProfile') === 'smooth' ? 1 : 1.5);
+  const i = new WebGLRenderer({
+    canvas: s,
+    antialias: true,
+    powerPreference: 'high-performance',
+    alpha: false,
+  });
+  i.setPixelRatio(Math.min(window.devicePixelRatio || 1, n()));
+  i.setSize(window.innerWidth, window.innerHeight, false);
+  i.toneMapping = ACESFilmicToneMapping;
+  i.toneMappingExposure = 1.08;
+  i.outputColorSpace = SRGBColorSpace;
+  const r = new Scene();
+  const a = new PMREMGenerator(i);
+  r.environment = a.fromScene(new RoomEnvironment(), 0.04).texture;
+  r.environmentIntensity = 0.62;
+  a.dispose();
+  const o = new PerspectiveCamera(
+    68,
+    window.innerWidth / Math.max(1, window.innerHeight),
+    0.12,
+    420,
+  );
+  const c = new WebGLRenderTarget(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), {
+    type: HalfFloatType,
+  });
+  const l = new EffectComposer(i, c);
+  l.addPass(new RenderPass(r, o));
+  const h = new UnrealBloomPass(
+    new Vector2(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight)),
+    0.34,
+    0.3,
+    1.04,
+  );
+  l.addPass(h);
+  l.addPass(new OutputPass());
+  let u = e.get('graphicsProfile') !== 'smooth';
+  const d = createMaterialPalette();
+  const f = new CollisionWorld();
+  const g = buildClockworkTown(r, d, f);
+  const v = { resetCheckpoints() {}, update() {} };
+  const m = { update() {} };
+  if (typeof g.setDustDensity == 'function') {
+    g.setDustDensity(e.get('graphicsProfile') === 'smooth' ? 0.5 : 1);
+  }
+  const p = new SpiderRig(d);
+  r.add(p.root);
+  r.add(p.shadowMesh);
+  const S = new FocusPounce(r, f);
+  const y = new SilkSystem(r, d, f);
+  const _ = new GrappleSystem(r, d, f);
+  const C = new SpiderController(p, f, S, y, _);
+  const E = new AudioEngine();
+  E.setMasterVolume(e.get('masterVolume'));
+  E.setAmbienceVolume(e.get('ambienceVolume'));
+  const R = new ImpactParticles(r);
+  C.onScuttleStep = (X) => E.playScuttleStep(X);
+  C.onPounceLaunch = () => {
+    E.playPounceLaunch();
+    R.emitBurst(C.pos, 'stone', 6, 1.8, C.surfaceNormal);
+  };
+  C.onLand = (X, Z) => {
+    E.playLand(X, Z);
+    R.emitBurst(C.pos, X, Math.round(6 + Z * 6), 2 + Z * 1.4, C.surfaceNormal);
+  };
+  C.onNonStickSlip = () => E.playNonStickSlip();
+  C.onSilkWeave = () => {
+    E.playSilkWeave();
+    R.emitBurst(C.pos, 'silk', 8, 2.2);
+  };
+  C.onSwingLaunch = () => {
+    E.playSwingLaunch();
+    R.emitBurst(C.pos, 'brass', 8, 2.5);
+  };
+  C.onCheckpointActivated = () => E.playCheckpointChime();
+  C.onPendulumImpact = () => E.playPendulumImpact();
+  let collectibles = null;
+  const b = new FollowCamera(o, f, {
+    cameraMode: e.get('cameraMode'),
+  });
+  C.onRespawnVisual = (X) => {
+    if (t) {
+      t.classList.toggle('is-fade', X === 'fade');
+      t.classList.toggle('is-impact', X === 'impact');
+    }
+  };
+  C.onCameraReset = (X, Z, ot) => {
+    b.snapToStart(X, Z, ot);
+  };
+  let x = 0;
+  let P = 0;
+  let F = 0;
+  let N = false;
+  let q = null;
+  collectibles = buildCollectiblesSystem({
+    scene: r,
+    palette: d,
+    collisionWorld: f,
+    settingsStore: e,
+    audio: E,
+    particles: R,
+    onAllClocksRestored: () => {
+      if (q && q.state === 'PLAYING') {
+        q.showVictory({
+          elapsedSec: x,
+          silkWoven: C.silkWovenCount,
+          falls: C.fallCount,
+        });
+      }
+    },
+  });
+  const D = collectibles;
+  const $ = new Hud({
+    canvas: s,
+    onPounceDown: () => C.triggerJump(),
+    onPounceUp: () => C.releasePounce(),
+    onPounceCancel: () => C.cancelPounceAim(),
+    onSilkTap: () => C.triggerSilk(),
+    onSwingTap: () => C.triggerSwing(),
+    onSwingDown: () => C.beginSwing(),
+    onSwingUp: () => C.endSwing(),
+    onWebZip: () => C.triggerWebZip(),
+    onSenseTap: () => collectibles.triggerSense(C.pos),
+    onOrbitDelta: (X, Z) => b.orbitBy(X, Z),
+    onToggleMute: () => E.toggleMute(),
+    onPauseTap: () => {
+      if (q) {
+        q.handlePauseOrBack();
+      }
+    },
+  });
+  $.setMutedState(E.isMuted);
+  $.setTouchLayout(e.get('touchLayout'));
+  $.setGameplayVisible(false);
+  $.setEnabled(false);
+  E._onMuteSync = (X) => $.setMutedState(X);
+  const U = document.getElementById('game-root');
+  const Y = () => {
+    const X = Math.max(1, U ? U.clientWidth : window.innerWidth);
+    const Z = Math.max(1, U ? U.clientHeight : window.innerHeight);
+    i.setPixelRatio(Math.min(window.devicePixelRatio || 1, n()));
+    i.setSize(X, Z, false);
+    l.setSize(X, Z);
+    h.resolution.set(X, Z);
+    b.applyViewport(X, Z);
+  };
+  const B = () => {
+    C.reset();
+    v.resetCheckpoints();
+    x = 0;
+    $.clearInputs();
+    const counts = collectibles.getCounts();
+    $.update({
+      elevation: C.pos.y,
+      elapsedSec: 0,
+      silkCount: y.activeCount,
+      silkReady: y.isReady,
+      swingReady: _.isReady,
+      focusActive: false,
+      clocksRestored: counts.clocksRestored,
+      totalClocks: counts.totalClocks,
+      sparksCollected: counts.sparksCollected,
+      totalSparks: counts.totalSparks,
+    });
+  };
+  q = new DemoShell({
+    settingsStore: e,
+    audio: E,
+    onAscend: () => {
+      B();
+      N = false;
+      $.setGameplayVisible(false);
+      $.setEnabled(false);
+      b.startEntryGlide(C.pos, C.surfaceNormal, C.forward);
+    },
+    onPauseChange: (X) => {
+      if (X) {
+        S.cancel();
+        $.setEnabled(false);
+      } else {
+        $.setGameplayVisible(true);
+        $.setEnabled(true);
+      }
+    },
+    onLastCheckpoint: () => {
+      C.respawnAtLastCheckpoint();
+      $.setGameplayVisible(true);
+      $.setEnabled(true);
+    },
+    onRestartAscent: () => {
+      B();
+      b.snapToStart(C.pos, C.surfaceNormal, C.forward);
+      $.setGameplayVisible(true);
+      $.setEnabled(true);
+    },
+    onReturnToTitle: () => {
+      B();
+      $.setGameplayVisible(false);
+      $.setEnabled(false);
+      P = 0;
+      b.updateTitleOrbit(0);
+    },
+    onSettingsChange: (X, Z) => {
+      if (X === 'cameraMode') {
+        b.setMode(Z);
+        $.setRollComfort(b.rollComfortIntensity);
+      } else if (X === 'masterVolume') {
+        E.setMasterVolume(Z);
+      } else if (X === 'ambienceVolume') {
+        E.setAmbienceVolume(Z);
+      } else if (X === 'graphicsProfile') {
+        u = Z !== 'smooth';
+        if (typeof g.setDustDensity == 'function') {
+          g.setDustDensity(Z === 'smooth' ? 0.5 : 1);
+        }
+        Y();
+      } else if (X === 'touchLayout') {
+        $.setTouchLayout(Z);
+      }
+    },
+  });
+  C.onTowerCompleted = () => {
+    e.markTowerCompleted();
+    E.playSummitBell();
+  };
+  window.addEventListener('resize', Y);
+  window.addEventListener('orientationchange', () => setTimeout(Y, 80));
+  if (typeof ResizeObserver !== 'undefined' && U) {
+    new ResizeObserver(Y).observe(U);
+  }
+  Y();
+  b.updateTitleOrbit(0);
+  window.__SPINDLE__ = {
+    scene: r,
+    camera: o,
+    renderer: i,
+    spider: C,
+    collisionWorld: f,
+    focusPounce: S,
+    silkSystem: y,
+    grappleSystem: _,
+    followCamera: b,
+    hud: $,
+    tower: g,
+    level: v,
+    exterior: m,
+    expansion: D,
+    collectibles,
+    audio: E,
+    settingsStore: e,
+    demoShell: q,
+    GOAL_ELEVATION: GOAL_ELEVATION,
+    getRunElapsedSec: () => x,
+  };
+  let tt = performance.now();
+  function nt(X) {
+    requestAnimationFrame(nt);
+    const Z = Math.min(0.05, Math.max(0.001, (X - tt) / 1e3));
+    tt = X;
+    const ot = q.state;
+    if (ot === 'TITLE') {
+      P += Z;
+      f.stepGears(Z);
+      g.update(Z);
+      v.update(Z);
+      b.updateTitleOrbit(P);
+      E.update(Z, {
+        timeScale: 1,
+        focusActive: false,
+        pendulumDist: 99,
+        pendulumSpeed: 0,
+      });
+    } else if (ot === 'ENTRY_GLIDE') {
+      f.stepGears(Z);
+      g.update(Z);
+      v.update(Z);
+      const I = b.stepEntryGlide(Z);
+      if (!N && b._entryElapsed >= 0.7) {
+        N = true;
+        $.setGameplayVisible(true);
+      }
+      const O = f.pendulumHazard;
+      E.update(Z, {
+        timeScale: 1,
+        focusActive: false,
+        pendulumDist: O.active ? C.pos.distanceTo(O.bob) : 99,
+        pendulumSpeed: O.active ? O.bobVel.length() : 0,
+      });
+      const counts = collectibles.getCounts();
+      $.update({
+        elevation: C.pos.y,
+        elapsedSec: 0,
+        silkCount: y.activeCount,
+        silkReady: y.isReady,
+        swingReady: _.isReady,
+        focusActive: false,
+        clocksRestored: counts.clocksRestored,
+        totalClocks: counts.totalClocks,
+        sparksCollected: counts.sparksCollected,
+        totalSparks: counts.totalSparks,
+      });
+      if (I) {
+        q.completeEntryGlide();
+        $.setGameplayVisible(true);
+        $.setEnabled(true);
+      }
+    } else if (ot === 'PLAYING') {
+      const I = Z * S.timeScale;
+      x += Z;
+      f.stepGears(I);
+      g.update(I);
+      v.update(I);
+      m.update(I);
+      D.update(I, C.pos);
+      R.update(Z);
+      C.update(Z, I, $.input, b);
+      b.update(Z, C, S, $.isOrbiting);
+      const O = f.pendulumHazard;
+      E.update(Z, {
+        timeScale: S.timeScale,
+        focusActive: S.isActive,
+        pendulumDist: O.active ? C.pos.distanceTo(O.bob) : 99,
+        pendulumSpeed: O.active ? O.bobVel.length() : 0,
+      });
+      const counts = collectibles.getCounts();
+      $.update({
+        elevation: C.pos.y,
+        elapsedSec: x,
+        silkCount: y.activeCount,
+        silkReady: y.isReady,
+        swingReady: _.isReady,
+        focusActive: S.isActive,
+        rollComfort: b.rollComfortIntensity,
+        clocksRestored: counts.clocksRestored,
+        totalClocks: counts.totalClocks,
+        sparksCollected: counts.sparksCollected,
+        totalSparks: counts.totalSparks,
+      });
+    } else {
+      if (ot !== 'PAUSED') {
+        if (ot === 'VICTORY') {
+          F += Z;
+          f.stepGears(Z);
+          g.update(Z);
+          v.update(Z);
+          m.update(Z);
+          b.updateVictoryOrbit(Z, F, C.pos);
+          E.update(Z, {
+            timeScale: 1,
+            focusActive: false,
+            pendulumDist: 99,
+            pendulumSpeed: 0,
+          });
+        }
+      }
+    }
+    if (u) {
+      l.render();
+    } else {
+      i.render(r, o);
+    }
+  }
+  requestAnimationFrame(nt);
+}
+bootstrap();

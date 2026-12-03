@@ -1,27 +1,37 @@
-# SPINDLE — The Clockmaker's Tower
+# SPINDLE — The Clockwork Town
 
-A 3D vertical-ascent browser game set inside a Victorian Clockmaker's Tower. Play as a nimble jumping spider—wrap 360° around weathered timber beams, weave taut silk bridges between brass pins, swing past clockwork pendulums, and reach the **XII Clock Face** at 16.5m.
+A mobile-first 3D open-world exploration game built with Three.js. Play as a tiny jumping spider navigating a twilight Victorian Clockwork Town—wrap 360° around brickwork and eaves, swing and web-zip off streetlamps and rooftops, weave freeform silk bridges anywhere, and restore all **4 district clocks** by finding the Brass Mainsprings tucked inside clockwork puzzle pockets.
 
-## Playing
+## Live Demo
 
-Open `index.html` in any modern browser with WebGL enabled, or serve it locally:
+Play at **https://sevan-11.github.io/Spindle/**
+
+## Development & Build
 
 ```bash
-python3 -m http.server 8000
+npm install
+npm run dev      # Start local Vite dev server
+npm run build    # Build standalone single-file dist/index.html
+npm run preview  # Preview production build locally
 ```
-
-Then visit `http://localhost:8000`.
 
 ## Controls
 
 | Action | Desktop | Touch / Mobile |
 | --- | --- | --- |
-| **Scuttle & Wrap** | `WASD` + Drag Mouse | Thumbstick + Drag View |
-| **Hunter's Focus (Pounce)** | Hold / Release `Space` | Hold / Release `POUNCE` |
-| **Silk Bridge** | `Q` near brass pins | Tap `SILK` near pins |
-| **Grapple Swing** | `E` under overhead hooks | Tap `SWING` under hook |
+| **Scuttle & Wrap 360°** | `WASD` / Arrows + Drag Mouse | Left Thumbstick + Drag View |
+| **Free Jump / Swing Launch** | `Space` | Tap `JUMP` |
+| **Web-Swing & Web-Zip** | Hold `Shift` / `E` / `F` to Swing · Tap to Web-Zip | Hold `SWING` to Swing · Quick-Tap to Web-Zip |
+| **Freeform Silk Bridge** | Press `Q` twice (up to 6 active) | Tap `SILK` twice (up to 6 active) |
+| **Spider-Sense Pulse** | `R` or `Tab` | Tap Compass icon in top HUD |
 | **Pause** | `Esc` | Pause button |
 
 ## Project Structure
 
-- `index.html` — Self-contained standalone build (HTML, CSS, Three.js, and game logic).
+- `index.html` — Application shell and horological HUD/overlays
+- `src/main.js` — Renderer (`ACESFilmicToneMapping`, `RoomEnvironment` IBL, selective HDR `UnrealBloomPass` + `OutputPass`) and main loop
+- `src/world/clockworkTown.js` — Twilight sky dome, Central Square, Market Plaza, Clockmaker's Alley, Lantern Rooftops, Grand Spire, instanced streetlamps, and skyline ring
+- `src/world/collectibles.js` — 4 district Mainspring puzzle pockets (with oiled-iron hazards), 24 Luminous Sparks, and Spider-Sense beacon
+- `src/spider/` — Articulated spider rig and 360° surface-crawling + free jump/swing/zip controller
+- `src/abilities/` — Smart-assist raycast web-swinging/zipping (`GrappleSystem.js`) and freeform hybrid silk bridges (`SilkSystem.js`)
+- `src/physics/CollisionWorld.js` — Spatial-hash accelerated AABB, gear, and silk bridge collision

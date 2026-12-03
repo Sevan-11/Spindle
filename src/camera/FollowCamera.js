@@ -1,0 +1,529 @@
+import { MathUtils, Matrix4, Quaternion, Raycaster, Vector3 } from 'three';
+const _vec42 = new Vector3(0, 1, 0);
+const _vec43 = new Vector3(1, 0, 0);
+const _vec44 = new Vector3(0, 1, 0);
+const _vec45 = new Vector3(0, 0, -1);
+const _tmp3 = MathUtils.degToRad(-55);
+const _tmp4 = MathUtils.degToRad(75);
+const CONST_9 = 2.5;
+const _tmp5 = MathUtils.degToRad(30);
+const CONST_10 = 0.2;
+const CONST_11 = 0.65;
+const _tmp6 = MathUtils.degToRad(25);
+const CONST_12 = -22.5;
+const _vec46 = new Vector3();
+const _vec47 = new Vector3();
+const _vec48 = new Vector3();
+const _vec49 = new Vector3();
+const _vec50 = new Vector3();
+const _vec51 = new Vector3();
+const _vec52 = new Vector3();
+const _vec53 = new Vector3();
+const _vec54 = new Vector3();
+const _vec55 = new Vector3();
+const _quat4 = new Quaternion();
+const _quat5 = new Quaternion();
+const _quat6 = new Quaternion();
+const _quat7 = new Quaternion();
+const _quat8 = new Quaternion();
+const _mat2 = new Matrix4();
+const _quat9 = new Quaternion();
+const _vec56 = new Vector3();
+const _vec57 = new Vector3();
+const _vec58 = new Vector3();
+const _vec59 = new Vector3();
+const _mat3 = new Matrix4();
+const _vec60 = new Vector3();
+const _vec61 = new Vector3();
+const _vec62 = new Vector3();
+const _vec63 = new Vector3();
+const _vec64 = new Vector3();
+const _vec65 = new Vector3();
+const _quat10 = new Quaternion();
+export class FollowCamera {
+  constructor(t, e, { cameraMode: n = 'surface-aligned' } = {}) {
+    this.camera = t;
+    this.collisionWorld = e;
+    this.raycaster = new Raycaster();
+    this.cameraMode = n;
+    this.basisQuat = new Quaternion();
+    this.pitchAngle = 0;
+    this._manualOrbitHoldTimer = 0;
+    this._focusBlend = 0;
+    this._lastTrajTarget = new Vector3(0, 1.68, 3.7);
+    this._hasLastTrajTarget = false;
+    this.currentPos = new Vector3(0, 1.24, 18.05);
+    this.currentLookAt = new Vector3(0, 1.68, 3.7);
+    this.currentUp = new Vector3(0, 1, 0);
+    this.currentDist = 3.85;
+    this.gearLiftOffset = 0;
+    this._committedNormal = new Vector3(0, 1, 0);
+    this._pendingNormal = new Vector3(0, 1, 0);
+    this._pendingTimer = 0;
+    this._pendingEntryPos = new Vector3();
+    this._hasPendingNormal = false;
+    this._rollVel = 0;
+    this.rollAngularSpeed = 0;
+    this._majorRollActive = false;
+    this.rollComfortIntensity = 0;
+    this.cameraBounds = {
+      minX: -136,
+      maxX: 136,
+      minY: -6,
+      maxY: 68,
+      minZ: -136,
+      maxZ: 136,
+    };
+    this.isPortrait = window.innerHeight > window.innerWidth;
+    this.applyViewport(window.innerWidth, window.innerHeight);
+  }
+  get pitchOffset() {
+    return this.pitchAngle;
+  }
+  set pitchOffset(t) {
+    this.pitchAngle = Math.max(_tmp3, Math.min(_tmp4, Number(t) || 0));
+  }
+  setMode(t) {
+    if (!(t !== 'surface-aligned' && t !== 'world-horizon')) {
+      if (this.cameraMode !== t) {
+        this.cameraMode = t;
+        this._hasPendingNormal = false;
+        this._pendingTimer = 0;
+        this._rollVel = 0;
+        if (t === 'world-horizon') {
+          this._committedNormal.copy(_vec42);
+          this._majorRollActive = false;
+          this.rollAngularSpeed = 0;
+          this.rollComfortIntensity = 0;
+        }
+      }
+    }
+  }
+  get yaw() {
+    _vec48.copy(_vec45).applyQuaternion(this.basisQuat);
+    return Math.atan2(-_vec48.x, -_vec48.z);
+  }
+  applyViewport(t, e) {
+    const n = t / Math.max(1, e);
+    this.isPortrait = n < 0.85;
+    this.camera.aspect = n;
+    this.camera.fov = this.isPortrait ? 68 : 62;
+    this.camera.updateProjectionMatrix();
+  }
+  getBasisVectors(t, e, n) {
+    t.copy(_vec43).applyQuaternion(this.basisQuat).normalize();
+    e.copy(_vec44).applyQuaternion(this.basisQuat).normalize();
+    n.copy(_vec45).applyQuaternion(this.basisQuat).normalize();
+  }
+  orbitBy(t, e = 0) {
+    if (Math.abs(t) > 1e-7) {
+      _vec47.copy(_vec44).applyQuaternion(this.basisQuat).normalize();
+      _quat6.setFromAxisAngle(_vec47, t);
+      this.basisQuat.premultiply(_quat6).normalize();
+    }
+    if (Math.abs(e) > 1e-7) {
+      this.pitchAngle = Math.max(_tmp3, Math.min(_tmp4, this.pitchAngle + e));
+    }
+    this._manualOrbitHoldTimer = CONST_9;
+  }
+  _setBasisFromUpForward(t, e) {
+    _vec58.copy(t).normalize();
+    _vec56.copy(e).addScaledVector(_vec58, -e.dot(_vec58));
+    if (_vec56.lengthSq() < 1e-5) {
+      _vec56.set(0, 0, -1).addScaledVector(_vec58, _vec58.z);
+      if (_vec56.lengthSq() < 1e-5) {
+        _vec56.set(1, 0, 0).addScaledVector(_vec58, -_vec58.x);
+      }
+    }
+    _vec56.normalize();
+    _vec59.copy(_vec56).negate();
+    _vec57.crossVectors(_vec58, _vec59).normalize();
+    _mat3.makeBasis(_vec57, _vec58, _vec59);
+    this.basisQuat.setFromRotationMatrix(_mat3).normalize();
+  }
+  snapToStart(t, e = _vec42, n = _vec45) {
+    const i = this.cameraMode === 'world-horizon' ? _vec42 : e;
+    this._setBasisFromUpForward(i, n);
+    this.pitchAngle = 0;
+    this._manualOrbitHoldTimer = 0;
+    this._focusBlend = 0;
+    this._hasLastTrajTarget = false;
+    this.gearLiftOffset = 0;
+    this.currentDist = this.isPortrait ? 3.85 : 3.55;
+    this.currentUp.copy(i).normalize();
+    this._committedNormal.copy(i).normalize();
+    this._pendingNormal.copy(i).normalize();
+    this._pendingTimer = 0;
+    this._hasPendingNormal = false;
+    this._rollVel = 0;
+    this.rollAngularSpeed = 0;
+    this._majorRollActive = false;
+    this.rollComfortIntensity = 0;
+    this._computeDesired(t, i, null, _vec49, _vec50);
+    _vec51.copy(t).addScaledVector(i, 0.34);
+    _vec52.subVectors(_vec49, _vec51);
+    const r = _vec52.length();
+    if (r > 0.05 && this.collisionWorld.cameraOccluders.length > 0) {
+      _vec52.divideScalar(r);
+      this.raycaster.set(_vec51, _vec52);
+      this.raycaster.near = 0.12;
+      this.raycaster.far = r + 0.35;
+      const a = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
+      if (a.length > 0) {
+        this.currentDist = Math.max(1.05, a[0].distance - 0.42);
+        _vec49.copy(_vec51).addScaledVector(_vec52, this.currentDist);
+      }
+    }
+    this._clampToShaft(_vec49, t, false);
+    this.currentPos.copy(_vec49);
+    this.currentLookAt.copy(_vec50);
+    this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
+  }
+  _computeDesired(t, e, n, i, r) {
+    const a = this.isPortrait ? 3.85 : 3.55;
+    const o = 1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity;
+    const c = a * o;
+    const l = (this.isPortrait ? 1.24 : 1.05) + 0.38 * this._focusBlend;
+    this.getBasisVectors(_vec46, _vec47, _vec48);
+    const h = 0.54;
+    _vec60.copy(t).addScaledVector(_vec47, h);
+    _vec61
+      .copy(_vec48)
+      .multiplyScalar(-c)
+      .addScaledVector(_vec47, l - h + this.gearLiftOffset);
+    if (Math.abs(this.pitchAngle) > 1e-5) {
+      const m =
+        this.pitchAngle >= 0 ? Math.min(this.pitchAngle * 0.34, 0.3) : this.pitchAngle * 0.82;
+      _quat8.setFromAxisAngle(_vec46, m);
+      _vec61.applyQuaternion(_quat8);
+    }
+    i.copy(_vec60).add(_vec61);
+    const u = Math.max(0, _vec47.dot(_vec42));
+    const d = Math.max(0, Math.min(1, t.y / 16.5));
+    const f = 10.5;
+    const v = ((this.isPortrait ? 1.68 : 2.15) - d * 0.55) * u + 0.62 * (1 - u);
+    _vec62.copy(_vec48).multiplyScalar(f).addScaledVector(_vec47, v);
+    if (Math.abs(this.pitchAngle) > 1e-5) {
+      _quat7.setFromAxisAngle(_vec46, this.pitchAngle);
+      _vec62.applyQuaternion(_quat7);
+    }
+    r.copy(t).add(_vec62);
+    if (n && n.isActive) {
+      if (n.hasLanding && n.landingPos) {
+        _vec63.copy(t).lerp(n.landingPos, 0.32);
+        _vec63.addScaledVector(_vec42, 0.35);
+      } else if (n.launchVel) {
+        _vec63.set(
+          t.x + n.launchVel.x * 0.52,
+          t.y + n.launchVel.y * 0.52 + 0.5 * CONST_12 * 0.52 * 0.52,
+          t.z + n.launchVel.z * 0.52,
+        );
+        _vec63.lerp(t, 0.66);
+      } else {
+        _vec63.copy(r);
+      }
+      this._lastTrajTarget.copy(_vec63);
+      this._hasLastTrajTarget = true;
+    }
+    if (this._focusBlend > 0.001 && this._hasLastTrajTarget) {
+      _vec63.copy(this._lastTrajTarget);
+      if (Math.abs(this.pitchAngle) > 1e-4) {
+        _vec63.addScaledVector(_vec47, Math.sin(this.pitchAngle) * 4.2);
+      }
+      r.lerp(_vec63, 0.78 * this._focusBlend);
+    }
+    return c;
+  }
+  _clampToShaft(t, e, n) {
+    const i = this.cameraBounds;
+    t.x = Math.max(i.minX, Math.min(i.maxX, t.x));
+    t.y = Math.max(i.minY, Math.min(i.maxY, t.y));
+    t.z = Math.max(i.minZ, Math.min(i.maxZ, t.z));
+    if (e.z >= -21.5 && e.z <= 25 && Math.abs(e.x) <= 22.5 && n && e.z < -9.5) {
+      const a = Math.max(-20.6, e.z + 1.65);
+      if (t.z < a) {
+        t.z = a;
+      }
+    }
+  }
+  _applyCameraTransform(t, e, n) {
+    this.camera.position.copy(t);
+    this.camera.up.copy(n).normalize();
+    _mat2.lookAt(t, e, this.camera.up);
+    _quat9.setFromRotationMatrix(_mat2);
+    this.camera.quaternion.copy(_quat9);
+  }
+  _updateSurfaceNormalCommitment(t, e, n, i) {
+    if (this.cameraMode === 'world-horizon') {
+      this._committedNormal.copy(_vec42);
+      this._hasPendingNormal = false;
+      this._pendingTimer = 0;
+      this._majorRollActive = false;
+      return;
+    }
+    const r = Math.max(-1, Math.min(1, this._committedNormal.dot(n)));
+    const a = Math.acos(r);
+    if (a <= _tmp5) {
+      this._committedNormal.copy(n).normalize();
+      this._hasPendingNormal = false;
+      this._pendingTimer = 0;
+      return;
+    }
+    if (!this._hasPendingNormal || this._pendingNormal.dot(n) < 0.9) {
+      this._pendingNormal.copy(n).normalize();
+      this._pendingTimer = 0;
+      this._pendingEntryPos.copy(e);
+      this._hasPendingNormal = true;
+      return;
+    }
+    this._pendingTimer += t;
+    const o = i ? e.distanceTo(this._pendingEntryPos) : 0;
+    if (this._pendingTimer >= CONST_10 || o >= CONST_11) {
+      if (a >= _tmp6) {
+        this._majorRollActive = true;
+      }
+      this._committedNormal.copy(n).normalize();
+      this._hasPendingNormal = false;
+      this._pendingTimer = 0;
+    }
+  }
+  update(t, e, n, i) {
+    const r = e.pos;
+    const a = e.surfaceNormal || _vec42;
+    const o = e.grounded !== void 0 ? e.grounded : true;
+    const c = !!e.isSwinging;
+    const l = typeof n == 'boolean' ? n : !!(n && n.isActive);
+    const h = n && typeof n == 'object' ? n : null;
+    const u = l ? 1 : 0;
+    const d = l ? 7.5 : 5.5;
+    this._focusBlend += (u - this._focusBlend) * (1 - Math.exp(-d * t));
+    if (this._focusBlend < 0.001 && !l) {
+      this._focusBlend = 0;
+      this._hasLastTrajTarget = false;
+    }
+    if (i) {
+      this._manualOrbitHoldTimer = CONST_9;
+    } else if (this._manualOrbitHoldTimer > 0) {
+      this._manualOrbitHoldTimer = Math.max(0, this._manualOrbitHoldTimer - t);
+    }
+    if (
+      !i &&
+      !l &&
+      this._manualOrbitHoldTimer <= 0 &&
+      o &&
+      (e.groundSpeed || 0) > 0.35 &&
+      e.forward &&
+      (this.getBasisVectors(_vec46, _vec47, _vec48),
+      _vec64.copy(e.forward).addScaledVector(_vec47, -e.forward.dot(_vec47)),
+      _vec64.lengthSq() > 1e-4)
+    ) {
+      _vec64.normalize();
+      const P = Math.max(-1, Math.min(1, _vec48.dot(_vec64)));
+      if (P > -0.72 && P < 0.9995) {
+        _vec65.crossVectors(_vec48, _vec64);
+        const F = _vec65.dot(_vec47) >= 0 ? 1 : -1;
+        const N = Math.acos(P) * F;
+        const q = 0.85 * t;
+        const $ = Math.max(-q, Math.min(q, N * (1 - Math.exp(-0.95 * t))));
+        if (Math.abs($) > 1e-6) {
+          _quat10.setFromAxisAngle(_vec47, $);
+          this.basisQuat.premultiply(_quat10).normalize();
+        }
+      }
+    }
+    _vec55.copy(o ? a : _vec42).normalize();
+    this._updateSurfaceNormalCommitment(t, r, _vec55, o);
+    const f = this.cameraMode === 'world-horizon' ? _vec42 : this._committedNormal;
+    this.getBasisVectors(_vec46, _vec47, _vec48);
+    const g = Math.max(-1, Math.min(1, _vec47.dot(f)));
+    let v = 0;
+    if (g < 0.99996) {
+      if (g < -0.9995) {
+        _quat4.setFromAxisAngle(_vec46, Math.PI);
+      } else {
+        _quat4.setFromUnitVectors(_vec47, f);
+      }
+      _quat5.copy(_quat4).multiply(this.basisQuat).normalize();
+      const P = Math.acos(g);
+      if (P >= _tmp6 && this.cameraMode === 'surface-aligned') {
+        this._majorRollActive = true;
+      }
+      const F = o ? 4.4 : 3.4;
+      const N = Math.max(-F * P, Math.min(0, this._rollVel));
+      const q = Math.exp(-F * t);
+      const $ = N + F * P;
+      const U = Math.max(0, (P + $ * t) * q);
+      const Y = (N - F * $ * t) * q;
+      const B = Math.max(0, P - U);
+      this._rollVel = Y;
+      this.rollAngularSpeed = B / Math.max(1e-4, t);
+      v = U;
+      if (B > 1e-6) {
+        this.basisQuat.rotateTowards(_quat5, B).normalize();
+      }
+    } else {
+      this._rollVel = 0;
+      this.rollAngularSpeed = 0;
+      this._majorRollActive = false;
+      v = 0;
+    }
+    this.getBasisVectors(_vec46, _vec47, _vec48);
+    if (this.cameraMode === 'world-horizon') {
+      this.currentUp.copy(_vec42);
+      this._majorRollActive = false;
+      this.rollAngularSpeed = 0;
+      this.rollComfortIntensity = 0;
+    } else {
+      this.currentUp.lerp(_vec47, 1 - Math.exp(-16 * t)).normalize();
+      if (v < 0.06 && this.rollAngularSpeed < 0.16) {
+        this._majorRollActive = false;
+      }
+      let P = 0;
+      if (this._majorRollActive) {
+        const N = Math.max(0, Math.min(1, (this.rollAngularSpeed - 0.12) / 1.75));
+        const q = Math.max(0, Math.min(1, v / 0.55));
+        P = Math.min(1, Math.max(N, q * 0.85));
+      }
+      const F = P > this.rollComfortIntensity ? 7.5 : 4.2;
+      this.rollComfortIntensity += (P - this.rollComfortIntensity) * (1 - Math.exp(-F * t));
+      if (this.rollComfortIntensity < 0.002 && P === 0) {
+        this.rollComfortIntensity = 0;
+      }
+    }
+    const m = this.isPortrait ? 68 : 62;
+    if (Math.abs(this.camera.fov - m) > 0.05) {
+      this.camera.fov += (m - this.camera.fov) * Math.min(1, t * 8);
+      this.camera.updateProjectionMatrix();
+    }
+    this._computeDesired(r, a, h, _vec49, _vec50);
+    const p = o ? a : _vec47;
+    _vec51.copy(r).addScaledVector(p, 0.34);
+    _vec52.subVectors(_vec49, _vec51);
+    const S = _vec52.length();
+    let y = S;
+    let _ = false;
+    if (S > 0.05 && this.collisionWorld.cameraOccluders.length > 0) {
+      _vec52.divideScalar(S);
+      const P = [
+        [0, 0],
+        [0.2, 0],
+        [-0.2, 0],
+        [0, 0.18],
+        [0, -0.18],
+      ];
+      for (let F = 0; F < P.length; F++) {
+        const [N, q] = P[F];
+        _vec53.copy(_vec51).addScaledVector(_vec46, N).addScaledVector(_vec47, q);
+        this.raycaster.set(_vec53, _vec52);
+        this.raycaster.near = 0.12;
+        this.raycaster.far = S + 0.35;
+        const $ = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
+        if ($.length > 0) {
+          const U = $[0];
+          const Y = Math.max(1.05, U.distance - 0.42);
+          if (Y < y) {
+            y = Y;
+            if (U.object && (U.object.name === 'gear-body' || U.object.userData?.isGear)) {
+              _ = true;
+            }
+          }
+        }
+      }
+    }
+    const C = _ && !o ? 0.45 : 0;
+    this.gearLiftOffset += (C - this.gearLiftOffset) * Math.min(1, t * 8);
+    const E = y < this.currentDist ? 20 : 6.2;
+    this.currentDist += (y - this.currentDist) * (1 - Math.exp(-E * t));
+    _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
+    const R = c || r.y >= 13;
+    this._clampToShaft(_vec54, r, R);
+    const b = y < S - 0.15 ? 26 : i ? 20 : this._majorRollActive ? 7.6 : 11.5;
+    const x = i ? 20 : this._majorRollActive ? 8.2 : 12;
+    this.currentPos.lerp(_vec54, 1 - Math.exp(-b * t));
+    this.currentLookAt.lerp(_vec50, 1 - Math.exp(-x * t));
+    this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
+  }
+  updateTitleOrbit(t) {
+    const e = this.isPortrait ? 66 : 56;
+    if (Math.abs(this.camera.fov - e) > 0.05) {
+      this.camera.fov = e;
+      this.camera.updateProjectionMatrix();
+    }
+    const n = Math.sin(t * 0.18) * (this.isPortrait ? 4.5 : 8.5);
+    const i = 9.2 + Math.sin(t * 0.14 + 0.4) * 1.1;
+    const r = 27.5 + Math.cos(t * 0.16) * 2.2;
+    this.currentPos.set(n, i, r);
+    this.currentLookAt.set(Math.sin(t * 0.12) * 1.4, 15.5 + Math.cos(t * 0.11) * 0.8, -36);
+    this.currentUp.copy(_vec42);
+    this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
+  }
+  startEntryGlide(t, e = _vec42, n = _vec45) {
+    this._entryStartPos = this.currentPos.clone();
+    this._entryStartLook = this.currentLookAt.clone();
+    this._entryStartUp = this.currentUp.clone();
+    this._entryStartFov = this.camera.fov;
+    const i = this.cameraMode === 'world-horizon' ? _vec42 : e;
+    this._setBasisFromUpForward(i, n);
+    this.pitchAngle = 0;
+    this._manualOrbitHoldTimer = 0;
+    this._focusBlend = 0;
+    this._hasLastTrajTarget = false;
+    this.gearLiftOffset = 0;
+    this.currentDist = this.isPortrait ? 3.85 : 3.55;
+    this._committedNormal.copy(i).normalize();
+    this._pendingNormal.copy(i).normalize();
+    this._pendingTimer = 0;
+    this._hasPendingNormal = false;
+    this._rollVel = 0;
+    this.rollAngularSpeed = 0;
+    this._majorRollActive = false;
+    this.rollComfortIntensity = 0;
+    this._entryEndPos = new Vector3();
+    this._entryEndLook = new Vector3();
+    this._computeDesired(t, i, null, this._entryEndPos, this._entryEndLook);
+    this._clampToShaft(this._entryEndPos, t, false);
+    this._entryElapsed = 0;
+    this._entryStartTimeMs = performance.now();
+    this._entryDuration = 1.1;
+    this.isGliding = true;
+  }
+  stepEntryGlide(t) {
+    if (!this.isGliding) {
+      return true;
+    }
+    const e = (performance.now() - this._entryStartTimeMs) / 1e3;
+    this._entryElapsed = Math.max(this._entryElapsed + t, e);
+    const n = Math.min(1, this._entryElapsed / this._entryDuration);
+    const i = n * n * n * (n * (n * 6 - 15) + 10);
+    const r = this.isPortrait ? 68 : 62;
+    this.camera.fov = this._entryStartFov + (r - this._entryStartFov) * i;
+    this.camera.updateProjectionMatrix();
+    this.currentPos.lerpVectors(this._entryStartPos, this._entryEndPos, i);
+    this.currentLookAt.lerpVectors(this._entryStartLook, this._entryEndLook, i);
+    this.currentUp.lerpVectors(this._entryStartUp, _vec42, i).normalize();
+    this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
+    return n >= 1
+      ? ((this.isGliding = false),
+        (this.camera.fov = r),
+        this.camera.updateProjectionMatrix(),
+        this.currentPos.copy(this._entryEndPos),
+        this.currentLookAt.copy(this._entryEndLook),
+        this.currentUp.copy(_vec42),
+        true)
+      : false;
+  }
+  updateVictoryOrbit(t, e, n) {
+    const i = Math.sin(e * 0.34) * 0.58;
+    const r = this.isPortrait ? 4.4 : 4.1;
+    _vec49.set(
+      n.x + Math.sin(i) * r,
+      n.y + 1.65 + Math.sin(e * 0.45) * 0.28,
+      Math.max(this.cameraBounds.minZ, n.z + Math.cos(i) * r),
+    );
+    _vec50.set(n.x * 0.5, n.y + 2.4, -24);
+    this.currentPos.lerp(_vec49, 1 - Math.exp(-3.2 * t));
+    this.currentLookAt.lerp(_vec50, 1 - Math.exp(-3.6 * t));
+    this.currentUp.lerp(_vec42, 1 - Math.exp(-4 * t)).normalize();
+    this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
+  }
+}

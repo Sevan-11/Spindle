@@ -1,0 +1,21 @@
+{
+  "name": "spindle",
+  "private": true,
+  "version": "0.2.0",
+  "description": "SPINDLE — a 3D macro-scale spider exploration game built with Three.js",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "format": "prettier --write \"src/**/*.{js,css}\" index.html"
+  },
+  "dependencies": {
+    "three": "0.175.0"
+  },
+  "devDependencies": {
+    "prettier": "^3.3.3",
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.0.3"
+  }
+}

@@ -1,0 +1,146 @@
+const SETTINGS_STORAGE_KEY = 'spindle_demo_settings_v1';
+const DEFAULT_SETTINGS = {
+  cameraMode: 'surface-aligned',
+  masterVolume: 0.78,
+  ambienceVolume: 0.75,
+  graphicsProfile: 'high',
+  touchLayout: 'standard',
+  bestTimeSec: null,
+  worldProgress: {
+    towerCompleted: false,
+    wingsCompleted: [],
+    leversPulled: [],
+    mainspringsCollected: [],
+    sparksCollected: [],
+  },
+};
+export class SettingsStore {
+  constructor() {
+    this.data = {
+      ...DEFAULT_SETTINGS,
+      worldProgress: {
+        towerCompleted: false,
+        wingsCompleted: [],
+        leversPulled: [],
+        mainspringsCollected: [],
+        sparksCollected: [],
+      },
+    };
+    this._load();
+  }
+  _load() {
+    try {
+      const t = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (!t) {
+        return;
+      }
+      const e = JSON.parse(t);
+      if (!e || typeof e != 'object') {
+        return;
+      }
+      if (e.cameraMode === 'surface-aligned' || e.cameraMode === 'world-horizon') {
+        this.data.cameraMode = e.cameraMode;
+      }
+      if (typeof e.masterVolume == 'number' && Number.isFinite(e.masterVolume)) {
+        this.data.masterVolume = Math.max(0, Math.min(1, e.masterVolume));
+      }
+      if (typeof e.ambienceVolume == 'number' && Number.isFinite(e.ambienceVolume)) {
+        this.data.ambienceVolume = Math.max(0, Math.min(1, e.ambienceVolume));
+      }
+      if (e.graphicsProfile === 'high' || e.graphicsProfile === 'smooth') {
+        this.data.graphicsProfile = e.graphicsProfile;
+      }
+      if (e.touchLayout === 'standard' || e.touchLayout === 'left-handed') {
+        this.data.touchLayout = e.touchLayout;
+      }
+      if (typeof e.bestTimeSec == 'number' && Number.isFinite(e.bestTimeSec) && e.bestTimeSec > 0) {
+        this.data.bestTimeSec = e.bestTimeSec;
+      }
+      if (e.worldProgress && typeof e.worldProgress == 'object') {
+        this.data.worldProgress = {
+          towerCompleted: !!e.worldProgress.towerCompleted,
+          wingsCompleted: Array.isArray(e.worldProgress.wingsCompleted)
+            ? e.worldProgress.wingsCompleted.filter((n) => typeof n == 'string')
+            : [],
+          leversPulled: Array.isArray(e.worldProgress.leversPulled)
+            ? e.worldProgress.leversPulled.filter((n) => typeof n == 'string')
+            : [],
+          mainspringsCollected: Array.isArray(e.worldProgress.mainspringsCollected)
+            ? e.worldProgress.mainspringsCollected.filter((n) => typeof n == 'string')
+            : [],
+          sparksCollected: Array.isArray(e.worldProgress.sparksCollected)
+            ? e.worldProgress.sparksCollected.filter((n) => typeof n == 'string')
+            : [],
+        };
+      }
+    } catch {}
+  }
+  _save() {
+    try {
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.data));
+    } catch {}
+  }
+  get(t) {
+    return this.data[t];
+  }
+  set(t, e) {
+    this.data[t] = e;
+    this._save();
+  }
+  getProgress() {
+    return this.data.worldProgress;
+  }
+  markTowerCompleted() {
+    if (!this.data.worldProgress.towerCompleted) {
+      this.data.worldProgress.towerCompleted = true;
+      this._save();
+    }
+  }
+  markWingCompleted(t) {
+    if (!this.data.worldProgress.wingsCompleted.includes(t)) {
+      this.data.worldProgress.wingsCompleted.push(t);
+      this._save();
+    }
+  }
+  markLeverPulled(t) {
+    if (!this.data.worldProgress.leversPulled.includes(t)) {
+      this.data.worldProgress.leversPulled.push(t);
+      this._save();
+    }
+  }
+  markMainspringCollected(id) {
+    if (!this.data.worldProgress.mainspringsCollected.includes(id)) {
+      this.data.worldProgress.mainspringsCollected.push(id);
+      this._save();
+      return true;
+    }
+    return false;
+  }
+  markSparkCollected(id) {
+    if (!this.data.worldProgress.sparksCollected.includes(id)) {
+      this.data.worldProgress.sparksCollected.push(id);
+      this._save();
+      return true;
+    }
+    return false;
+  }
+  resetProgress() {
+    this.data.worldProgress = {
+      towerCompleted: false,
+      wingsCompleted: [],
+      leversPulled: [],
+      mainspringsCollected: [],
+      sparksCollected: [],
+    };
+    this._save();
+  }
+  recordAscentTime(t) {
+    if (!Number.isFinite(t) || t <= 0) {
+      return false;
+    }
+    const e = this.data.bestTimeSec;
+    return e === null || t < e
+      ? ((this.data.bestTimeSec = Number(t.toFixed(2))), this._save(), true)
+      : false;
+  }
+}
