@@ -18,24 +18,24 @@ const _camRight = new Vector3();
 const _camUp = new Vector3();
 const _rayDir = new Vector3();
 const _origin = new Vector3();
+const _losDir = new Vector3();
 
 const MAX_WEB_RANGE = 28;
 const MIN_WEB_RANGE = 2.2;
 const MIN_ROPE_LENGTH = 3.2;
 const MAX_ROPE_LENGTH = 22;
 
-// Smart-assist ray offsets: [yawOffsetRad, pitchOffsetRad, scoreBonus]
-// Center aim is checked first, then a generous forward-upward assist cone for effortless swinging.
+// Smart-assist ray offsets from camera center: [yawOffsetRad, pitchOffsetRad, scorePenalty]
 const ASSIST_RAYS = [
   [0, 0, 0.0],
-  [0, 0.22, 1.2],
-  [0, 0.42, 1.6],
-  [0, 0.62, 2.2],
-  [-0.2, 0.28, 2.0],
-  [0.2, 0.28, 2.0],
-  [-0.36, 0.45, 2.8],
-  [0.36, 0.45, 2.8],
-  [0, -0.14, 3.0],
+  [0, 0.16, 0.9],
+  [0, 0.34, 1.4],
+  [0, 0.52, 2.0],
+  [-0.18, 0.22, 1.8],
+  [0.18, 0.22, 1.8],
+  [-0.34, 0.38, 2.6],
+  [0.34, 0.38, 2.6],
+  [0, -0.1, 2.8],
 ];
 
 export class GrappleSystem {
@@ -43,7 +43,6 @@ export class GrappleSystem {
     this.scene = scene;
     this.collisionWorld = collisionWorld;
 
-    // Smart-assist candidate target: { pos: Vector3, normal: Vector3, distance: number, isHook: boolean }
     this.target = null;
     this.activeAnchor = null;
     this.activeNormal = new Vector3(0, 1, 0);
@@ -96,15 +95,22 @@ export class GrappleSystem {
     this.pulse = 0;
   }
 
-  // Backward-compatible alias used by any external inspection
   get activeHook() {
     return this.activeAnchor ? { pos: this.activeAnchor } : null;
+  }
+
+  _hasClearLineOfSight(fromPos, toPoint) {
+    _losDir.subVectors(toPoint, fromPos);
+    const dist = _losDir.length();
+    if (dist < 0.2) return false;
+    _losDir.divideScalar(dist);
+    const hit = this.collisionWorld.raycastSurface(fromPos, _losDir, dist - 0.25, 0);
+    return !hit;
   }
 
   updateAvailability(dt, spiderPos, camera) {
     this.pulse += dt;
 
-    // Keep legacy grapple hooks pulsing subtly if present in the scene
     const hooks = this.collisionWorld.grappleHooks;
     for (let i = 0; i < hooks.length; i++) {
       const h = hooks[i];
@@ -137,9 +143,11 @@ export class GrappleSystem {
       }
       _camUp.crossVectors(_camRight, _camFwd).normalize();
 
-      _origin.copy(spiderPos).addScaledVector(_up, 0.35);
+      _origin.copy(spiderPos).addScaledVector(_up, 0.38);
+      const camToSpiderDist = _camPos.distanceTo(spiderPos);
+      const camMaxDist = MAX_WEB_RANGE + camToSpiderDist + 2;
 
-      // 1. Check smart-assist cone against world geometry
+      // 1. Raycast from camera through screen aim + smart-assist cone, then verify spider LOS
       for (let i = 0; i < ASSIST_RAYS.length; i++) {
         const [yawOff, pitchOff, penalty] = ASSIST_RAYS[i];
         _rayDir
@@ -148,16 +156,21 @@ export class GrappleSystem {
           .addScaledVector(_camUp, pitchOff)
           .normalize();
 
-        const hit = this.collisionWorld.raycastSurface(_origin, _rayDir, MAX_WEB_RANGE, 0);
+        const hit = this.collisionWorld.raycastSurface(_camPos, _rayDir, camMaxDist, 0);
         if (!hit || hit.climbable === false) continue;
 
-        // Skip flat ground right at/below spider level so reticle targets elevated swing anchors
+        // Ignore hits behind the spider relative to the camera
+        if (hit.distance < camToSpiderDist * 0.75) continue;
+
+        // Skip flat ground at/below spider feet so swing reticle locks onto elevated anchors
         if (hit.normal && hit.normal.y > 0.85 && hit.point.y <= spiderPos.y + 0.85) continue;
 
         const dist = _origin.distanceTo(hit.point);
         if (dist < MIN_WEB_RANGE || dist > MAX_WEB_RANGE) continue;
 
-        // Prefer points slightly above the spider for great swing arcs, while still allowing zip targets
+        // Verify clear unobstructed line from spider to target
+        if (!this._hasClearLineOfSight(_origin, hit.point)) continue;
+
         const heightDelta = hit.point.y - spiderPos.y;
         const heightBonus = heightDelta > 1.5 ? -2.6 : heightDelta > 0.2 ? -0.5 : 2.5;
         const distScore = Math.abs(dist - 12) * 0.22;
@@ -181,7 +194,7 @@ export class GrappleSystem {
         if (dist < MIN_WEB_RANGE || dist > Math.max(h.range || 18, MAX_WEB_RANGE)) continue;
         _dir.subVectors(h.pos, spiderPos).divideScalar(dist);
         const align = _dir.dot(_camFwd);
-        if (align < 0.2) continue;
+        if (align < 0.25) continue;
         const score = (1 - align) * 4.0 + Math.abs(dist - 12) * 0.15 - 2.0;
         if (score < bestScore) {
           bestScore = score;
@@ -220,23 +233,27 @@ export class GrappleSystem {
     this.swingElapsed = 0;
     const dist = spiderPos.distanceTo(this.activeAnchor);
     this.ropeLength = Math.max(MIN_ROPE_LENGTH, Math.min(MAX_ROPE_LENGTH, dist));
-    this.ropeMesh.visible = true;
-    this.ropeGlowMesh.visible = true;
     this.reticleGroup.visible = false;
+    // Do not show beam until updateTetherVisual positions it cleanly on the exact endpoints
+    this.ropeMesh.visible = false;
+    this.ropeGlowMesh.visible = false;
     return this.activeAnchor;
   }
 
   attachZip(spiderPos) {
-    if (!this.target) return null;
-    this.activeAnchor = this.target.pos.clone();
-    this.activeNormal.copy(this.target.normal);
+    // Reuse current activeAnchor if transitioning directly from a quick-tap swing start
+    const anchorPos = this.activeAnchor ? this.activeAnchor.clone() : this.target ? this.target.pos.clone() : null;
+    const anchorNorm = this.activeAnchor ? this.activeNormal.clone() : this.target ? this.target.normal.clone() : null;
+    if (!anchorPos) return null;
+    this.activeAnchor = anchorPos;
+    this.activeNormal.copy(anchorNorm || _up);
     this.isZipping = true;
     this.isSwinging = false;
     this.zipElapsed = 0;
     this.ropeLength = spiderPos.distanceTo(this.activeAnchor);
-    this.ropeMesh.visible = true;
-    this.ropeGlowMesh.visible = true;
     this.reticleGroup.visible = false;
+    this.ropeMesh.visible = false;
+    this.ropeGlowMesh.visible = false;
     return this.activeAnchor;
   }
 
@@ -257,14 +274,18 @@ export class GrappleSystem {
     const anchor = this.activeAnchor;
     _dir.subVectors(anchor, fromPos);
     const len = _dir.length();
-    if (len < 0.05) {
+    if (!Number.isFinite(len) || len < 0.15) {
       this.ropeMesh.visible = false;
       this.ropeGlowMesh.visible = false;
       return;
     }
     _mid.addVectors(fromPos, anchor).multiplyScalar(0.5);
     _dir.divideScalar(len);
-    _quat.setFromUnitVectors(_up, _dir);
+    if (_dir.y < -0.9995) {
+      _quat.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
+    } else {
+      _quat.setFromUnitVectors(_up, _dir);
+    }
     this.ropeMesh.visible = true;
     this.ropeMesh.position.copy(_mid);
     this.ropeMesh.quaternion.copy(_quat);

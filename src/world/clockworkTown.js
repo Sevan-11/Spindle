@@ -160,6 +160,7 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
     skyline: [],
     skylineWindow: [],
     crateWood: [],
+    lampCaps: [],
   };
 
   const _m = new Matrix4();
@@ -227,6 +228,8 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
     thickness,
     angularVelocity,
     orientation = 'horizontal',
+    axleLength = 1.6,
+    axleOffset = -0.6,
   }) {
     const mesh = createGearGeometry({
       outerRadius,
@@ -237,6 +240,8 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
       thickness,
       spokeCount: 6,
       orientation,
+      axleLength,
+      axleOffset,
       brassMaterial: palette.brassMain,
       accentMaterial: palette.brassBright,
       ironMaterial: palette.ironDark,
@@ -288,8 +293,9 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
       surfaceMaterial: 'stone',
     });
 
-    // 2. Ground-floor stone foundation plinth & mid-story cornice ledge
+    // 2. Ground-floor stone foundation plinth (with solid climbable collider) & mid-story cornice ledge
     pushBox(batches.stoneRib, cx, 1.3, cz, sx + 0.55, 2.6, sz + 0.55);
+    registerCollider(cx, 1.3, cz, sx + 0.55, 2.6, sz + 0.55, 'stone', true);
     if (sy >= 13) {
       pushBox(batches.stoneRib, cx, 6.2, cz, sx + 0.5, 0.55, sz + 0.5);
     }
@@ -401,7 +407,7 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
     }
   }
 
-  // Authored Striped Canvas Awning with dark timber support struts
+  // Authored Striped Canvas Awning with wall-anchored horizontal support brackets
   function addAwning({ parent = root, cx, cy, cz, sx, sz }) {
     addSolidMesh({
       parent,
@@ -415,14 +421,14 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
       surfaceMaterial: 'timber',
       occluder: false,
     });
-    // Brass valence bar + timber brackets
+    // Brass valence bar + horizontal support ribs flush beneath the awning (anchored into wall)
     pushBox(batches.brassAged, cx, cy - 0.2, cz, sx + 0.16, 0.14, sz + 0.16);
     const count = Math.max(2, Math.round(Math.max(sx, sz) / 5));
     for (let i = 0; i < count; i++) {
       const frac = count === 1 ? 0 : (i / (count - 1) - 0.5);
       const bx = sx > sz ? cx + frac * (sx - 1.2) : cx;
       const bz = sz >= sx ? cz + frac * (sz - 1.2) : cz;
-      pushBox(batches.timberDark, bx, cy - 0.75, bz, 0.24, 1.3, 0.24);
+      pushBox(batches.timberDark, bx, cy - 0.32, bz, sx > sz ? 0.24 : sx, 0.22, sz >= sx ? 0.24 : sz);
     }
   }
 
@@ -465,11 +471,12 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
   addSolidMesh({ cx: 0, cy: 1.25, cz: 0, sx: 7.4, sy: 0.85, sz: 7.4, mat: palette.stoneWall });
   addSolidMesh({ cx: 0, cy: 2.3, cz: 0, sx: 3.4, sy: 1.4, sz: 3.4, mat: palette.brassAged, surfaceMaterial: 'brass' });
   addSolidMesh({ cx: 0, cy: 3.8, cz: 0, sx: 1.7, sy: 1.8, sz: 1.7, mat: palette.brassMain, surfaceMaterial: 'brass' });
-  // Four corner brass bollards on the plaza plinth
+  // Four corner brass bollards on the plaza plinth (with solid collision!)
   for (const sx of [-4.8, 4.8]) {
     for (const sz of [-4.8, 4.8]) {
-      pushBox(batches.brassAged, sx, 1.4, sz, 0.65, 1.4, 0.65);
-      pushBox(batches.lanternGlass, sx, 2.25, sz, 0.42, 0.42, 0.42);
+      pushBox(batches.brassAged, sx, 1.54, sz, 0.65, 1.4, 0.65);
+      pushBox(batches.lanternGlass, sx, 2.45, sz, 0.42, 0.42, 0.42);
+      registerCollider(sx, 1.75, sz, 0.65, 1.82, 0.65, 'brass', true);
     }
   }
   addGear({
@@ -482,8 +489,11 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
     toothCount: 16,
     thickness: 0.35,
     angularVelocity: 0.35,
+    axleLength: 1.5,
+    axleOffset: -0.6,
   });
-  // Astrolabe brass rings crowning the sundial
+  // Astrolabe brass rings crowning the sundial (connected via brass spindle pedestal)
+  addSolidMesh({ cx: 0, cy: 5.5, cz: 0, sx: 0.48, sy: 1.1, sz: 0.48, mat: palette.brassMain, surfaceMaterial: 'brass', occluder: false });
   const astrolabe = new Group();
   astrolabe.position.set(0, 7.1, 0);
   const astroRingA = new Mesh(new TorusGeometry(1.7, 0.1, 8, 28), palette.brassBright);
@@ -527,11 +537,11 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
   addVictorianBuilding({ parent: marketGroup, cx: -62, cz: -4, sx: 16, sy: 22, sz: 24, mat: palette.stoneWall, roofAxis: 'z' });
   addVictorianBuilding({ parent: marketGroup, cx: -56, cz: 24, sx: 14, sy: 16, sz: 14, mat: palette.cottageBrick, roofAxis: 'x' });
 
-  // Striped canvas awnings & overhead timber crossing beam
+  // Striped canvas awnings & overhead timber crossing beam anchored wall-to-wall
   addAwning({ parent: marketGroup, cx: -29.5, cy: 5.2, cz: -18, sx: 4.5, sz: 12 });
   addAwning({ parent: marketGroup, cx: -29.5, cy: 5.2, cz: 14, sx: 4.5, sz: 12 });
   addAwning({ parent: marketGroup, cx: -52.5, cy: 7.5, cz: -4, sx: 4.5, sz: 16 });
-  addSolidMesh({ parent: marketGroup, cx: -48, cy: 11.5, cz: -4, sx: 12, sy: 0.65, sz: 2.2, mat: palette.timberMain, surfaceMaterial: 'timber' });
+  addSolidMesh({ parent: marketGroup, cx: -49.5, cy: 11.5, cz: -13, sx: 10.5, sy: 0.65, sz: 2.2, mat: palette.timberMain, surfaceMaterial: 'timber' });
 
   // =========================================================================
   // 3. CLOCKMAKER'S ALLEY (East: x = +30 .. +75)
@@ -542,10 +552,12 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
   addVictorianBuilding({ parent: alleyGroup, cx: 38, cz: 14, sx: 14, sy: 17, sz: 16, mat: palette.stoneWall, roofAxis: 'z' });
   addVictorianBuilding({ parent: alleyGroup, cx: 60, cz: -2, sx: 15, sy: 24, sz: 28, mat: palette.cottageBrick, roofAxis: 'z' });
 
-  // Overhead timber beams, brass pipes & rotating alley gear
+  // Overhead timber beams, brass pipes & solidly mounted alley gear
   addSolidMesh({ parent: alleyGroup, cx: 49, cy: 8.5, cz: -12, sx: 10, sy: 0.7, sz: 1.2, mat: palette.timberMain, surfaceMaterial: 'timber' });
   addSolidMesh({ parent: alleyGroup, cx: 49, cy: 13.5, cz: 4, sx: 10, sy: 0.7, sz: 1.2, mat: palette.timberMain, surfaceMaterial: 'timber' });
   addSolidMesh({ parent: alleyGroup, cx: 49, cy: 17.5, cz: -6, sx: 10, sy: 0.85, sz: 1.4, mat: palette.brassAged, surfaceMaterial: 'brass' });
+  // Solid iron support girder under alley gear (eliminates floating shaft)
+  addSolidMesh({ parent: alleyGroup, cx: 49, cy: 10.2, cz: -4, sx: 9.2, sy: 0.75, sz: 1.1, mat: palette.ironDark, surfaceMaterial: 'brass' });
   addGear({
     parent: alleyGroup,
     cx: 49,
@@ -557,6 +569,8 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
     toothCount: 18,
     thickness: 0.45,
     angularVelocity: -0.28,
+    axleLength: 1.6,
+    axleOffset: -0.55,
   });
 
   // =========================================================================
@@ -579,17 +593,23 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
   addSolidMesh({ parent: spireGroup, cx: 0, cy: 25, cz: -52, sx: 13.4, sy: 14, sz: 13.4, mat: palette.stoneRib });
   addSolidMesh({ parent: spireGroup, cx: 0, cy: 37, cz: -52, sx: 10.6, sy: 10, sz: 10.6, mat: palette.brassShadow, surfaceMaterial: 'brass', isGoal: true });
 
-  // Corner Gothic stone buttresses & brass trim rings on the Grand Spire
+  // Corner Gothic stone buttresses & brass trim ledges (with solid climbable collision!)
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       pushBox(batches.stoneRib, sx * 9.2, 9.5, -52 + sz * 9.2, 2.2, 19, 2.2);
+      registerCollider(sx * 9.2, 9.5, -52 + sz * 9.2, 2.2, 19, 2.2, 'stone', true);
       pushBox(batches.brassAged, sx * 6.9, 25, -52 + sz * 6.9, 1.1, 14.4, 1.1);
+      registerCollider(sx * 6.9, 25, -52 + sz * 6.9, 1.1, 14.4, 1.1, 'brass', true);
       pushBox(batches.brassMain, sx * 5.4, 37, -52 + sz * 5.4, 0.9, 10.4, 0.9);
+      registerCollider(sx * 5.4, 37, -52 + sz * 5.4, 0.9, 10.4, 0.9, 'brass', true);
     }
   }
   pushBox(batches.brassAged, 0, 18.2, -52, 19.6, 0.85, 19.6);
+  registerCollider(0, 18.2, -52, 19.6, 0.85, 19.6, 'brass', true);
   pushBox(batches.brassAged, 0, 32.1, -52, 14.6, 0.8, 14.6);
+  registerCollider(0, 32.1, -52, 14.6, 0.8, 14.6, 'brass', true);
   pushBox(batches.brassMain, 0, 42.1, -52, 12.2, 0.7, 12.2);
+  registerCollider(0, 42.1, -52, 12.2, 0.7, 12.2, 'brass', true);
 
   // Tall glowing Gothic lancet windows on lower & mid Spire
   for (const wy of [6.5, 13.0]) {
@@ -633,9 +653,12 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
     spireGroup.add(g);
   }
 
-  // Exterior climbing balconies & interlocking gears on the Grand Spire
+  // Exterior climbing balconies & solidly bracketed gears on the Grand Spire (zero shaft gaps!)
   addSolidMesh({ parent: spireGroup, cx: 0, cy: 18.2, cz: -41.4, sx: 14.5, sy: 0.85, sz: 3.4, mat: palette.brassAged, surfaceMaterial: 'brass' });
   addSolidMesh({ parent: spireGroup, cx: 0, cy: 32.2, cz: -44.2, sx: 11.4, sy: 0.75, sz: 2.8, mat: palette.brassAged, surfaceMaterial: 'brass' });
+
+  // Solid cantilevered support bracket anchoring left Spire gear directly into tower wall
+  addSolidMesh({ parent: spireGroup, cx: -9.4, cy: 13.0, cz: -44, sx: 2.4, sy: 0.9, sz: 1.5, mat: palette.brassAged, surfaceMaterial: 'brass' });
   addGear({
     parent: spireGroup,
     cx: -9.8,
@@ -647,7 +670,12 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
     toothCount: 18,
     thickness: 0.5,
     angularVelocity: 0.25,
+    axleLength: 1.6,
+    axleOffset: -0.55,
   });
+
+  // Solid cantilevered support arm anchoring right Spire gear directly into mid-tier tower wall
+  addSolidMesh({ parent: spireGroup, cx: 8.5, cy: 23.0, cz: -45.6, sx: 4.4, sy: 0.9, sz: 1.8, mat: palette.brassAged, surfaceMaterial: 'brass' });
   addGear({
     parent: spireGroup,
     cx: 9.8,
@@ -659,6 +687,8 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
     toothCount: 16,
     thickness: 0.5,
     angularVelocity: -0.32,
+    axleLength: 1.6,
+    axleOffset: -0.55,
   });
 
   // =========================================================================
@@ -674,18 +704,21 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
   const lampPositions = [];
   for (let i = 0; i < lampCoords.length; i++) {
     const [lx, lz] = lampCoords[i];
-    // Cast-iron plinth base + tapered column + ornate collar + brass cap + glowing glass
+    // Flush cast-iron plinth + column + brass collar + lantern glass + tapered brass cap (no dark box on top!)
     pushBox(batches.ironDark, lx, 0.55, lz, 0.82, 1.1, 0.82);
-    pushBox(batches.ironDark, lx, 4.1, lz, 0.34, 6.4, 0.34);
-    pushBox(batches.brassAged, lx, 7.1, lz, 0.72, 0.26, 0.72);
-    pushBox(batches.lanternGlass, lx, 7.85, lz, 0.78, 1.15, 0.78);
-    pushBox(batches.brassAged, lx, 8.6, lz, 1.05, 0.25, 1.05);
-    pushBox(batches.ironDark, lx, 8.95, lz, 0.38, 0.5, 0.38);
+    pushBox(batches.ironDark, lx, 4.05, lz, 0.36, 5.9, 0.36);
+    pushBox(batches.brassAged, lx, 7.13, lz, 0.78, 0.26, 0.78);
+    pushBox(batches.lanternGlass, lx, 7.84, lz, 0.78, 1.16, 0.78);
+    pushBox(batches.brassAged, lx, 8.53, lz, 1.04, 0.22, 1.04);
+    pushBox(batches.lampCaps, lx, 8.64, lz, 1.04, 0.52, 1.04);
     // Warm additive pool decal on cobblestones beneath lamp
     pushBox(batches.lanternPool, lx, 0.04, lz, 10.5, 10.5, 1, 0, -Math.PI / 2, 0);
 
-    registerCollider(lx, 4.3, lz, 0.72, 8.6, 0.72, 'brass', true);
-    lampPositions.push(new Vector3(lx, 7.85, lz));
+    // Accurate flush colliders: plinth + post + lantern head
+    registerCollider(lx, 0.55, lz, 0.82, 1.1, 0.82, 'brass', true);
+    registerCollider(lx, 4.05, lz, 0.42, 5.9, 0.42, 'brass', true);
+    registerCollider(lx, 7.84, lz, 0.96, 1.66, 0.96, 'brass', true);
+    lampPositions.push(new Vector3(lx, 7.84, lz));
   }
 
   // Overhead catenary festoon cables with glowing lantern bulbs (visual swing corridors!)
@@ -709,13 +742,16 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
   }
 
   // =========================================================================
-  // 7. DISTANT VICTORIAN SKYLINE RING & PERIMETER WALL (Zero Void Horizon!)
+  // 7. DISTANT VICTORIAN SKYLINE RING & PERIMETER WALL (With Solid Collision!)
   // =========================================================================
-  // Low stone perimeter wall framing the outer town at ±92m
   pushBox(batches.stoneRib, 0, 2.8, -94, 192, 5.6, 2.2);
+  registerCollider(0, 2.8, -94, 192, 5.6, 2.2, 'stone', true);
   pushBox(batches.stoneRib, 0, 2.8, 94, 192, 5.6, 2.2);
+  registerCollider(0, 2.8, 94, 192, 5.6, 2.2, 'stone', true);
   pushBox(batches.stoneRib, -94, 2.8, 0, 2.2, 5.6, 192);
+  registerCollider(-94, 2.8, 0, 2.2, 5.6, 192, 'stone', true);
   pushBox(batches.stoneRib, 94, 2.8, 0, 2.2, 5.6, 192);
+  registerCollider(94, 2.8, 0, 2.2, 5.6, 192, 'stone', true);
 
   // 32 layered Victorian silhouette rowhouses, gables, & factory chimneys around radius 102–122m
   const skylineRoofs = [];
@@ -765,6 +801,7 @@ export function buildClockworkTown(scene, palette, collisionWorld) {
   makeInstanced(new PlaneGeometry(1, 1), palette.lanternPool, batches.lanternPool, root, 'InstLanternPools');
   makeInstanced(unitBox, palette.skylineSilhouette, batches.skyline, root, 'InstSkyline');
   makeInstanced(roofPrismGeo, palette.skylineSilhouette, skylineRoofs, root, 'InstSkylineRoofs');
+  makeInstanced(roofPrismGeo, palette.brassAged, batches.lampCaps, root, 'InstLampCaps');
   makeInstanced(unitBox, palette.cottageWindowGlow, batches.skylineWindow, root, 'InstSkylineWin');
   makeInstanced(unitBox, palette.crateWood, batches.crateWood, root, 'InstCrates');
 

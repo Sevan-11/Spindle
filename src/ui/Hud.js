@@ -321,11 +321,40 @@ export class Hud {
     window.addEventListener('pointerup', i);
     window.addEventListener('pointercancel', i);
     this.btnPounce.addEventListener('lostpointercapture', i);
+    // Prevent mobile long-press context menus and text selection across gameplay surfaces
+    const gameRootEl = document.getElementById('game-root');
+    const suppressContext = (ev) => {
+      ev.preventDefault();
+    };
+    const suppressTouchDefault = (ev) => {
+      if (this.enabled) {
+        ev.preventDefault();
+      }
+    };
+    if (gameRootEl) {
+      gameRootEl.addEventListener('contextmenu', suppressContext);
+      gameRootEl.addEventListener('selectstart', suppressContext);
+    }
+    for (const el of [
+      this.canvas,
+      this.stickZoneEl,
+      this.btnPounce,
+      this.btnSilk,
+      this.btnSwing,
+    ]) {
+      if (!el) continue;
+      el.addEventListener('contextmenu', suppressContext);
+      el.addEventListener('touchstart', suppressTouchDefault, { passive: false });
+      el.addEventListener('touchmove', suppressTouchDefault, { passive: false });
+    }
     this.btnSilk.addEventListener('pointerdown', (c) => {
       if (!(!this.enabled || this._isPointerClaimed(c.pointerId))) {
         c.preventDefault();
         c.stopPropagation();
         this._silkPointerId = c.pointerId;
+        try {
+          this.btnSilk.setPointerCapture(c.pointerId);
+        } catch {}
         this.btnSilk.classList.add('is-active');
         this.onSilkTap();
       }
@@ -338,12 +367,16 @@ export class Hud {
     };
     window.addEventListener('pointerup', r);
     window.addEventListener('pointercancel', r);
+    this.btnSilk.addEventListener('lostpointercapture', r);
     this.btnSwing.addEventListener('pointerdown', (c) => {
       if (!(!this.enabled || this._isPointerClaimed(c.pointerId))) {
         c.preventDefault();
         c.stopPropagation();
         this._swingPointerId = c.pointerId;
         this._swingDownTime = performance.now();
+        try {
+          this.btnSwing.setPointerCapture(c.pointerId);
+        } catch {}
         this.btnSwing.classList.add('is-active');
         if (this.onSwingDown && this.onSwingDown()) {
           this._cancelActivePounceFromInterruption();
@@ -355,8 +388,9 @@ export class Hud {
         this._swingPointerId = null;
         this.btnSwing.classList.remove('is-active');
         if (this.enabled) {
+          const canceled = c.type === 'pointercancel' || c.type === 'lostpointercapture';
           const heldMs = performance.now() - this._swingDownTime;
-          if (heldMs < 190 && this.onWebZip) {
+          if (!canceled && heldMs < 190 && this.onWebZip) {
             this.onWebZip();
           } else if (this.onSwingUp) {
             this.onSwingUp();
@@ -366,8 +400,9 @@ export class Hud {
     };
     window.addEventListener('pointerup', a);
     window.addEventListener('pointercancel', a);
+    this.btnSwing.addEventListener('lostpointercapture', a);
     window.addEventListener('contextmenu', (c) => {
-      if (this.enabled && this._spaceHeld) {
+      if (this.enabled) {
         c.preventDefault();
       }
     });
@@ -386,9 +421,6 @@ export class Hud {
         capture: true,
       },
     );
-    this.canvas.addEventListener('contextmenu', (c) => {
-      c.preventDefault();
-    });
     this.canvas.addEventListener('pointerdown', (c) => {
       if (
         !(!this.enabled || this._orbitPointerId !== null) &&

@@ -203,6 +203,7 @@ export class SpiderController {
     }
     this.focusPounce.cancel();
     const wasGrounded = this.grounded;
+    const launchNormal = _vec26.copy(this.surfaceNormal);
     this.grounded = false;
     this.coyoteTimer = 0;
     this.airborneTime = 0;
@@ -210,15 +211,26 @@ export class SpiderController {
     this.currentSupport = null;
     this.ridingGear = null;
     this.surfaceNormal.copy(_vec18);
+
+    // Aim horizontal momentum smoothly toward the anchor so swinging feels predictable
+    const toX = anchor.x - this.pos.x;
+    const toZ = anchor.z - this.pos.z;
+    const toH = Math.hypot(toX, toZ);
+    const dirX = toH > 0.4 ? toX / toH : this.forward.x;
+    const dirZ = toH > 0.4 ? toZ / toH : this.forward.z;
+
     if (wasGrounded) {
-      this.pos.y += 0.35;
-      this.vel.x += this.forward.x * 5.2;
-      this.vel.y = Math.max(this.vel.y, 2.2);
-      this.vel.z += this.forward.z * 5.2;
-    } else if (Math.hypot(this.vel.x, this.vel.z) < 3.5) {
-      this.vel.x += this.forward.x * 4.0;
-      this.vel.z += this.forward.z * 4.0;
+      this.pos.addScaledVector(launchNormal, 0.22);
+      this.pos.y += 0.2;
+      this.vel.set(dirX * 5.8 + launchNormal.x * 1.8, Math.max(this.vel.y, 2.8), dirZ * 5.8 + launchNormal.z * 1.8);
+    } else if (Math.hypot(this.vel.x, this.vel.z) < 4.5) {
+      this.vel.x += dirX * 3.8;
+      this.vel.z += dirZ * 3.8;
     }
+    this.grappleSystem.ropeLength = Math.min(
+      this.grappleSystem.ropeLength,
+      Math.max(3.2, this.pos.distanceTo(anchor)),
+    );
     if (this.onSwingLaunch) {
       this.onSwingLaunch();
     }
@@ -240,6 +252,9 @@ export class SpiderController {
       return false;
     }
     this.focusPounce.cancel();
+    if (this.grounded) {
+      this.pos.addScaledVector(this.surfaceNormal, 0.16);
+    }
     this.grounded = false;
     this.coyoteTimer = 0;
     this.airborneTime = 0;
@@ -551,16 +566,16 @@ export class SpiderController {
       (!this.currentSupport || this.currentSupport.type === 'box') &&
       this.edgeWrapCooldown <= 0
     ) {
-      _vec29.copy(_vec28).addScaledVector(_vec25, 0.14).addScaledVector(this.surfaceNormal, -0.18);
+      _vec29.copy(_vec28).addScaledVector(_vec25, 0.16).addScaledVector(this.surfaceNormal, -0.18);
       _vec30.copy(_vec25).negate();
-      let d = this.collisionWorld.raycastBoxes(_vec29, _vec30, 0.72, 0);
+      let d = this.collisionWorld.raycastBoxes(_vec29, _vec30, 0.82, 0.02);
       if (!d) {
-        _vec29.copy(_vec28).addScaledVector(this.surfaceNormal, -0.2);
-        _vec30.copy(this.pos).addScaledVector(this.surfaceNormal, -0.2).sub(_vec29);
+        _vec29.copy(_vec28).addScaledVector(this.surfaceNormal, -0.24);
+        _vec30.copy(this.pos).addScaledVector(this.surfaceNormal, -0.24).sub(_vec29);
         const f = _vec30.length();
         if (f > 1e-4) {
           _vec30.divideScalar(f);
-          d = this.collisionWorld.raycastBoxes(_vec29, _vec30, f + 0.45, 0);
+          d = this.collisionWorld.raycastBoxes(_vec29, _vec30, f + 0.55, 0.03);
         }
       }
       if (d) {
@@ -613,7 +628,7 @@ export class SpiderController {
     this.vel.set(0, 0, 0);
     this.grounded = true;
     this.ridingGear = null;
-    this.edgeWrapCooldown = 0.065;
+    this.edgeWrapCooldown = 0.035;
     this.currentSupport = {
       type: 'box',
       y: t.y,
@@ -833,8 +848,38 @@ export class SpiderController {
     const zipSpeed = 24;
     const step = zipSpeed * dt;
 
+    if (dist > 0.05) {
+      _vec34.copy(_vec31).divideScalar(dist);
+      const hit = this.collisionWorld.raycastSurface(this.pos, _vec34, Math.min(dist, step + 0.24), 0.1);
+      if (hit && hit.distance <= step + 0.18) {
+        this.grappleSystem.detach();
+        if (hit.climbable === false) {
+          this._deflectFromNonStick(hit.point, hit.normal, false);
+          return;
+        }
+        this.pos.copy(hit.point).addScaledVector(hit.normal, 0.02);
+        this.surfaceNormal.copy(hit.normal).normalize();
+        this._orthogonalizeForward();
+        this.vel.set(0, 0, 0);
+        this.grounded = true;
+        this.airborneTime = 0;
+        this.currentSupport = {
+          type: hit.type || 'box',
+          y: this.pos.y,
+          ref: hit.ref || null,
+          normal: this.surfaceNormal.clone(),
+          surfaceMaterial: hit.surfaceMaterial || 'stone',
+        };
+        this.ridingGear = hit.type === 'gear' ? hit.ref : null;
+        this.rig.triggerLandPulse(0.75);
+        if (this.onLand) {
+          this.onLand(this.currentSupport.surfaceMaterial, 0.75);
+        }
+        return;
+      }
+    }
+
     if (dist <= step + 0.35 || this.grappleSystem.zipElapsed > 1.35) {
-      // Snap cleanly onto the destination surface normal
       const normal = this.grappleSystem.activeNormal;
       this.pos.copy(anchor).addScaledVector(normal, 0.04);
       this.surfaceNormal.copy(normal).normalize();

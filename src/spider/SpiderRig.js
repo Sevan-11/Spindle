@@ -176,6 +176,7 @@ export class SpiderRig {
     this.landSquash = Math.min(1, Math.max(this.landSquash, t));
   }
   getSpinneretWorldPos(t = new Vector3()) {
+    this.root.updateMatrixWorld(true);
     t.copy(this.spinneretLocal);
     this.abdomenGroup.localToWorld(t);
     return t;

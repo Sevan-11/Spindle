@@ -234,17 +234,11 @@ export class FollowCamera {
     }
     return c;
   }
-  _clampToShaft(t, e, n) {
+  _clampToShaft(t) {
     const i = this.cameraBounds;
     t.x = Math.max(i.minX, Math.min(i.maxX, t.x));
     t.y = Math.max(i.minY, Math.min(i.maxY, t.y));
     t.z = Math.max(i.minZ, Math.min(i.maxZ, t.z));
-    if (e.z >= -21.5 && e.z <= 25 && Math.abs(e.x) <= 22.5 && n && e.z < -9.5) {
-      const a = Math.max(-20.6, e.z + 1.65);
-      if (t.z < a) {
-        t.z = a;
-      }
-    }
   }
   _applyCameraTransform(t, e, n) {
     this.camera.position.copy(t);
@@ -253,39 +247,21 @@ export class FollowCamera {
     _quat9.setFromRotationMatrix(_mat2);
     this.camera.quaternion.copy(_quat9);
   }
-  _updateSurfaceNormalCommitment(t, e, n, i) {
-    if (this.cameraMode === 'world-horizon') {
+  _updateSurfaceNormalCommitment(t, e, n) {
+    // Keep camera horizon readable: never flip sideways (90°) or upside-down (180°) on walls,
+    // lampposts, or ledge undersides. Allow only a gentle <=16° bank on sloped surfaces in surface-aligned mode.
+    if (this.cameraMode === 'world-horizon' || n.y < 0.25) {
       this._committedNormal.copy(_vec42);
       this._hasPendingNormal = false;
       this._pendingTimer = 0;
       this._majorRollActive = false;
       return;
     }
-    const r = Math.max(-1, Math.min(1, this._committedNormal.dot(n)));
-    const a = Math.acos(r);
-    if (a <= _tmp5) {
-      this._committedNormal.copy(n).normalize();
-      this._hasPendingNormal = false;
-      this._pendingTimer = 0;
-      return;
-    }
-    if (!this._hasPendingNormal || this._pendingNormal.dot(n) < 0.9) {
-      this._pendingNormal.copy(n).normalize();
-      this._pendingTimer = 0;
-      this._pendingEntryPos.copy(e);
-      this._hasPendingNormal = true;
-      return;
-    }
-    this._pendingTimer += t;
-    const o = i ? e.distanceTo(this._pendingEntryPos) : 0;
-    if (this._pendingTimer >= CONST_10 || o >= CONST_11) {
-      if (a >= _tmp6) {
-        this._majorRollActive = true;
-      }
-      this._committedNormal.copy(n).normalize();
-      this._hasPendingNormal = false;
-      this._pendingTimer = 0;
-    }
+    _vec62.copy(_vec42).lerp(n, 0.22).normalize();
+    this._committedNormal.lerp(_vec62, 1 - Math.exp(-6.5 * t)).normalize();
+    this._hasPendingNormal = false;
+    this._pendingTimer = 0;
+    this._majorRollActive = false;
   }
   update(t, e, n, i) {
     const r = e.pos;

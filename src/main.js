@@ -213,6 +213,8 @@ function bootstrap() {
     onPauseChange: (X) => {
       if (X) {
         S.cancel();
+        _.detach();
+        y.cancelPending();
         $.setEnabled(false);
       } else {
         $.setGameplayVisible(true);
