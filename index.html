@@ -21,7 +21,7 @@
       content="A 3D vertical ascent inside a monumental Victorian Clockmaker's Tower. Wrap 360° around weathered timber beams, weave silk bridges, and reach the XII Clock Face."
     />
     <meta property="og:type" content="website" />
-    <title>SPINDLE — The Clockmaker's Tower</title><!-- SPINDLE_STANDALONE_BUILD -->
+    <title>SPINDLE — The Clockmaker's Tower</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -37,12 +37,10 @@
 :root {
   --bg-abyss: #080c12;
   --glass-obsidian: rgba(8, 12, 18, 0.82);
-  --glass-obsidian-strong: rgba(8, 12, 18, 0.9);
   --brass: #c8a45d;
   --brass-bright: #ebd295;
   --brass-deep: #856732;
   --brass-hairline: rgba(200, 164, 93, 0.4);
-  --brass-hairline-soft: rgba(200, 164, 93, 0.16);
   --emerald: #2ee59d;
   --emerald-glow: rgba(46, 229, 157, 0.42);
   --silk: #e8f6ff;
@@ -1642,6 +1640,11 @@ body.is-touch .setting-group:has(+ .setting-group--touch-layout) {
     </style>
   </head>
   <body>
+    <noscript>
+      <div style="display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;text-align:center;background:#080c12;color:#f3ecda;font-family:Georgia,serif;">
+        <p>SPINDLE requires JavaScript and WebGL enabled to run.</p>
+      </div>
+    </noscript>
     <main id="game-root" aria-label="SPINDLE — The Clockmaker's Tower">
       <canvas id="game-canvas" aria-label="SPINDLE 3D viewport"></canvas>
 
