@@ -8,6 +8,7 @@ const DEFAULT_SETTINGS = {
   bestTimeSec: null,
   worldProgress: {
     towerCompleted: false,
+    onboardingCompleted: false,
     wingsCompleted: [],
     leversPulled: [],
     mainspringsCollected: [],
@@ -20,6 +21,7 @@ export class SettingsStore {
       ...DEFAULT_SETTINGS,
       worldProgress: {
         towerCompleted: false,
+        onboardingCompleted: false,
         wingsCompleted: [],
         leversPulled: [],
         mainspringsCollected: [],
@@ -59,6 +61,7 @@ export class SettingsStore {
       if (e.worldProgress && typeof e.worldProgress == 'object') {
         this.data.worldProgress = {
           towerCompleted: !!e.worldProgress.towerCompleted,
+          onboardingCompleted: !!e.worldProgress.onboardingCompleted,
           wingsCompleted: Array.isArray(e.worldProgress.wingsCompleted)
             ? e.worldProgress.wingsCompleted.filter((n) => typeof n == 'string')
             : [],
@@ -96,6 +99,12 @@ export class SettingsStore {
       this._save();
     }
   }
+  markOnboardingCompleted() {
+    if (!this.data.worldProgress.onboardingCompleted) {
+      this.data.worldProgress.onboardingCompleted = true;
+      this._save();
+    }
+  }
   markWingCompleted(t) {
     if (!this.data.worldProgress.wingsCompleted.includes(t)) {
       this.data.worldProgress.wingsCompleted.push(t);
@@ -127,6 +136,7 @@ export class SettingsStore {
   resetProgress() {
     this.data.worldProgress = {
       towerCompleted: false,
+      onboardingCompleted: false,
       wingsCompleted: [],
       leversPulled: [],
       mainspringsCollected: [],

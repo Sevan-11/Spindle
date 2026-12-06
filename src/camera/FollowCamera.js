@@ -433,7 +433,7 @@ export class FollowCamera {
     this.currentUp.copy(_vec42);
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
-  startEntryGlide(t, e = _vec42, n = _vec45) {
+  startEntryGlide(t, e = _vec42, n = _vec45, { cinematicPan = false, beaconPos = null } = {}) {
     this._entryStartPos = this.currentPos.clone();
     this._entryStartLook = this.currentLookAt.clone();
     this._entryStartUp = this.currentUp.clone();
@@ -458,10 +458,39 @@ export class FollowCamera {
     this._entryEndLook = new Vector3();
     this._computeDesired(t, i, null, this._entryEndPos, this._entryEndLook);
     this._clampToShaft(this._entryEndPos, t, false);
+    this._entryCinematic = !!cinematicPan;
+    if (this._entryCinematic) {
+      const targetBeacon = beaconPos || new Vector3(0, 26, -44);
+      this._entryMidPos = new Vector3(
+        targetBeacon.x * 0.35 + (this.isPortrait ? 8 : 14),
+        Math.max(15, targetBeacon.y * 0.65),
+        Math.max(-24, targetBeacon.z * 0.25 + 6),
+      );
+      this._entryMidLook = new Vector3(
+        targetBeacon.x * 0.7,
+        Math.max(14, targetBeacon.y * 0.8),
+        targetBeacon.z * 0.75,
+      );
+      this._entryDuration = 3.0;
+    } else {
+      this._entryMidPos = null;
+      this._entryMidLook = null;
+      this._entryDuration = 1.1;
+    }
     this._entryElapsed = 0;
     this._entryStartTimeMs = performance.now();
-    this._entryDuration = 1.1;
     this.isGliding = true;
+  }
+  skipEntryGlide() {
+    if (!this.isGliding) return;
+    const r = this.isPortrait ? 68 : 62;
+    this.isGliding = false;
+    this.camera.fov = r;
+    this.camera.updateProjectionMatrix();
+    this.currentPos.copy(this._entryEndPos);
+    this.currentLookAt.copy(this._entryEndLook);
+    this.currentUp.copy(_vec42);
+    this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
   stepEntryGlide(t) {
     if (!this.isGliding) {
@@ -474,8 +503,22 @@ export class FollowCamera {
     const r = this.isPortrait ? 68 : 62;
     this.camera.fov = this._entryStartFov + (r - this._entryStartFov) * i;
     this.camera.updateProjectionMatrix();
-    this.currentPos.lerpVectors(this._entryStartPos, this._entryEndPos, i);
-    this.currentLookAt.lerpVectors(this._entryStartLook, this._entryEndLook, i);
+    if (this._entryCinematic && this._entryMidPos && this._entryMidLook) {
+      if (i < 0.52) {
+        const k = i / 0.52;
+        const ks = k * k * (3 - 2 * k);
+        this.currentPos.lerpVectors(this._entryStartPos, this._entryMidPos, ks);
+        this.currentLookAt.lerpVectors(this._entryStartLook, this._entryMidLook, ks);
+      } else {
+        const k = (i - 0.52) / 0.48;
+        const ks = k * k * (3 - 2 * k);
+        this.currentPos.lerpVectors(this._entryMidPos, this._entryEndPos, ks);
+        this.currentLookAt.lerpVectors(this._entryMidLook, this._entryEndLook, ks);
+      }
+    } else {
+      this.currentPos.lerpVectors(this._entryStartPos, this._entryEndPos, i);
+      this.currentLookAt.lerpVectors(this._entryStartLook, this._entryEndLook, i);
+    }
     this.currentUp.lerpVectors(this._entryStartUp, _vec42, i).normalize();
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
     return n >= 1

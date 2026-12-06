@@ -96,6 +96,7 @@ export function buildCollectiblesSystem({
   audio,
   particles,
   onProgressChange,
+  onMainspringRestored,
   onAllClocksRestored,
 }) {
   const root = new Group();
@@ -234,16 +235,47 @@ export function buildCollectiblesSystem({
     return best;
   }
 
+  let introBeaconActive = false;
+
+  function getDistrictAt(pos) {
+    if (!pos) return 'Town Square';
+    if (pos.z <= -30) return 'Grand Spire';
+    if (pos.z >= 30) return 'Lantern Rooftops';
+    if (pos.x <= -26) return 'Market Plaza';
+    if (pos.x >= 26) return "Clockmaker's Alley";
+    return 'Town Square';
+  }
+
+  function showIntroBeacon(spiderPos) {
+    const nearest = spiderPos
+      ? findNearestUncollectedMainspring(spiderPos)
+      : mainsprings.find((m) => !m.collected);
+    if (!nearest) return null;
+    introBeaconActive = true;
+    beaconMesh.position.set(nearest.pos.x, nearest.pos.y + 16, nearest.pos.z);
+    beaconMesh.visible = true;
+    return nearest;
+  }
+
+  function hideIntroBeacon() {
+    introBeaconActive = false;
+    if (senseTimer <= 0) {
+      beaconMesh.visible = false;
+    }
+  }
+
   function triggerSense(spiderPos) {
     const nearest = spiderPos ? findNearestUncollectedMainspring(spiderPos) : mainsprings.find((m) => !m.collected);
     if (!nearest) return null;
+    introBeaconActive = false;
     senseTimer = 5.0;
     beaconMesh.position.set(nearest.pos.x, nearest.pos.y + 16, nearest.pos.z);
     beaconMesh.visible = true;
     if (audio && typeof audio.playCheckpointChime === 'function') {
       audio.playCheckpointChime();
     }
-    return nearest;
+    const distance = spiderPos ? Math.round(spiderPos.distanceTo(nearest.pos)) : 0;
+    return { ...nearest, distance };
   }
 
   function collectMainspring(m) {
@@ -263,6 +295,9 @@ export function buildCollectiblesSystem({
     const counts = getCounts();
     if (onProgressChange) {
       onProgressChange(counts);
+    }
+    if (onMainspringRestored) {
+      onMainspringRestored(m, counts);
     }
     if (counts.clocksRestored === counts.totalClocks && !allRestoredNotified) {
       allRestoredNotified = true;
@@ -355,9 +390,12 @@ export function buildCollectiblesSystem({
         beaconMesh.position.set(nearest.pos.x, nearest.pos.y + 16, nearest.pos.z);
         const pulse = 0.85 + 0.25 * Math.sin(elapsed * 8);
         beaconMesh.scale.set(pulse, 1, pulse);
-      } else {
+      } else if (!introBeaconActive) {
         beaconMesh.visible = false;
       }
+    } else if (introBeaconActive) {
+      const pulse = 0.85 + 0.25 * Math.sin(elapsed * 8);
+      beaconMesh.scale.set(pulse, 1, pulse);
     }
   }
 
@@ -366,6 +404,9 @@ export function buildCollectiblesSystem({
     mainsprings,
     sparks,
     getCounts,
+    getDistrictAt,
+    showIntroBeacon,
+    hideIntroBeacon,
     triggerSense,
     isSenseActive: () => senseTimer > 0,
     resetAll,

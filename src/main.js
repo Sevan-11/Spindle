@@ -124,6 +124,64 @@ function bootstrap() {
   C.onCameraReset = (X, Z, ot) => {
     b.snapToStart(X, Z, ot);
   };
+  const introObjectiveEl = document.getElementById('intro-objective');
+  const btnSkipIntro = document.getElementById('btn-skip-intro');
+  const tutorialCardEl = document.getElementById('tutorial-card');
+  const tutorialBadgeEl = document.getElementById('tutorial-step-badge');
+  const tutorialTextEl = document.getElementById('tutorial-step-text');
+  const worldToastEl = document.getElementById('world-toast');
+  const worldToastKickerEl = document.getElementById('world-toast-kicker');
+  const worldToastTitleEl = document.getElementById('world-toast-title');
+  const btnSenseEl = document.getElementById('btn-sense');
+
+  let worldToastTimer = null;
+  function showWorldToast(kicker, title, isRestored = false, durationMs = 2800) {
+    if (!worldToastEl) return;
+    if (worldToastTimer) {
+      clearTimeout(worldToastTimer);
+      worldToastTimer = null;
+    }
+    if (worldToastKickerEl) worldToastKickerEl.textContent = kicker;
+    if (worldToastTitleEl) worldToastTitleEl.textContent = title;
+    worldToastEl.classList.toggle('is-restored', !!isRestored);
+    worldToastEl.classList.remove('is-hidden');
+    worldToastTimer = setTimeout(() => {
+      worldToastEl.classList.add('is-hidden');
+      worldToastTimer = null;
+    }, durationMs);
+  }
+
+  let onboardingStep = 0;
+  let wanderIdleSec = 0;
+  let lastSparksCount = 0;
+  let currentDistrict = 'Town Square';
+  let pendingDistrict = 'Town Square';
+  let pendingDistrictTimer = 0;
+
+  function setOnboardingStep(step) {
+    onboardingStep = step;
+    if (!tutorialCardEl) return;
+    if (step === 1) {
+      if (tutorialBadgeEl) tutorialBadgeEl.textContent = '1/3';
+      if (tutorialTextEl) tutorialTextEl.textContent = 'Tap the Compass to pulse Spider-Sense';
+      tutorialCardEl.classList.remove('is-hidden');
+      if (btnSenseEl) btnSenseEl.classList.add('is-hint-pulse');
+    } else if (step === 2) {
+      if (tutorialBadgeEl) tutorialBadgeEl.textContent = '2/3';
+      if (tutorialTextEl) tutorialTextEl.textContent = 'Hold SWING or Tap to Zip onto the Sundial';
+      tutorialCardEl.classList.remove('is-hidden');
+      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
+    } else if (step === 3) {
+      if (tutorialBadgeEl) tutorialBadgeEl.textContent = '3/3';
+      if (tutorialTextEl) tutorialTextEl.textContent = 'Collect the Luminous Spark on the Sundial';
+      tutorialCardEl.classList.remove('is-hidden');
+      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
+    } else {
+      tutorialCardEl.classList.add('is-hidden');
+      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
+    }
+  }
+
   let x = 0;
   let P = 0;
   let F = 0;
@@ -136,6 +194,19 @@ function bootstrap() {
     settingsStore: e,
     audio: E,
     particles: R,
+    onMainspringRestored: (m, counts) => {
+      wanderIdleSec = 0;
+      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
+      const rem = counts.totalClocks - counts.clocksRestored;
+      if (rem > 0) {
+        showWorldToast(
+          'CLOCK RESTORED',
+          `${m.district.toUpperCase()} — ${rem} REMAINING`,
+          true,
+          3600,
+        );
+      }
+    },
     onAllClocksRestored: () => {
       if (q && q.state === 'PLAYING') {
         q.showVictory({
@@ -157,7 +228,16 @@ function bootstrap() {
     onSwingDown: () => C.beginSwing(),
     onSwingUp: () => C.endSwing(),
     onWebZip: () => C.triggerWebZip(),
-    onSenseTap: () => collectibles.triggerSense(C.pos),
+    onSenseTap: () => {
+      wanderIdleSec = 0;
+      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
+      const res = collectibles.triggerSense(C.pos);
+      if (onboardingStep === 1) {
+        setOnboardingStep(2);
+      } else if (res) {
+        showWorldToast('SPIDER-SENSE', `${res.district.toUpperCase()} · ${res.distance}m`, false, 2200);
+      }
+    },
     onOrbitDelta: (X, Z) => b.orbitBy(X, Z),
     onToggleMute: () => E.toggleMute(),
     onPauseTap: () => {
@@ -206,9 +286,23 @@ function bootstrap() {
     onAscend: () => {
       B();
       N = false;
+      wanderIdleSec = 0;
+      lastSparksCount = collectibles.getCounts().sparksCollected;
+      currentDistrict = 'Town Square';
+      pendingDistrict = 'Town Square';
+      pendingDistrictTimer = 0;
+      setOnboardingStep(0);
       $.setGameplayVisible(false);
       $.setEnabled(false);
-      b.startEntryGlide(C.pos, C.surfaceNormal, C.forward);
+      const isFresh = !e.getProgress().onboardingCompleted;
+      const introTarget = isFresh ? collectibles.showIntroBeacon(C.pos) : null;
+      if (introObjectiveEl) {
+        introObjectiveEl.classList.toggle('is-hidden', !isFresh);
+      }
+      b.startEntryGlide(C.pos, C.surfaceNormal, C.forward, {
+        cinematicPan: isFresh,
+        beaconPos: introTarget ? introTarget.pos : null,
+      });
     },
     onPauseChange: (X) => {
       if (X) {
@@ -228,12 +322,23 @@ function bootstrap() {
     },
     onRestartAscent: () => {
       B();
+      wanderIdleSec = 0;
+      lastSparksCount = collectibles.getCounts().sparksCollected;
+      currentDistrict = 'Town Square';
+      pendingDistrict = 'Town Square';
+      pendingDistrictTimer = 0;
+      setOnboardingStep(0);
+      if (introObjectiveEl) introObjectiveEl.classList.add('is-hidden');
+      collectibles.hideIntroBeacon();
       b.snapToStart(C.pos, C.surfaceNormal, C.forward);
       $.setGameplayVisible(true);
       $.setEnabled(true);
     },
     onReturnToTitle: () => {
       B();
+      setOnboardingStep(0);
+      if (introObjectiveEl) introObjectiveEl.classList.add('is-hidden');
+      collectibles.hideIntroBeacon();
       $.setGameplayVisible(false);
       $.setEnabled(false);
       P = 0;
@@ -262,6 +367,22 @@ function bootstrap() {
     e.markTowerCompleted();
     E.playSummitBell();
   };
+  if (btnSkipIntro) {
+    btnSkipIntro.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (q && q.state === 'ENTRY_GLIDE') {
+        b.skipEntryGlide();
+        collectibles.hideIntroBeacon();
+        if (introObjectiveEl) introObjectiveEl.classList.add('is-hidden');
+        q.completeEntryGlide();
+        $.setGameplayVisible(true);
+        $.setEnabled(true);
+        if (!e.getProgress().onboardingCompleted) {
+          setOnboardingStep(1);
+        }
+      }
+    });
+  }
   window.addEventListener('resize', Y);
   window.addEventListener('orientationchange', () => setTimeout(Y, 80));
   if (typeof ResizeObserver !== 'undefined' && U) {
@@ -339,9 +460,14 @@ function bootstrap() {
         totalSparks: counts.totalSparks,
       });
       if (I) {
+        collectibles.hideIntroBeacon();
+        if (introObjectiveEl) introObjectiveEl.classList.add('is-hidden');
         q.completeEntryGlide();
         $.setGameplayVisible(true);
         $.setEnabled(true);
+        if (!e.getProgress().onboardingCompleted) {
+          setOnboardingStep(1);
+        }
       }
     } else if (ot === 'PLAYING') {
       const I = Z * S.timeScale;
@@ -362,6 +488,44 @@ function bootstrap() {
         pendulumSpeed: O.active ? O.bobVel.length() : 0,
       });
       const counts = collectibles.getCounts();
+      if (counts.sparksCollected > lastSparksCount) {
+        lastSparksCount = counts.sparksCollected;
+        wanderIdleSec = 0;
+        if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
+      }
+      if (onboardingStep === 2) {
+        if (C.isSwinging || (C.pos.y >= 3.5 && Math.hypot(C.pos.x, C.pos.z) < 7.5)) {
+          setOnboardingStep(3);
+        }
+      } else if (onboardingStep === 3) {
+        if (counts.sparksCollected > 0 || counts.clocksRestored > 0) {
+          setOnboardingStep(0);
+          e.markOnboardingCompleted();
+          showWorldToast('PLAZA READY', 'EXPLORE FREELY · TAP COMPASS ANYTIME', true, 2600);
+        }
+      } else if (counts.clocksRestored < counts.totalClocks) {
+        wanderIdleSec += Z;
+        if (wanderIdleSec >= 25 && btnSenseEl && !btnSenseEl.classList.contains('is-hint-pulse')) {
+          btnSenseEl.classList.add('is-hint-pulse');
+        }
+      }
+      const dName = collectibles.getDistrictAt(C.pos);
+      if (dName !== currentDistrict) {
+        if (dName === pendingDistrict) {
+          pendingDistrictTimer += Z;
+          if (pendingDistrictTimer >= 1.2) {
+            currentDistrict = dName;
+            pendingDistrictTimer = 0;
+            showWorldToast('DISTRICT', dName.toUpperCase(), false, 2400);
+          }
+        } else {
+          pendingDistrict = dName;
+          pendingDistrictTimer = 0;
+        }
+      } else {
+        pendingDistrict = currentDistrict;
+        pendingDistrictTimer = 0;
+      }
       $.update({
         elevation: C.pos.y,
         elapsedSec: x,
