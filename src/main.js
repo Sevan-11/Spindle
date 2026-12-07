@@ -29,8 +29,12 @@ import { SpiderRig } from './spider/SpiderRig.js';
 import { SettingsStore } from './state/SettingsStore.js';
 import { DemoShell } from './ui/DemoShell.js';
 import { Hud } from './ui/Hud.js';
+import { createDebugHud } from './ui/debugHud.js';
 import { buildClockworkTown } from './world/clockworkTown.js';
 import { buildCollectiblesSystem } from './world/collectibles.js';
+import { buildMechanicsGym } from './world/mechanicsGym.js';
+
+const ACTIVE_SCENE = 'gym'; // 'gym' | 'town'
 function bootstrap() {
   const s = document.getElementById('game-canvas');
   const t = document.getElementById('respawn-overlay');
@@ -74,7 +78,7 @@ function bootstrap() {
   let u = e.get('graphicsProfile') !== 'smooth';
   const d = createMaterialPalette();
   const f = new CollisionWorld();
-  const g = buildClockworkTown(r, d, f);
+  const g = ACTIVE_SCENE === 'gym' ? buildMechanicsGym(r, f) : buildClockworkTown(r, d, f);
   const v = { resetCheckpoints() {}, update() {} };
   const m = { update() {} };
   if (typeof g.setDustDensity == 'function') {
@@ -187,34 +191,54 @@ function bootstrap() {
   let F = 0;
   let N = false;
   let q = null;
-  collectibles = buildCollectiblesSystem({
-    scene: r,
-    palette: d,
-    collisionWorld: f,
-    settingsStore: e,
-    audio: E,
-    particles: R,
-    onMainspringRestored: (m, counts) => {
-      wanderIdleSec = 0;
-      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
-      const rem = counts.totalClocks - counts.clocksRestored;
-      if (rem > 0) {
-        showWorldToast(
-          'CLOCK RESTORED',
-          `${m.district.toUpperCase()} — ${rem} REMAINING`,
-          true,
-          3600,
-        );
-      }
-    },
-    onAllClocksRestored: () => {
-      if (q && q.state === 'PLAYING') {
-        q.showVictory({
-          elapsedSec: x,
-          silkWoven: C.silkWovenCount,
-          falls: C.fallCount,
+  collectibles =
+    ACTIVE_SCENE === 'gym'
+      ? {
+          getCounts: () => ({ clocksRestored: 0, totalClocks: 4, sparksCollected: 0, totalSparks: 24 }),
+          getDistrictAt: () => 'Mechanics Gym',
+          showIntroBeacon: () => null,
+          hideIntroBeacon() {},
+          triggerSense: () => null,
+          isSenseActive: () => false,
+          resetAll() {},
+          update() {},
+        }
+      : buildCollectiblesSystem({
+          scene: r,
+          palette: d,
+          collisionWorld: f,
+          settingsStore: e,
+          audio: E,
+          particles: R,
+          onMainspringRestored: (m, counts) => {
+            wanderIdleSec = 0;
+            if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
+            const rem = counts.totalClocks - counts.clocksRestored;
+            if (rem > 0) {
+              showWorldToast(
+                'CLOCK RESTORED',
+                `${m.district.toUpperCase()} — ${rem} REMAINING`,
+                true,
+                3600,
+              );
+            }
+          },
+          onAllClocksRestored: () => {
+            if (q && q.state === 'PLAYING') {
+              q.showVictory({
+                elapsedSec: x,
+                silkWoven: C.silkWovenCount,
+                falls: C.fallCount,
+              });
+            }
+          },
         });
-      }
+  const debugHud = createDebugHud({
+    spider: C,
+    grappleSystem: _,
+    onReset: () => {
+      C.reset();
+      b.snapToStart(C.pos, C.surfaceNormal, C.forward);
     },
   });
   const D = collectibles;
@@ -557,6 +581,7 @@ function bootstrap() {
         }
       }
     }
+    debugHud.update();
     if (u) {
       l.render();
     } else {
