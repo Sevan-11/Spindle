@@ -56,7 +56,13 @@ export function createDebugHud({ spider, grappleSystem, onReset }) {
         lastFpsMs = now;
       }
       if (!expanded) return;
-      const state = spider.isSwinging ? 'SWING' : spider.grounded ? 'GROUND' : 'AIR';
+      const state = spider.isSwinging
+        ? 'SWING'
+        : spider.impactRollTimer > 0
+          ? 'ROLL'
+          : spider.grounded
+            ? 'GROUND'
+            : 'AIR';
       const v = spider.vel;
       const spd = v ? Math.hypot(v.x, v.y, v.z) : null;
       const n = spider.surfaceNormal;

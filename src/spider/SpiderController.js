@@ -9,6 +9,9 @@ const CONST_2 = 4.6;
 const CONST_3 = 5.1;
 const CONST_4 = 8.5;
 const CONST_5 = 0.13;
+const MAX_SWING_AIR_SPEED = 24;
+const MAX_PHYSICS_DT = 0.05;
+const IMPACT_ROLL_DURATION = 0.3;
 const _vec18 = new Vector3(0, 1, 0);
 const _vec19 = new Vector3(0, 0, -1);
 const _vec20 = new Vector3();
@@ -76,6 +79,8 @@ export class SpiderController {
     this._stepDistAccum = 0;
     this.respawnPhase = 'none';
     this.respawnTimer = 0;
+    this.impactRollTimer = 0;
+    this.impactRollVel = new Vector3();
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
   }
@@ -114,6 +119,8 @@ export class SpiderController {
     this._stepDistAccum = 0;
     this.respawnPhase = 'none';
     this.respawnTimer = 0;
+    this.impactRollTimer = 0;
+    this.impactRollVel.set(0, 0, 0);
     this.focusPounce.cancel();
     this.grappleSystem.reset();
     this.silkSystem.reset();
@@ -355,6 +362,8 @@ export class SpiderController {
       this._stepWebZip(e);
     } else if (this.grappleSystem.isSwinging && this.grappleSystem.activeAnchor) {
       this._stepGrappleSwing(e, r);
+    } else if (this.impactRollTimer > 0 && this.grounded) {
+      this._stepImpactRoll(e, r);
     } else if (this.focusPounce.isActive && this.grounded) {
       this._stepFocusAim(t);
     } else if (this.grounded) {
@@ -378,6 +387,10 @@ export class SpiderController {
     this.silkSystem.update(t, this.pos, i.camera, this.grounded);
     this.grappleSystem.updateAvailability(t, this.pos, i.camera);
     this._syncRigTransform(1 - Math.exp(-15 * t));
+    if (this.impactRollTimer > 0) {
+      const rollPhase = 1 - this.impactRollTimer / IMPACT_ROLL_DURATION;
+      this.rig.root.rotateX(Math.sin(rollPhase * Math.PI) * 0.55);
+    }
     this.rig.update(t, {
       speed: this.groundSpeed,
       grounded: this.grounded,
@@ -647,7 +660,22 @@ export class SpiderController {
     this._orthogonalizeForward();
     this.vel.set(t, -0.5, e);
   }
+  _clampSafeVelocity(maxSpeed = MAX_SWING_AIR_SPEED) {
+    if (
+      !Number.isFinite(this.vel.x) ||
+      !Number.isFinite(this.vel.y) ||
+      !Number.isFinite(this.vel.z)
+    ) {
+      this.vel.set(0, 0, 0);
+      return;
+    }
+    const spdSq = this.vel.lengthSq();
+    if (spdSq > maxSpeed * maxSpeed) {
+      this.vel.multiplyScalar(maxSpeed / Math.sqrt(spdSq));
+    }
+  }
   _stepAirborne(t, e) {
+    t = Math.min(MAX_PHYSICS_DT, Math.max(0.001, t));
     this.groundSpeed = 0;
     this.airborneTime += t;
     if (this.postGrappleAirDampTimer > 0) {
@@ -674,6 +702,7 @@ export class SpiderController {
     _vec33.copy(this.pos);
     const n = this.vel.y;
     this.vel.y = Math.max(this.vel.y + GRAVITY * t, -26);
+    this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
     const i = 0.5 * (n + this.vel.y);
     this.pos.x += this.vel.x * t;
     this.pos.y += i * t;
@@ -781,7 +810,75 @@ export class SpiderController {
       }
     }
   }
+  _beginSwingImpactRoll(hitPoint, hitNormal, hitInfo) {
+    this.pos.copy(hitPoint).addScaledVector(hitNormal, CONST_5);
+    this.surfaceNormal.copy(hitNormal).normalize();
+    // Remove inward velocity component into the hit surface normal
+    const vn = this.vel.dot(this.surfaceNormal);
+    if (vn < 0) {
+      this.vel.addScaledVector(this.surfaceNormal, -vn);
+    }
+    this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
+    // Preserve dampened tangential slice for brief impact/roll recovery
+    this.impactRollVel.copy(this.vel).multiplyScalar(0.5);
+    const tangSpd = this.impactRollVel.length();
+    if (tangSpd > 7.5) {
+      this.impactRollVel.multiplyScalar(7.5 / tangSpd);
+    }
+    if (tangSpd > 0.35) {
+      this.forward.copy(this.impactRollVel).normalize();
+    }
+    this._orthogonalizeForward();
+    this.vel.set(0, 0, 0);
+    this.grounded = true;
+    this.airborneTime = 0;
+    this.impactRollTimer = IMPACT_ROLL_DURATION;
+    this.groundSpeed = this.impactRollVel.length();
+    this.currentSupport = {
+      type: hitInfo?.type || 'box',
+      y: this.pos.y,
+      ref: hitInfo?.ref || null,
+      normal: this.surfaceNormal.clone(),
+      surfaceMaterial: hitInfo?.surfaceMaterial || 'stone',
+    };
+    this.ridingGear = hitInfo?.type === 'gear' ? hitInfo.ref : null;
+    this.rig.triggerLandPulse(0.85);
+    if (this.onLand) {
+      this.onLand(this.currentSupport.surfaceMaterial, 0.85);
+    }
+  }
+  _stepImpactRoll(dt, moveMag) {
+    dt = Math.min(MAX_PHYSICS_DT, Math.max(0.001, dt));
+    this.impactRollTimer = Math.max(0, this.impactRollTimer - dt);
+    const decel = Math.exp(-8.5 * dt);
+    this.impactRollVel.multiplyScalar(decel);
+    // Blend player input back in during the second half of recovery
+    if (moveMag > 0.08 && this.impactRollTimer < IMPACT_ROLL_DURATION * 0.55) {
+      _vec23.copy(_vec25).addScaledVector(this.surfaceNormal, -_vec25.dot(this.surfaceNormal));
+      if (_vec23.lengthSq() > 1e-4) {
+        _vec23.normalize().multiplyScalar(CONST_2 * moveMag);
+        this.impactRollVel.lerp(_vec23, Math.min(1, dt * 8));
+      }
+    }
+    // Keep roll velocity strictly tangent to the hit surface plane
+    this.impactRollVel.addScaledVector(
+      this.surfaceNormal,
+      -this.impactRollVel.dot(this.surfaceNormal),
+    );
+    this.pos.addScaledVector(this.impactRollVel, dt);
+    this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
+    this.groundSpeed = this.impactRollVel.length();
+    if (this.groundSpeed > 0.25) {
+      _vec23.copy(this.impactRollVel).divideScalar(this.groundSpeed);
+      this.forward.lerp(_vec23, Math.min(1, dt * 12)).normalize();
+      this._orthogonalizeForward();
+    }
+    if (this.impactRollTimer <= 0) {
+      this.impactRollVel.set(0, 0, 0);
+    }
+  }
   _stepGrappleSwing(dt, moveMag) {
+    dt = Math.min(MAX_PHYSICS_DT, Math.max(0.001, dt));
     const anchor = this.grappleSystem.activeAnchor;
     this.grappleSystem.swingElapsed += dt;
     this.groundSpeed = 0;
@@ -794,27 +891,60 @@ export class SpiderController {
       this.vel.z += _vec25.z * pump;
     }
 
-    // Gentle air drag to keep top swing speed controllable
+    // Gentle air drag & hard speed/NaN guard
     const drag = Math.max(0, 1 - 0.14 * dt);
     this.vel.x *= drag;
     this.vel.z *= drag;
+    this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
 
-    this.pos.x += this.vel.x * dt;
-    this.pos.y += this.vel.y * dt;
-    this.pos.z += this.vel.z * dt;
+    // Proposed movement for this frame
+    _vec33.copy(this.pos).addScaledVector(this.vel, dt);
+    _vec34.subVectors(_vec33, this.pos);
+    const moveDist = _vec34.length();
 
-    // Subtle ground-clearance reel-in so you don't scrape cobbles at bottom of arc
-    const below = this.collisionWorld.sampleSurfaceBelow(
-      this.pos.x,
-      this.pos.y + 0.2,
-      this.pos.z,
-      CONST_5,
-    );
-    if (below && this.pos.y - below.y < 1.1 && this.grappleSystem.ropeLength > 3.6) {
-      this.grappleSystem.ropeLength = Math.max(3.6, this.grappleSystem.ropeLength - 4.5 * dt);
+    // 1. Pre-impact sweep along movement vector (accounting for spider radius CONST_5)
+    let impactHit = null;
+    if (moveDist > 1e-4) {
+      _vec34.divideScalar(moveDist);
+      const hit = this.collisionWorld.raycastSurface(this.pos, _vec34, moveDist + CONST_5, 0);
+      if (hit && hit.distance <= moveDist + CONST_5) {
+        impactHit = hit;
+      }
+    }
+    // Also catch grazing downward floor contact
+    if (!impactHit && this.vel.y <= 0) {
+      const below = this.collisionWorld.sampleSurfaceBelow(
+        _vec33.x,
+        _vec33.y + CONST_5 + 0.08,
+        _vec33.z,
+        CONST_5,
+      );
+      if (below && _vec33.y <= below.y + CONST_5) {
+        impactHit = {
+          point: _vec37.set(_vec33.x, below.y, _vec33.z),
+          normal: below.normal || _vec18,
+          climbable: below.climbable !== false,
+          type: below.type || 'box',
+          ref: below.ref || null,
+          surfaceMaterial: below.surfaceMaterial || 'stone',
+        };
+      }
     }
 
-    // 3D pendulum constraint
+    if (impactHit) {
+      // Detach silk FIRST so the rope constraint never fights surface push-out
+      this.grappleSystem.detach();
+      if (impactHit.climbable === false) {
+        this._deflectFromNonStick(impactHit.point, impactHit.normal || _vec18, false);
+        return;
+      }
+      this._beginSwingImpactRoll(impactHit.point, impactHit.normal || _vec18, impactHit);
+      return;
+    }
+
+    this.pos.copy(_vec33);
+
+    // 3D pendulum constraint (only when clear of surfaces)
     _vec31.subVectors(this.pos, anchor);
     const dist = _vec31.length();
     if (dist > this.grappleSystem.ropeLength && dist > 0.001) {
@@ -825,12 +955,11 @@ export class SpiderController {
         this.vel.addScaledVector(_vec31, -radialVel);
       }
     }
+    this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
 
-    // Keep within world bounds and resolve wall collisions
     const bounds = this.collisionWorld.shaftBounds;
     this.pos.x = Math.max(bounds.minX, Math.min(bounds.maxX, this.pos.x));
     this.pos.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, this.pos.z));
-    this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
 
     const horiz = Math.hypot(this.vel.x, this.vel.z);
     if (horiz > 0.4) {
