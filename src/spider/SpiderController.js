@@ -12,6 +12,8 @@ const CONST_5 = 0.13;
 const MAX_SWING_AIR_SPEED = 24;
 const MAX_PHYSICS_DT = 0.05;
 const IMPACT_ROLL_DURATION = 0.3;
+const SWING_RELEASE_COOLDOWN = 0.13;
+const SWING_RELEASE_LIFT = 3.0;
 const _vec18 = new Vector3(0, 1, 0);
 const _vec19 = new Vector3(0, 0, -1);
 const _vec20 = new Vector3();
@@ -81,6 +83,7 @@ export class SpiderController {
     this.respawnTimer = 0;
     this.impactRollTimer = 0;
     this.impactRollVel = new Vector3();
+    this.swingReleaseCooldown = 0;
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
   }
@@ -121,6 +124,7 @@ export class SpiderController {
     this.respawnTimer = 0;
     this.impactRollTimer = 0;
     this.impactRollVel.set(0, 0, 0);
+    this.swingReleaseCooldown = 0;
     this.focusPounce.cancel();
     this.grappleSystem.reset();
     this.silkSystem.reset();
@@ -198,7 +202,7 @@ export class SpiderController {
     return ok;
   }
   beginSwing() {
-    if (this.goalReached || this.respawnPhase !== 'none') {
+    if (this.goalReached || this.respawnPhase !== 'none' || this.swingReleaseCooldown > 0) {
       return false;
     }
     if (this.grappleSystem.isSwinging) {
@@ -212,6 +216,7 @@ export class SpiderController {
     const wasGrounded = this.grounded;
     const launchNormal = _vec26.copy(this.surfaceNormal);
     this.grounded = false;
+    this.impactRollTimer = 0;
     this.coyoteTimer = 0;
     this.airborneTime = 0;
     this.postGrappleAirDampTimer = 0;
@@ -219,25 +224,17 @@ export class SpiderController {
     this.ridingGear = null;
     this.surfaceNormal.copy(_vec18);
 
-    // Aim horizontal momentum smoothly toward the anchor so swinging feels predictable
-    const toX = anchor.x - this.pos.x;
-    const toZ = anchor.z - this.pos.z;
-    const toH = Math.hypot(toX, toZ);
-    const dirX = toH > 0.4 ? toX / toH : this.forward.x;
-    const dirZ = toH > 0.4 ? toZ / toH : this.forward.z;
-
     if (wasGrounded) {
+      const toX = anchor.x - this.pos.x;
+      const toZ = anchor.z - this.pos.z;
+      const toH = Math.hypot(toX, toZ);
+      const dirX = toH > 0.4 ? toX / toH : this.forward.x;
+      const dirZ = toH > 0.4 ? toZ / toH : this.forward.z;
       this.pos.addScaledVector(launchNormal, 0.22);
       this.pos.y += 0.2;
       this.vel.set(dirX * 5.8 + launchNormal.x * 1.8, Math.max(this.vel.y, 2.8), dirZ * 5.8 + launchNormal.z * 1.8);
-    } else if (Math.hypot(this.vel.x, this.vel.z) < 4.5) {
-      this.vel.x += dirX * 3.8;
-      this.vel.z += dirZ * 3.8;
+      this.grappleSystem.ropeLength = Math.max(2.2, Math.min(22, this.pos.distanceTo(anchor)));
     }
-    this.grappleSystem.ropeLength = Math.min(
-      this.grappleSystem.ropeLength,
-      Math.max(3.2, this.pos.distanceTo(anchor)),
-    );
     if (this.onSwingLaunch) {
       this.onSwingLaunch();
     }
@@ -283,15 +280,19 @@ export class SpiderController {
   }
   _releaseGrapple(boost = false) {
     this.grappleSystem.detach();
+    this.swingReleaseCooldown = SWING_RELEASE_COOLDOWN;
+    const horiz = Math.hypot(this.vel.x, this.vel.z);
     if (boost) {
-      const horiz = Math.hypot(this.vel.x, this.vel.z);
       const dirX = horiz > 0.5 ? this.vel.x / horiz : this.forward.x;
       const dirZ = horiz > 0.5 ? this.vel.z / horiz : this.forward.z;
       const targetSpeed = Math.min(15.5, Math.max(7.5, horiz * 1.18 + 2.5));
       this.vel.x = dirX * targetSpeed;
       this.vel.z = dirZ * targetSpeed;
       this.vel.y = Math.max(this.vel.y + 4.8, 7.2);
+    } else if (horiz > 1.5 || this.vel.y > 0) {
+      this.vel.y += SWING_RELEASE_LIFT;
     }
+    this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
   }
   update(t, e, n, i) {
     if (this.respawnPhase !== 'none') {
@@ -352,6 +353,9 @@ export class SpiderController {
       }
     } else {
       _vec25.set(0, 0, 0);
+    }
+    if (this.swingReleaseCooldown > 0) {
+      this.swingReleaseCooldown = Math.max(0, this.swingReleaseCooldown - t);
     }
     if (this.grounded) {
       this.coyoteTimer = 0.14;

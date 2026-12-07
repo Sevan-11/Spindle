@@ -232,7 +232,7 @@ export class GrappleSystem {
     this.isZipping = false;
     this.swingElapsed = 0;
     const dist = spiderPos.distanceTo(this.activeAnchor);
-    this.ropeLength = Math.max(MIN_ROPE_LENGTH, Math.min(MAX_ROPE_LENGTH, dist));
+    this.ropeLength = Math.max(MIN_WEB_RANGE, Math.min(MAX_ROPE_LENGTH, dist));
     this.reticleGroup.visible = false;
     // Do not show beam until updateTetherVisual positions it cleanly on the exact endpoints
     this.ropeMesh.visible = false;
