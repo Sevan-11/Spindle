@@ -357,7 +357,9 @@ export class FollowCamera {
       }
     }
     const spd = e.vel ? Math.hypot(e.vel.x, e.vel.y, e.vel.z) : 0;
-    const targetZoom = !o || c ? Math.min(1, Math.max(0, (spd - 5) / 16)) : 0;
+    const swingZoom = !o || c ? Math.min(1, Math.max(0, (spd - 5) / 16)) : 0;
+    const sprintZoom = o && e.isSprinting ? 0.44 : 0; // +5.3 deg FOV, +9.7% pull-back
+    const targetZoom = Math.max(swingZoom, sprintZoom);
     this._speedZoom += (targetZoom - this._speedZoom) * (1 - Math.exp(-5.5 * t));
     const m = (this.isPortrait ? 68 : 62) + 12 * this._speedZoom;
     if (Math.abs(this.camera.fov - m) > 0.05) {

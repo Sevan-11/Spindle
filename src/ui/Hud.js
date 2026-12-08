@@ -34,7 +34,9 @@ export class Hud {
     this.input = {
       moveX: 0,
       moveZ: 0,
+      sprint: false,
     };
+    this._touchSprintToggle = false;
     this.isOrbiting = false;
     this.enabled = false;
     this.hudTopEl = document.getElementById('hud-top');
@@ -507,8 +509,11 @@ export class Hud {
           if (this.onSenseTap) {
             this.onSenseTap();
           }
+        } else if (l === 'ShiftLeft' || l === 'ShiftRight') {
+          this._keys.add(l);
+          this._recomputeCombinedInput();
         } else if (
-          (l === 'KeyE' || l === 'KeyF' || l === 'ShiftLeft' || l === 'ShiftRight') &&
+          (l === 'KeyE' || l === 'KeyF') &&
           !c.repeat &&
           !this._swingKeyHeld
         ) {
@@ -529,7 +534,7 @@ export class Hud {
         this._recomputeCombinedInput();
       }
       if (
-        (l === 'KeyE' || l === 'KeyF' || l === 'ShiftLeft' || l === 'ShiftRight') &&
+        (l === 'KeyE' || l === 'KeyF') &&
         this._swingKeyHeld
       ) {
         this._swingKeyHeld = false;
@@ -555,6 +560,28 @@ export class Hud {
         }
       }
     });
+    const cluster = document.getElementById('action-cluster');
+    if (cluster) {
+      const btnSprint = document.createElement('button');
+      btnSprint.id = 'btn-sprint';
+      btnSprint.type = 'button';
+      btnSprint.className = 'action-btn action-btn--secondary';
+      btnSprint.style.cssText = 'left:4px;top:6px;width:52px;height:52px;font-size:0.56rem;';
+      btnSprint.innerHTML = '<span class="action-btn__label">SPRINT</span>';
+      btnSprint.addEventListener('contextmenu', (ev) => ev.preventDefault());
+      btnSprint.addEventListener('pointerdown', (ev) => {
+        if (!this.enabled) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._touchSprintToggle = !this._touchSprintToggle;
+        btnSprint.classList.toggle('is-active', this._touchSprintToggle);
+        btnSprint.style.borderColor = this._touchSprintToggle ? '#2ee59d' : '';
+        btnSprint.style.boxShadow = this._touchSprintToggle ? '0 0 14px rgba(46,229,157,0.55)' : '';
+        this._recomputeCombinedInput();
+      });
+      cluster.appendChild(btnSprint);
+      this.btnSprint = btnSprint;
+    }
     if (this.btnSense) {
       this.btnSense.addEventListener('pointerdown', (c) => {
         c.stopPropagation();
@@ -633,6 +660,8 @@ export class Hud {
       this.input.moveX = this._stickVecX;
       this.input.moveZ = this._stickVecZ;
     }
+    this.input.sprint =
+      this._touchSprintToggle || this._keys.has('ShiftLeft') || this._keys.has('ShiftRight');
   }
   update({
     elevation: t,

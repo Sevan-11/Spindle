@@ -4,6 +4,7 @@ import {
   CLOCK_FACE_RADIUS,
   GRAVITY,
   SPAWN_POSITION,
+  SPRINT_MULTIPLIER,
 } from '../config/constants.js';
 const CONST_2 = 4.6;
 const CONST_3 = 5.1;
@@ -84,6 +85,8 @@ export class SpiderController {
     this.impactRollTimer = 0;
     this.impactRollVel = new Vector3();
     this.swingReleaseCooldown = 0;
+    this.isSprinting = false;
+    this._sprintBlend = 0;
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
   }
@@ -125,6 +128,8 @@ export class SpiderController {
     this.impactRollTimer = 0;
     this.impactRollVel.set(0, 0, 0);
     this.swingReleaseCooldown = 0;
+    this.isSprinting = false;
+    this._sprintBlend = 0;
     this.focusPounce.cancel();
     this.grappleSystem.reset();
     this.silkSystem.reset();
@@ -151,7 +156,7 @@ export class SpiderController {
     if (this.grounded || this.coyoteTimer > 0) {
       const n = this.surfaceNormal;
       const moveLen = _vec25.lengthSq() > 0.01 ? 1 : 0;
-      const horizSpeed = moveLen ? 6.8 : 2.2;
+      const horizSpeed = moveLen ? Math.max(6.8, this.groundSpeed + 1.2) : 2.2;
       const dirX = moveLen ? _vec25.x : this.forward.x;
       const dirZ = moveLen ? _vec25.z : this.forward.z;
 
@@ -161,6 +166,7 @@ export class SpiderController {
         Math.max(7.6, n.y * 8.4 + 2.2),
         n.z * 5.2 + dirZ * horizSpeed,
       );
+      this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
       this.pos.addScaledVector(n, 0.16);
       this.grounded = false;
       this.coyoteTimer = 0;
@@ -357,6 +363,18 @@ export class SpiderController {
     if (this.swingReleaseCooldown > 0) {
       this.swingReleaseCooldown = Math.max(0, this.swingReleaseCooldown - t);
     }
+    const wantsSprint =
+      !!(n && n.sprint) &&
+      this.grounded &&
+      r > 0.08 &&
+      !this.focusPounce.isActive &&
+      this.impactRollTimer <= 0;
+    const sprintTarget = wantsSprint ? 1 : 0;
+    const sprintRate = 1 / 0.15;
+    this._sprintBlend +=
+      Math.sign(sprintTarget - this._sprintBlend) *
+      Math.min(Math.abs(sprintTarget - this._sprintBlend), sprintRate * t);
+    this.isSprinting = wantsSprint && this._sprintBlend > 0.15;
     if (this.grounded) {
       this.coyoteTimer = 0.14;
     } else if (this.coyoteTimer > 0) {
@@ -444,8 +462,10 @@ export class SpiderController {
     }
   }
   _stepGrounded(t, e) {
+    t = Math.min(MAX_PHYSICS_DT, Math.max(0.001, t));
     const n = this.currentSupport && this.currentSupport.type === 'silk';
-    const r = e * (n ? CONST_3 : CONST_2);
+    const sprintScale = 1 + (SPRINT_MULTIPLIER - 1) * this._sprintBlend;
+    const r = e * (n ? CONST_3 : CONST_2) * sprintScale;
     this.groundSpeed = r;
     if (e <= 0.08) {
       if (this.surfaceNormal.y > 0.7) {
@@ -488,7 +508,12 @@ export class SpiderController {
     }
     if (this.edgeWrapCooldown <= 0) {
       _vec26.copy(this.pos).addScaledVector(this.surfaceNormal, 0.16);
-      const d = this.collisionWorld.raycastBoxes(_vec26, _vec25, a + 0.24, 0);
+      const d = this.collisionWorld.raycastBoxes(
+        _vec26,
+        _vec25,
+        a + 0.24 + 0.08 * this._sprintBlend,
+        0,
+      );
       if (d) {
         if (d.climbable === false) {
           this._deflectFromNonStick(d.point, d.normal, true);
