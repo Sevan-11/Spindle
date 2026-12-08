@@ -1,21 +1,25 @@
 export function createDebugHud({ spider, grappleSystem, onReset }) {
   const wrap = document.createElement('div');
   wrap.style.cssText =
-    'position:fixed;top:calc(56px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));z-index:21;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-family:monospace;font-size:11px;pointer-events:none;';
+    'position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));z-index:21;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-family:monospace;font-size:12px;pointer-events:none;';
 
   const row = document.createElement('div');
-  row.style.cssText = 'display:flex;gap:6px;pointer-events:auto;';
+  row.style.cssText = 'display:flex;gap:8px;pointer-events:auto;';
+
+  const dbgBtnCss =
+    'min-height:34px;padding:6px 12px;border:1px solid rgba(255,255,255,0.38);border-radius:4px;background:rgba(10,14,20,0.82);color:#e8f6ff;font:600 12px monospace;cursor:pointer;touch-action:none;';
 
   const btnToggle = document.createElement('button');
   btnToggle.type = 'button';
   btnToggle.textContent = '[DBG]';
   btnToggle.className = 'dbg-btn';
+  btnToggle.style.cssText = dbgBtnCss;
 
   const btnReset = document.createElement('button');
   btnReset.type = 'button';
   btnReset.textContent = '[Reset]';
   btnReset.className = 'dbg-btn';
-  btnReset.style.display = 'none';
+  btnReset.style.cssText = dbgBtnCss + 'display:none;';
 
   const panel = document.createElement('pre');
   panel.style.cssText =
