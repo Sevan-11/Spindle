@@ -57,6 +57,7 @@ export class FollowCamera {
     this.currentUp = new Vector3(0, 1, 0);
     this.currentDist = 3.85;
     this.gearLiftOffset = 0;
+    this._speedZoom = 0;
     this._committedNormal = new Vector3(0, 1, 0);
     this._pendingNormal = new Vector3(0, 1, 0);
     this._pendingTimer = 0;
@@ -181,7 +182,7 @@ export class FollowCamera {
   }
   _computeDesired(t, e, n, i, r) {
     const a = this.isPortrait ? 3.85 : 3.55;
-    const o = 1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity;
+    const o = 1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity + 0.22 * this._speedZoom;
     const c = a * o;
     const l = (this.isPortrait ? 1.24 : 1.05) + 0.38 * this._focusBlend;
     this.getBasisVectors(_vec46, _vec47, _vec48);
@@ -202,7 +203,7 @@ export class FollowCamera {
     const d = Math.max(0, Math.min(1, t.y / 16.5));
     const f = 10.5;
     const v = ((this.isPortrait ? 1.68 : 2.15) - d * 0.55) * u + 0.62 * (1 - u);
-    _vec62.copy(_vec48).multiplyScalar(f).addScaledVector(_vec47, v);
+    _vec62.copy(_vec48).multiplyScalar(f).addScaledVector(_vec47, v + 0.3);
     if (Math.abs(this.pitchAngle) > 1e-5) {
       _quat7.setFromAxisAngle(_vec46, this.pitchAngle);
       _vec62.applyQuaternion(_quat7);
@@ -366,7 +367,10 @@ export class FollowCamera {
         this.rollComfortIntensity = 0;
       }
     }
-    const m = this.isPortrait ? 68 : 62;
+    const spd = e.vel ? Math.hypot(e.vel.x, e.vel.y, e.vel.z) : 0;
+    const targetZoom = !o || c ? Math.min(1, Math.max(0, (spd - 5) / 16)) : 0;
+    this._speedZoom += (targetZoom - this._speedZoom) * (1 - Math.exp(-5.5 * t));
+    const m = (this.isPortrait ? 68 : 62) + 12 * this._speedZoom;
     if (Math.abs(this.camera.fov - m) > 0.05) {
       this.camera.fov += (m - this.camera.fov) * Math.min(1, t * 8);
       this.camera.updateProjectionMatrix();
@@ -413,10 +417,16 @@ export class FollowCamera {
     _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
     const R = c || r.y >= 13;
     this._clampToShaft(_vec54, r, R);
-    const b = y < S - 0.15 ? 26 : i ? 20 : this._majorRollActive ? 7.6 : 11.5;
-    const x = i ? 20 : this._majorRollActive ? 8.2 : 12;
-    this.currentPos.lerp(_vec54, 1 - Math.exp(-b * t));
-    this.currentLookAt.lerp(_vec50, 1 - Math.exp(-x * t));
+    if (!o || c) {
+      // Lock pivot tightly to spider during swings/airborne so framing never drifts off-center
+      this.currentPos.copy(_vec54);
+      this.currentLookAt.copy(_vec50);
+    } else {
+      const b = y < S - 0.15 ? 26 : i ? 20 : this._majorRollActive ? 7.6 : 11.5;
+      const x = i ? 20 : this._majorRollActive ? 8.2 : 12;
+      this.currentPos.lerp(_vec54, 1 - Math.exp(-b * t));
+      this.currentLookAt.lerp(_vec50, 1 - Math.exp(-x * t));
+    }
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
   updateTitleOrbit(t) {

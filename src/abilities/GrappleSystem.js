@@ -147,37 +147,15 @@ export class GrappleSystem {
       const camToSpiderDist = _camPos.distanceTo(spiderPos);
       const camMaxDist = MAX_WEB_RANGE + camToSpiderDist + 2;
 
-      // 1. Raycast from camera through screen aim + smart-assist cone, then verify spider LOS
-      for (let i = 0; i < ASSIST_RAYS.length; i++) {
-        const [yawOff, pitchOff, penalty] = ASSIST_RAYS[i];
-        _rayDir
-          .copy(_camFwd)
-          .addScaledVector(_camRight, yawOff)
-          .addScaledVector(_camUp, pitchOff)
-          .normalize();
-
-        const hit = this.collisionWorld.raycastSurface(_camPos, _rayDir, camMaxDist, 0);
-        if (!hit || hit.climbable === false) continue;
-
-        // Ignore hits behind the spider relative to the camera
-        if (hit.distance < camToSpiderDist * 0.75) continue;
-
-        // Skip flat ground at/below spider feet so swing reticle locks onto elevated anchors
-        if (hit.normal && hit.normal.y > 0.85 && hit.point.y <= spiderPos.y + 0.85) continue;
-
+      // Strict center-screen (0, 0) NDC raycast from active camera
+      const hit = this.collisionWorld.raycastSurface(_camPos, _camFwd, camMaxDist, 0);
+      if (hit && hit.climbable !== false && hit.distance >= camToSpiderDist * 0.5) {
         const dist = _origin.distanceTo(hit.point);
-        if (dist < MIN_WEB_RANGE || dist > MAX_WEB_RANGE) continue;
-
-        // Verify clear unobstructed line from spider to target
-        if (!this._hasClearLineOfSight(_origin, hit.point)) continue;
-
-        const heightDelta = hit.point.y - spiderPos.y;
-        const heightBonus = heightDelta > 1.5 ? -2.6 : heightDelta > 0.2 ? -0.5 : 2.5;
-        const distScore = Math.abs(dist - 12) * 0.22;
-        const score = penalty + distScore + heightBonus;
-
-        if (score < bestScore) {
-          bestScore = score;
+        if (
+          dist >= MIN_WEB_RANGE &&
+          dist <= MAX_WEB_RANGE &&
+          this._hasClearLineOfSight(_origin, hit.point)
+        ) {
           best = {
             pos: hit.point.clone(),
             normal: hit.normal ? hit.normal.clone() : _up.clone(),
@@ -186,30 +164,11 @@ export class GrappleSystem {
           };
         }
       }
-
-      // 2. Also consider dedicated grapple hooks in front of the camera
-      for (let i = 0; i < hooks.length; i++) {
-        const h = hooks[i];
-        const dist = spiderPos.distanceTo(h.pos);
-        if (dist < MIN_WEB_RANGE || dist > Math.max(h.range || 18, MAX_WEB_RANGE)) continue;
-        _dir.subVectors(h.pos, spiderPos).divideScalar(dist);
-        const align = _dir.dot(_camFwd);
-        if (align < 0.25) continue;
-        const score = (1 - align) * 4.0 + Math.abs(dist - 12) * 0.15 - 2.0;
-        if (score < bestScore) {
-          bestScore = score;
-          best = {
-            pos: h.pos.clone(),
-            normal: _up.clone(),
-            distance: dist,
-            isHook: true,
-          };
-        }
-      }
     }
 
     this.target = best;
     this.isReady = !!best;
+    this._updateCrosshair(this.isReady);
 
     if (best && camera) {
       this.reticleGroup.visible = true;
@@ -221,6 +180,35 @@ export class GrappleSystem {
       this.reticleDot.rotation.z = this.pulse * 2.4;
     } else {
       this.reticleGroup.visible = false;
+    }
+  }
+
+  _updateCrosshair(inRange) {
+    if (!this._crosshairEl) {
+      const el = document.createElement('div');
+      el.style.cssText =
+        'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:11;pointer-events:none;border-radius:50%;transition:width 90ms ease,height 90ms ease,border-color 90ms ease,background 90ms ease,opacity 120ms ease;';
+      document.body.appendChild(el);
+      this._crosshairEl = el;
+    }
+    const hudHidden = document.getElementById('hud-top')?.classList.contains('is-hidden');
+    if (hudHidden) {
+      this._crosshairEl.style.opacity = '0';
+      return;
+    }
+    this._crosshairEl.style.opacity = '1';
+    if (inRange) {
+      this._crosshairEl.style.width = '14px';
+      this._crosshairEl.style.height = '14px';
+      this._crosshairEl.style.border = '2px solid #f2dc9b';
+      this._crosshairEl.style.background = 'rgba(242,220,155,0.18)';
+      this._crosshairEl.style.boxShadow = '0 0 6px rgba(242,220,155,0.7)';
+    } else {
+      this._crosshairEl.style.width = '5px';
+      this._crosshairEl.style.height = '5px';
+      this._crosshairEl.style.border = 'none';
+      this._crosshairEl.style.background = 'rgba(180,192,208,0.55)';
+      this._crosshairEl.style.boxShadow = 'none';
     }
   }
 
