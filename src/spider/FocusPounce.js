@@ -90,6 +90,7 @@ export class FocusPounce {
   }
   cancel() {
     this.isActive = false;
+    this.timeScale = 1;
     this.dotsMesh.visible = false;
     this.reticleGroup.visible = false;
   }
@@ -118,13 +119,20 @@ export class FocusPounce {
       if (_ > 0.9995) {
         _vec16.copy(_vec15);
         _vec17.copy(_vec13);
-      } else if (_ < -0.9995) {
+      } else if (_ < -0.35) {
         _vec16.copy(_vec15).addScaledVector(l, -_vec15.dot(l));
         if (_vec16.lengthSq() < 1e-4) {
-          _vec16.copy(h);
+          _vec16.copy(h).addScaledVector(l, -h.dot(l));
+        }
+        if (_vec16.lengthSq() < 1e-4) {
+          _vec16.set(0, 0, -1).addScaledVector(l, l.z);
         }
         _vec16.normalize();
-        _vec17.copy(_vec13).addScaledVector(l, -_vec13.dot(l)).normalize();
+        _vec17.copy(_vec13).addScaledVector(l, -_vec13.dot(l));
+        if (_vec17.lengthSq() < 1e-4) {
+          _vec17.crossVectors(l, _vec16);
+        }
+        _vec17.normalize();
       } else {
         const C = new Quaternion().setFromUnitVectors(_vec14, l);
         _vec16.copy(_vec15).applyQuaternion(C).normalize();

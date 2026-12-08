@@ -565,6 +565,8 @@ export class CollisionWorld {
             type: 'box',
             y: o.maxY,
             ref: o,
+            climbable: o.climbable !== false,
+            surfaceMaterial: o.surfaceMaterial || 'timber',
           };
         }
       }
@@ -576,6 +578,8 @@ export class CollisionWorld {
           type: 'gear',
           y: o.topY,
           ref: o,
+          climbable: true,
+          surfaceMaterial: 'brass',
         };
       }
     }
@@ -600,6 +604,8 @@ export class CollisionWorld {
             type: 'silk',
             y: g.y,
             ref: o,
+            climbable: true,
+            surfaceMaterial: 'silk',
           };
         }
       }
@@ -615,7 +621,7 @@ export class CollisionWorld {
     const boxCandidates = this._queryBoxesAABB(t.x - e, t.x + e, t.z - e, t.z + e);
     for (let i = 0; i < boxCandidates.length; i++) {
       const r = boxCandidates[i];
-      if (r.disabled || r.chunkCulled || t.y <= r.minY || t.y >= r.maxY - 0.02) {
+      if (r.disabled || r.chunkCulled || t.y + 0.05 <= r.minY || t.y >= r.maxY - 0.02) {
         continue;
       }
       const a = Math.max(r.minX, Math.min(t.x, r.maxX));
@@ -624,6 +630,17 @@ export class CollisionWorld {
       const l = t.z - o;
       const h = c * c + l * l;
       if (h < e * e) {
+        if (
+          t.x >= r.minX + e &&
+          t.x <= r.maxX - e &&
+          t.z >= r.minZ + e &&
+          t.z <= r.maxZ - e &&
+          r.maxY - t.y < 0.25 &&
+          (r.maxY - r.minY >= 0.6 || r.minY < 0)
+        ) {
+          t.y = r.maxY;
+          continue;
+        }
         if (h > 1e-6) {
           const u = Math.sqrt(h);
           const d = e - u;

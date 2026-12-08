@@ -35,7 +35,9 @@ import { buildCollectiblesSystem } from './world/collectibles.js';
 import { buildMechanicsGym } from './world/mechanicsGym.js';
 
 const ACTIVE_SCENE = 'gym'; // 'gym' | 'town'
+const isGym = ACTIVE_SCENE === 'gym';
 function bootstrap() {
+  document.body.classList.toggle('scene-gym', isGym);
   const s = document.getElementById('game-canvas');
   const t = document.getElementById('respawn-overlay');
   const e = new SettingsStore();
@@ -111,7 +113,7 @@ function bootstrap() {
   };
   C.onSwingLaunch = () => {
     E.playSwingLaunch();
-    R.emitBurst(C.pos, 'brass', 8, 2.5);
+    R.emitBurst(C.pos, 'brass', 6, 3.2, null, 0.3);
   };
   C.onCheckpointActivated = () => E.playCheckpointChime();
   C.onPendulumImpact = () => E.playPendulumImpact();
@@ -238,6 +240,7 @@ function bootstrap() {
     grappleSystem: _,
     onReset: () => {
       C.reset();
+      $.clearInputs();
       b.snapToStart(C.pos, C.surfaceNormal, C.forward);
     },
   });
@@ -253,6 +256,7 @@ function bootstrap() {
     onSwingUp: () => C.endSwing(),
     onWebZip: () => C.triggerWebZip(),
     onSenseTap: () => {
+      if (isGym) return;
       wanderIdleSec = 0;
       if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
       const res = collectibles.triggerSense(C.pos);
@@ -318,7 +322,7 @@ function bootstrap() {
       setOnboardingStep(0);
       $.setGameplayVisible(false);
       $.setEnabled(false);
-      const isFresh = !e.getProgress().onboardingCompleted;
+      const isFresh = !isGym && !e.getProgress().onboardingCompleted;
       const introTarget = isFresh ? collectibles.showIntroBeacon(C.pos) : null;
       if (introObjectiveEl) {
         introObjectiveEl.classList.toggle('is-hidden', !isFresh);
@@ -401,7 +405,7 @@ function bootstrap() {
         q.completeEntryGlide();
         $.setGameplayVisible(true);
         $.setEnabled(true);
-        if (!e.getProgress().onboardingCompleted) {
+        if (!isGym && !e.getProgress().onboardingCompleted) {
           setOnboardingStep(1);
         }
       }
@@ -442,6 +446,7 @@ function bootstrap() {
     const Z = Math.min(0.05, Math.max(0.001, (X - tt) / 1e3));
     tt = X;
     const ot = q.state;
+    _.setCrosshairVisible(ot === 'PLAYING' && !q.activeModal);
     if (ot === 'TITLE') {
       P += Z;
       f.stepGears(Z);
@@ -489,7 +494,7 @@ function bootstrap() {
         q.completeEntryGlide();
         $.setGameplayVisible(true);
         $.setEnabled(true);
-        if (!e.getProgress().onboardingCompleted) {
+        if (!isGym && !e.getProgress().onboardingCompleted) {
           setOnboardingStep(1);
         }
       }
@@ -501,8 +506,8 @@ function bootstrap() {
       v.update(I);
       m.update(I);
       D.update(I, C.pos);
-      R.update(Z);
       C.update(Z, I, $.input, b);
+      R.update(Z);
       b.update(Z, C, S, $.isOrbiting);
       const O = f.pendulumHazard;
       E.update(Z, {
@@ -512,43 +517,45 @@ function bootstrap() {
         pendulumSpeed: O.active ? O.bobVel.length() : 0,
       });
       const counts = collectibles.getCounts();
-      if (counts.sparksCollected > lastSparksCount) {
-        lastSparksCount = counts.sparksCollected;
-        wanderIdleSec = 0;
-        if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
-      }
-      if (onboardingStep === 2) {
-        if (C.isSwinging || (C.pos.y >= 3.5 && Math.hypot(C.pos.x, C.pos.z) < 7.5)) {
-          setOnboardingStep(3);
+      if (!isGym) {
+        if (counts.sparksCollected > lastSparksCount) {
+          lastSparksCount = counts.sparksCollected;
+          wanderIdleSec = 0;
+          if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
         }
-      } else if (onboardingStep === 3) {
-        if (counts.sparksCollected > 0 || counts.clocksRestored > 0) {
-          setOnboardingStep(0);
-          e.markOnboardingCompleted();
-          showWorldToast('PLAZA READY', 'EXPLORE FREELY · TAP COMPASS ANYTIME', true, 2600);
+        if (onboardingStep === 2) {
+          if (C.isSwinging || (C.pos.y >= 3.5 && Math.hypot(C.pos.x, C.pos.z) < 7.5)) {
+            setOnboardingStep(3);
+          }
+        } else if (onboardingStep === 3) {
+          if (counts.sparksCollected > 0 || counts.clocksRestored > 0) {
+            setOnboardingStep(0);
+            e.markOnboardingCompleted();
+            showWorldToast('PLAZA READY', 'EXPLORE FREELY · TAP COMPASS ANYTIME', true, 2600);
+          }
+        } else if (counts.clocksRestored < counts.totalClocks) {
+          wanderIdleSec += Z;
+          if (wanderIdleSec >= 25 && btnSenseEl && !btnSenseEl.classList.contains('is-hint-pulse')) {
+            btnSenseEl.classList.add('is-hint-pulse');
+          }
         }
-      } else if (counts.clocksRestored < counts.totalClocks) {
-        wanderIdleSec += Z;
-        if (wanderIdleSec >= 25 && btnSenseEl && !btnSenseEl.classList.contains('is-hint-pulse')) {
-          btnSenseEl.classList.add('is-hint-pulse');
-        }
-      }
-      const dName = collectibles.getDistrictAt(C.pos);
-      if (dName !== currentDistrict) {
-        if (dName === pendingDistrict) {
-          pendingDistrictTimer += Z;
-          if (pendingDistrictTimer >= 1.2) {
-            currentDistrict = dName;
+        const dName = collectibles.getDistrictAt(C.pos);
+        if (dName !== currentDistrict) {
+          if (dName === pendingDistrict) {
+            pendingDistrictTimer += Z;
+            if (pendingDistrictTimer >= 1.2) {
+              currentDistrict = dName;
+              pendingDistrictTimer = 0;
+              showWorldToast('DISTRICT', dName.toUpperCase(), false, 2400);
+            }
+          } else {
+            pendingDistrict = dName;
             pendingDistrictTimer = 0;
-            showWorldToast('DISTRICT', dName.toUpperCase(), false, 2400);
           }
         } else {
-          pendingDistrict = dName;
+          pendingDistrict = currentDistrict;
           pendingDistrictTimer = 0;
         }
-      } else {
-        pendingDistrict = currentDistrict;
-        pendingDistrictTimer = 0;
       }
       $.update({
         elevation: C.pos.y,
@@ -557,6 +564,7 @@ function bootstrap() {
         silkReady: y.isReady,
         swingReady: _.isReady,
         focusActive: S.isActive,
+        isSprinting: C.isSprinting,
         rollComfort: b.rollComfortIntensity,
         clocksRestored: counts.clocksRestored,
         totalClocks: counts.totalClocks,

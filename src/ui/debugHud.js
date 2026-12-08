@@ -1,23 +1,21 @@
 export function createDebugHud({ spider, grappleSystem, onReset }) {
   const wrap = document.createElement('div');
   wrap.style.cssText =
-    'position:fixed;top:calc(52px + env(safe-area-inset-top,0px));left:10px;z-index:25;display:flex;flex-direction:column;align-items:flex-start;gap:4px;font-family:monospace;font-size:11px;pointer-events:none;';
+    'position:fixed;top:calc(56px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));z-index:21;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-family:monospace;font-size:11px;pointer-events:none;';
 
   const row = document.createElement('div');
-  row.style.cssText = 'display:flex;gap:4px;pointer-events:auto;';
-
-  const btnStyle =
-    'padding:3px 7px;border:1px solid rgba(255,255,255,0.35);border-radius:3px;background:rgba(10,14,20,0.78);color:#e8f6ff;font:600 11px monospace;cursor:pointer;';
+  row.style.cssText = 'display:flex;gap:6px;pointer-events:auto;';
 
   const btnToggle = document.createElement('button');
   btnToggle.type = 'button';
   btnToggle.textContent = '[DBG]';
-  btnToggle.style.cssText = btnStyle;
+  btnToggle.className = 'dbg-btn';
 
   const btnReset = document.createElement('button');
   btnReset.type = 'button';
   btnReset.textContent = '[Reset]';
-  btnReset.style.cssText = btnStyle + 'display:none;';
+  btnReset.className = 'dbg-btn';
+  btnReset.style.display = 'none';
 
   const panel = document.createElement('pre');
   panel.style.cssText =
@@ -32,15 +30,32 @@ export function createDebugHud({ spider, grappleSystem, onReset }) {
   let frames = 0;
   let lastFpsMs = performance.now();
 
-  btnToggle.addEventListener('click', (e) => {
-    e.stopPropagation();
+  const toggleExpanded = () => {
     expanded = !expanded;
     panel.style.display = expanded ? 'block' : 'none';
     btnReset.style.display = expanded ? 'inline-block' : 'none';
+  };
+  btnToggle.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggleExpanded();
+  });
+  btnToggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.detail !== 0) return;
+    toggleExpanded();
   });
 
+  btnReset.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (onReset) onReset();
+  });
   btnReset.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (e.detail !== 0) return;
     if (onReset) onReset();
   });
 
@@ -56,22 +71,24 @@ export function createDebugHud({ spider, grappleSystem, onReset }) {
         lastFpsMs = now;
       }
       if (!expanded) return;
-      const state = spider.isSwinging
-        ? 'SWING'
-        : spider.impactRollTimer > 0
-          ? 'ROLL'
-          : spider.grounded
-            ? 'GROUND'
-            : 'AIR';
+      const state = grappleSystem?.isZipping
+        ? 'ZIP'
+        : grappleSystem?.isSwinging
+          ? 'SWING'
+          : spider.impactRollTimer > 0
+            ? 'ROLL'
+            : spider.grounded
+              ? 'GROUND'
+              : 'AIR';
       const v = spider.vel;
       const spd = v ? Math.hypot(v.x, v.y, v.z) : null;
       const n = spider.surfaceNormal;
       const p = spider.pos;
       const silkActive = grappleSystem?.isSwinging || grappleSystem?.isZipping;
       const silkDist =
-        silkActive && grappleSystem?.anchorPos && p ? p.distanceTo(grappleSystem.anchorPos) : null;
+        silkActive && grappleSystem?.activeAnchor && p ? p.distanceTo(grappleSystem.activeAnchor) : null;
       panel.textContent =
-        `State:  ${state}\n` +
+        `State:  ${state} | Sprint: ${spider.isSprinting ? 'ON' : 'OFF'}\n` +
         `Speed:  ${f(spd)} (${f(v?.x)},${f(v?.y)},${f(v?.z)})\n` +
         `Ground: ${spider.grounded}\n` +
         `Normal: ${f(n?.x)}, ${f(n?.y)}, ${f(n?.z)}\n` +

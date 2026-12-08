@@ -150,6 +150,9 @@ export class FollowCamera {
     this._focusBlend = 0;
     this._hasLastTrajTarget = false;
     this.gearLiftOffset = 0;
+    this._speedZoom = 0;
+    this.camera.fov = this.isPortrait ? 68 : 62;
+    this.camera.updateProjectionMatrix();
     this.currentDist = this.isPortrait ? 3.85 : 3.55;
     this.currentUp.copy(i).normalize();
     this._committedNormal.copy(i).normalize();
@@ -160,7 +163,7 @@ export class FollowCamera {
     this.rollAngularSpeed = 0;
     this._majorRollActive = false;
     this.rollComfortIntensity = 0;
-    this._computeDesired(t, i, null, _vec49, _vec50);
+    this._computeDesired(t, i, null, _vec49, _vec50, true);
     _vec51.copy(t).addScaledVector(i, 0.34);
     _vec52.subVectors(_vec49, _vec51);
     const r = _vec52.length();
@@ -171,22 +174,29 @@ export class FollowCamera {
       this.raycaster.far = r + 0.35;
       const a = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
       if (a.length > 0) {
-        this.currentDist = Math.max(1.05, a[0].distance - 0.42);
+        const dist = a[0].distance;
+        this.currentDist = Math.max(0.02, Math.min(dist - 0.14, Math.max(0.32, dist - 0.25)));
         _vec49.copy(_vec51).addScaledVector(_vec52, this.currentDist);
       }
     }
     this._clampToShaft(_vec49, t, false);
     this.currentPos.copy(_vec49);
+    if (i && i.y > 0.7) {
+      this.currentPos.y = Math.max(this.currentPos.y, t.y + 0.14);
+    }
     this.currentLookAt.copy(_vec50);
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
-  _computeDesired(t, e, n, i, r) {
+  _computeDesired(t, e, n, i, r, grounded = true) {
     const a = this.isPortrait ? 4.1 : 3.7;
     const o = 1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity + 0.22 * this._speedZoom;
     const c = a * o;
     this.getBasisVectors(_vec46, _vec47, _vec48);
-    // True third-person orbit pivot just above the spider so it stays framed below the center crosshair
-    _vec60.copy(t).addScaledVector(_vec47, 0.72);
+    const ceilingFactor = grounded && e ? Math.max(0, Math.min(1, (-e.y - 0.25) / 0.5)) : 0;
+    const pivotUp = MathUtils.lerp(0.72, -0.58, ceilingFactor);
+    const liftUp = MathUtils.lerp(0.28, -0.18, ceilingFactor);
+    // True third-person orbit pivot just above the spider (inverted smoothly under ceilings)
+    _vec60.copy(t).addScaledVector(_vec47, pivotUp);
     // Apply matched pitchAngle to both camera position and look direction around the pivot
     _quat7.setFromAxisAngle(_vec46, this.pitchAngle);
     _vec62.copy(_vec48).applyQuaternion(_quat7).normalize();
@@ -194,7 +204,7 @@ export class FollowCamera {
     _vec61
       .copy(_vec62)
       .multiplyScalar(-c)
-      .addScaledVector(_vec47, 0.28 + this.gearLiftOffset);
+      .addScaledVector(_vec47, liftUp + this.gearLiftOffset);
     i.copy(_vec60).add(_vec61);
     // Look straight through the pivot along the pitched aim ray (keeps spider locked in lower-center frame)
     r.copy(_vec60).addScaledVector(_vec62, 10.5);
@@ -358,7 +368,7 @@ export class FollowCamera {
     }
     const spd = e.vel ? Math.hypot(e.vel.x, e.vel.y, e.vel.z) : 0;
     const swingZoom = !o || c ? Math.min(1, Math.max(0, (spd - 5) / 16)) : 0;
-    const sprintZoom = o && e.isSprinting ? 0.44 : 0; // +5.3 deg FOV, +9.7% pull-back
+    const sprintZoom = e.isSprinting ? 0.44 : 0; // +5.3 deg FOV, +9.7% pull-back
     const targetZoom = Math.max(swingZoom, sprintZoom);
     this._speedZoom += (targetZoom - this._speedZoom) * (1 - Math.exp(-5.5 * t));
     const m = (this.isPortrait ? 68 : 62) + 12 * this._speedZoom;
@@ -366,7 +376,7 @@ export class FollowCamera {
       this.camera.fov += (m - this.camera.fov) * Math.min(1, t * 8);
       this.camera.updateProjectionMatrix();
     }
-    this._computeDesired(r, a, h, _vec49, _vec50);
+    this._computeDesired(r, a, h, _vec49, _vec50, o);
     const p = o ? a : _vec47;
     _vec51.copy(r).addScaledVector(p, 0.34);
     _vec52.subVectors(_vec49, _vec51);
@@ -391,7 +401,8 @@ export class FollowCamera {
         const $ = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
         if ($.length > 0) {
           const U = $[0];
-          const Y = Math.max(1.05, U.distance - 0.42);
+          const dist = U.distance;
+          const Y = Math.max(0.02, Math.min(dist - 0.14, Math.max(0.32, dist - 0.25)));
           if (Y < y) {
             y = Y;
             if (U.object && (U.object.name === 'gear-body' || U.object.userData?.isGear)) {
@@ -403,8 +414,11 @@ export class FollowCamera {
     }
     const C = _ && !o ? 0.45 : 0;
     this.gearLiftOffset += (C - this.gearLiftOffset) * Math.min(1, t * 8);
-    const E = y < this.currentDist ? 20 : 6.2;
-    this.currentDist += (y - this.currentDist) * (1 - Math.exp(-E * t));
+    if (y < this.currentDist) {
+      this.currentDist = y;
+    } else {
+      this.currentDist += (y - this.currentDist) * (1 - Math.exp(-6.2 * t));
+    }
     _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
     const R = c || r.y >= 13;
     this._clampToShaft(_vec54, r, R);
@@ -417,6 +431,9 @@ export class FollowCamera {
       const x = 18;
       this.currentPos.lerp(_vec54, 1 - Math.exp(-b * t));
       this.currentLookAt.lerp(_vec50, 1 - Math.exp(-x * t));
+    }
+    if (o && a.y > 0.7) {
+      this.currentPos.y = Math.max(this.currentPos.y, r.y + 0.14);
     }
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
@@ -446,6 +463,7 @@ export class FollowCamera {
     this._focusBlend = 0;
     this._hasLastTrajTarget = false;
     this.gearLiftOffset = 0;
+    this._speedZoom = 0;
     this.currentDist = this.isPortrait ? 3.85 : 3.55;
     this._committedNormal.copy(i).normalize();
     this._pendingNormal.copy(i).normalize();
@@ -457,7 +475,7 @@ export class FollowCamera {
     this.rollComfortIntensity = 0;
     this._entryEndPos = new Vector3();
     this._entryEndLook = new Vector3();
-    this._computeDesired(t, i, null, this._entryEndPos, this._entryEndLook);
+    this._computeDesired(t, i, null, this._entryEndPos, this._entryEndLook, true);
     this._clampToShaft(this._entryEndPos, t, false);
     this._entryCinematic = !!cinematicPan;
     if (this._entryCinematic) {

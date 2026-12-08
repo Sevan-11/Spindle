@@ -30,6 +30,8 @@ export class Hud {
     this.onToggleMute = c;
     this.onPauseTap = l;
     this._swingDownTime = 0;
+    this._swingDownEventTime = 0;
+    this._swingStartedOnDown = false;
     this._swingKeyHeld = false;
     this.input = {
       moveX: 0,
@@ -40,6 +42,7 @@ export class Hud {
     this.isOrbiting = false;
     this.enabled = false;
     this.hudTopEl = document.getElementById('hud-top');
+    this.sprintPillEl = document.getElementById('hud-sprint-pill');
     this.touchControlsEl = document.getElementById('touch-controls');
     this.desktopHintsEl = document.getElementById('desktop-hints');
     this.elevFillEl = document.getElementById('hud-elev-fill');
@@ -54,7 +57,6 @@ export class Hud {
     this.stickBaseEl = document.getElementById('thumbstick-base');
     this.stickKnobEl = document.getElementById('thumbstick-knob');
     this.btnPounce = document.getElementById('btn-pounce');
-    this.pounceCancelCueEl = document.getElementById('pounce-cancel-cue');
     this.btnSilk = document.getElementById('btn-silk');
     this.btnSwing = document.getElementById('btn-swing');
     this.silkDots = Array.from(document.querySelectorAll('#silk-dots .silk-dot'));
@@ -129,6 +131,9 @@ export class Hud {
       if (this.focusVignetteEl) {
         this.focusVignetteEl.classList.remove('is-active');
       }
+      if (this.sprintPillEl) {
+        this.sprintPillEl.classList.remove('is-active');
+      }
       this.setRollComfort(0);
     }
   }
@@ -160,13 +165,18 @@ export class Hud {
     this._pouncePointerCanceled = false;
     this._silkPointerId = null;
     this._swingPointerId = null;
+    this._swingKeyHeld = false;
+    this._swingStartedOnDown = false;
     this._orbitPointerId = null;
     this.isOrbiting = false;
     this._keys.clear();
     this._spaceHeld = false;
     this._spaceCanceled = false;
+    this._touchSprintToggle = false;
     this.input.moveX = 0;
     this.input.moveZ = 0;
+    this.input.sprint = false;
+    this._recomputeCombinedInput();
     if (this.stickBaseEl) {
       this.stickBaseEl.classList.remove('is-active');
     }
@@ -180,24 +190,18 @@ export class Hud {
     if (this.btnSwing) {
       this.btnSwing.classList.remove('is-active');
     }
+    if (this.btnSprint) {
+      this.btnSprint.classList.remove('is-active');
+    }
+    if (this.sprintPillEl) {
+      this.sprintPillEl.classList.remove('is-active');
+    }
     this.setRollComfort(0);
-  }
-  _setPounceCancelUI(t) {
-    this._pounceCancelArmed = !!t;
-    if (this.btnPounce) {
-      this.btnPounce.classList.toggle('is-canceling', this._pounceCancelArmed);
-    }
-    if (this.pounceCancelCueEl) {
-      this.pounceCancelCueEl.classList.toggle('is-visible', this._pounceCancelArmed);
-    }
   }
   _clearPounceVisuals() {
     this._pounceCancelArmed = false;
     if (this.btnPounce) {
-      this.btnPounce.classList.remove('is-active', 'is-canceling');
-    }
-    if (this.pounceCancelCueEl) {
-      this.pounceCancelCueEl.classList.remove('is-visible');
+      this.btnPounce.classList.remove('is-active');
     }
   }
   _cancelSpacePounce() {
@@ -223,6 +227,13 @@ export class Hud {
     document.body.classList.toggle('layout-left-handed', t === 'left-handed');
   }
   _bindEvents() {
+    const WEB_ZIP_TAP_MS = 240;
+    window.addEventListener('blur', () => this.clearInputs());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.clearInputs();
+      }
+    });
     this.stickZoneEl.addEventListener('pointerdown', (c) => {
       if (!this.enabled || this._stickPointerId !== null || this._isPointerClaimed(c.pointerId)) {
         return;
@@ -272,45 +283,25 @@ export class Hud {
       c.preventDefault();
       c.stopPropagation();
       this._pouncePointerId = c.pointerId;
-      const l = this.btnPounce.getBoundingClientRect();
-      this._pounceCenterX = l.left + l.width * 0.5;
-      this._pounceCenterY = l.top + l.height * 0.5;
-      this._pounceCancelRadius = Math.max(58, l.width * 0.85);
       this._pounceCancelArmed = false;
       this._pouncePointerCanceled = false;
       try {
         this.btnPounce.setPointerCapture(c.pointerId);
       } catch {}
       this.btnPounce.classList.add('is-active');
-      this.btnPounce.classList.remove('is-canceling');
-      if (this.pounceCancelCueEl) {
-        this.pounceCancelCueEl.classList.remove('is-visible');
-      }
       this.onPounceDown();
     });
-    const n = (c) => {
-      if (!this.enabled || c.pointerId !== this._pouncePointerId || this._pouncePointerCanceled) {
-        return;
-      }
-      const h =
-        Math.hypot(c.clientX - this._pounceCenterX, c.clientY - this._pounceCenterY) >
-        this._pounceCancelRadius;
-      if (h !== this._pounceCancelArmed) {
-        this._setPounceCancelUI(h);
-      }
-    };
     const i = (c) => {
       if (c.pointerId !== this._pouncePointerId) {
         return;
       }
-      const l =
-        this._pounceCancelArmed || c.type === 'pointercancel' || c.type === 'lostpointercapture';
+      const canceled = c.type === 'pointercancel' || c.type === 'lostpointercapture';
       const h = this._pouncePointerCanceled;
       this._pouncePointerId = null;
       this._pouncePointerCanceled = false;
       this._clearPounceVisuals();
       if (this.enabled && !h) {
-        if (l) {
+        if (canceled) {
           if (this.onPounceCancel) {
             this.onPounceCancel();
           }
@@ -319,7 +310,6 @@ export class Hud {
         }
       }
     };
-    window.addEventListener('pointermove', n);
     window.addEventListener('pointerup', i);
     window.addEventListener('pointercancel', i);
     this.btnPounce.addEventListener('lostpointercapture', i);
@@ -376,11 +366,13 @@ export class Hud {
         c.stopPropagation();
         this._swingPointerId = c.pointerId;
         this._swingDownTime = performance.now();
+        this._swingDownEventTime = c.timeStamp;
         try {
           this.btnSwing.setPointerCapture(c.pointerId);
         } catch {}
         this.btnSwing.classList.add('is-active');
-        if (this.onSwingDown && this.onSwingDown()) {
+        this._swingStartedOnDown = !!(this.onSwingDown && this.onSwingDown());
+        if (this._swingStartedOnDown) {
           this._cancelActivePounceFromInterruption();
         }
       }
@@ -388,11 +380,18 @@ export class Hud {
     const a = (c) => {
       if (c.pointerId === this._swingPointerId) {
         this._swingPointerId = null;
+        const started = this._swingStartedOnDown;
+        this._swingStartedOnDown = false;
         this.btnSwing.classList.remove('is-active');
         if (this.enabled) {
           const canceled = c.type === 'pointercancel' || c.type === 'lostpointercapture';
-          const heldMs = performance.now() - this._swingDownTime;
-          if (!canceled && heldMs < 190 && this.onWebZip) {
+          const wallMs = performance.now() - this._swingDownTime;
+          const evMs =
+            typeof c.timeStamp === 'number' && c.timeStamp >= this._swingDownEventTime
+              ? c.timeStamp - this._swingDownEventTime
+              : wallMs;
+          const heldMs = Math.min(wallMs, evMs);
+          if (started && !canceled && heldMs < WEB_ZIP_TAP_MS && this.onWebZip) {
             this.onWebZip();
           } else if (this.onSwingUp) {
             this.onSwingUp();
@@ -487,7 +486,6 @@ export class Hud {
             this._spaceHeld = true;
             this._spaceCanceled = false;
             this.btnPounce.classList.add('is-active');
-            this.btnPounce.classList.remove('is-canceling');
             this.onPounceDown();
           }
         } else if (l === 'KeyC' && !c.repeat) {
@@ -519,10 +517,12 @@ export class Hud {
         ) {
           this._swingKeyHeld = true;
           this._swingDownTime = performance.now();
+          this._swingDownEventTime = c.timeStamp;
           if (this.btnSwing) {
             this.btnSwing.classList.add('is-active');
           }
-          if (this.onSwingDown && this.onSwingDown()) {
+          this._swingStartedOnDown = !!(this.onSwingDown && this.onSwingDown());
+          if (this._swingStartedOnDown) {
             this._cancelActivePounceFromInterruption();
           }
         }
@@ -538,12 +538,19 @@ export class Hud {
         this._swingKeyHeld
       ) {
         this._swingKeyHeld = false;
+        const started = this._swingStartedOnDown;
+        this._swingStartedOnDown = false;
         if (this.btnSwing) {
           this.btnSwing.classList.remove('is-active');
         }
         if (this.enabled) {
-          const heldMs = performance.now() - this._swingDownTime;
-          if (heldMs < 190 && this.onWebZip) {
+          const wallMs = performance.now() - this._swingDownTime;
+          const evMs =
+            typeof c.timeStamp === 'number' && c.timeStamp >= this._swingDownEventTime
+              ? c.timeStamp - this._swingDownEventTime
+              : wallMs;
+          const heldMs = Math.min(wallMs, evMs);
+          if (started && heldMs < WEB_ZIP_TAP_MS && this.onWebZip) {
             this.onWebZip();
           } else if (this.onSwingUp) {
             this.onSwingUp();
@@ -565,55 +572,81 @@ export class Hud {
       const btnSprint = document.createElement('button');
       btnSprint.id = 'btn-sprint';
       btnSprint.type = 'button';
-      btnSprint.className = 'action-btn action-btn--secondary';
-      btnSprint.style.cssText = 'left:4px;top:6px;width:52px;height:52px;font-size:0.56rem;';
+      btnSprint.className = 'action-btn action-btn--secondary action-btn--sprint';
       btnSprint.innerHTML = '<span class="action-btn__label">SPRINT</span>';
-      btnSprint.addEventListener('contextmenu', (ev) => ev.preventDefault());
+      btnSprint.addEventListener('contextmenu', suppressContext);
+      btnSprint.addEventListener('touchstart', suppressTouchDefault, { passive: false });
+      btnSprint.addEventListener('touchmove', suppressTouchDefault, { passive: false });
       btnSprint.addEventListener('pointerdown', (ev) => {
-        if (!this.enabled) return;
+        if (
+          !this.enabled ||
+          this._isPointerClaimed(ev.pointerId) ||
+          (ev.pointerType === 'mouse' && ev.button !== 0)
+        ) {
+          return;
+        }
         ev.preventDefault();
         ev.stopPropagation();
         this._touchSprintToggle = !this._touchSprintToggle;
         btnSprint.classList.toggle('is-active', this._touchSprintToggle);
-        btnSprint.style.borderColor = this._touchSprintToggle ? '#2ee59d' : '';
-        btnSprint.style.boxShadow = this._touchSprintToggle ? '0 0 14px rgba(46,229,157,0.55)' : '';
         this._recomputeCombinedInput();
       });
       cluster.appendChild(btnSprint);
       this.btnSprint = btnSprint;
     }
     if (this.btnSense) {
-      this.btnSense.addEventListener('pointerdown', (c) => {
-        c.stopPropagation();
-      });
-      this.btnSense.addEventListener('click', (c) => {
-        c.stopPropagation();
+      const handleSense = () => {
         if (this.enabled && this.onSenseTap) {
           this.onSenseTap();
         }
+      };
+      this.btnSense.addEventListener('pointerdown', (c) => {
+        if (c.pointerType === 'mouse' && c.button !== 0) return;
+        c.preventDefault();
+        c.stopPropagation();
+        handleSense();
+      });
+      this.btnSense.addEventListener('click', (c) => {
+        c.stopPropagation();
+        if (c.detail !== 0) return;
+        handleSense();
       });
     }
     if (this.btnMute) {
-      this.btnMute.addEventListener('pointerdown', (c) => {
-        c.stopPropagation();
-      });
-      this.btnMute.addEventListener('click', (c) => {
-        c.stopPropagation();
+      const handleMute = () => {
         if (this.onToggleMute) {
           const l = this.onToggleMute();
           this.setMutedState(l);
         }
+      };
+      this.btnMute.addEventListener('pointerdown', (c) => {
+        if (c.pointerType === 'mouse' && c.button !== 0) return;
+        c.preventDefault();
+        c.stopPropagation();
+        handleMute();
+      });
+      this.btnMute.addEventListener('click', (c) => {
+        c.stopPropagation();
+        if (c.detail !== 0) return;
+        handleMute();
       });
     }
     if (this.btnPause) {
-      this.btnPause.addEventListener('pointerdown', (c) => {
-        c.stopPropagation();
-      });
-      this.btnPause.addEventListener('click', (c) => {
-        c.stopPropagation();
+      const handlePause = () => {
         if (this.onPauseTap) {
           this.onPauseTap();
         }
+      };
+      this.btnPause.addEventListener('pointerdown', (c) => {
+        if (c.pointerType === 'mouse' && c.button !== 0) return;
+        c.preventDefault();
+        c.stopPropagation();
+        handlePause();
+      });
+      this.btnPause.addEventListener('click', (c) => {
+        c.stopPropagation();
+        if (c.detail !== 0) return;
+        handlePause();
       });
     }
   }
@@ -628,6 +661,13 @@ export class Hud {
     let i = e - this._stickCenterY;
     const r = Math.hypot(n, i);
     const a = this._stickMaxRadius;
+    if (r / a <= 0.08) {
+      this.stickKnobEl.style.transform = 'translate3d(0px, 0px, 0px)';
+      this._stickVecX = 0;
+      this._stickVecZ = 0;
+      this._recomputeCombinedInput();
+      return;
+    }
     if (r > a) {
       n = (n / r) * a;
       i = (i / r) * a;
@@ -670,6 +710,7 @@ export class Hud {
     silkReady: i,
     swingReady: r,
     focusActive: a,
+    isSprinting: s = false,
     rollComfort: o = 0,
     clocksRestored = 0,
     totalClocks = 4,
@@ -690,18 +731,12 @@ export class Hud {
     }
     this._lastSilkReady = !!i;
     this._lastSwingReady = !!r;
-    if (!a && this.btnPounce && this.btnPounce.classList.contains('is-active')) {
-      if (this._spaceHeld) {
-        this._spaceCanceled = true;
-      }
-      if (this._pouncePointerId !== null) {
-        this._pouncePointerCanceled = true;
-      }
-      this._clearPounceVisuals();
-    }
     this.btnSilk.classList.toggle('is-ready', i);
     this.btnSwing.classList.toggle('is-ready', r);
     this.focusVignetteEl.classList.toggle('is-active', a);
+    if (this.sprintPillEl) {
+      this.sprintPillEl.classList.toggle('is-active', !!s);
+    }
     this.setRollComfort(o);
     for (let d = 0; d < this.silkDots.length; d++) {
       this.silkDots[d].classList.toggle('is-filled', d < n);

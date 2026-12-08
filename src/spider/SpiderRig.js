@@ -188,6 +188,7 @@ export class SpiderRig {
       grounded: n = true,
       isFocusing: i = false,
       isSwinging: r = false,
+      isSprinting: s = false,
       velocityY: a = 0,
     },
   ) {
@@ -195,7 +196,7 @@ export class SpiderRig {
     this.landSquash = Math.max(0, this.landSquash - t * 5.2);
     const o = n ? Math.min(1, e / 3.2) : 0;
     this.gaitPhase += t * (n ? e * 12.5 : 3);
-    const c = i ? -0.048 : 0;
+    const c = i ? -0.048 : s && n ? -0.024 : 0;
     const l = -this.landSquash * 0.045;
     const h = n ? Math.sin(this.idleTime * 3.4) * 0.008 : 0;
     const u = o * Math.abs(Math.sin(this.gaitPhase)) * 0.015;
@@ -205,6 +206,8 @@ export class SpiderRig {
       d = 0.24;
     } else if (!n) {
       d = Math.max(-0.45, Math.min(0.45, a * 0.045));
+    } else if (s) {
+      d = -0.16;
     }
     this.bodyGroup.rotation.x += (d - this.bodyGroup.rotation.x) * Math.min(1, t * 14);
     const f = 1 + this.landSquash * 0.14;
@@ -214,13 +217,14 @@ export class SpiderRig {
       const m = this.palps[v];
       m.mesh.rotation.x = Math.sin(this.idleTime * 5.2 + m.side * 1.4) * 0.18;
     }
+    const stride = s ? 1.25 : 1;
     for (let v = 0; v < this.legs.length; v++) {
       const m = this.legs[v];
       if (n) {
         const p = Math.sin(this.gaitPhase + m.phase);
         const S = Math.max(0, Math.cos(this.gaitPhase + m.phase));
-        const y = p * 0.24 * o;
-        const _ = S * 0.34 * o;
+        const y = p * 0.24 * o * stride;
+        const _ = S * 0.34 * o * stride;
         const C = i ? (m.pairIndex === 3 ? 0.32 : 0.16) : 0;
         m.hipPivot.rotation.y = m.baseYaw + y;
         m.femurPivot.rotation.z = m.side * (_ + C);

@@ -20,11 +20,11 @@ export class ImpactParticles {
     this.cursor = 0;
     this.dummy = new Object3D();
     this.color = new Color();
-    const e = new OctahedronGeometry(0.085, 0);
+    const e = new OctahedronGeometry(0.048, 0);
     const n = new MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.62,
       depthWrite: false,
     });
     this.mesh = new InstancedMesh(e, n, CONST_1);
@@ -51,7 +51,7 @@ export class ImpactParticles {
     }
     t.add(this.mesh);
   }
-  emitBurst(t, e = 'stone', n = 9, i = 2.6, r = null) {
+  emitBurst(t, e = 'stone', n = 9, i = 2.6, r = null, radialOffset = 0) {
     const a = DATA_1[e] ?? 10400972;
     this.color.setHex(a);
     for (let o = 0; o < n; o++) {
@@ -64,6 +64,10 @@ export class ImpactParticles {
       c.life = 0.28 + Math.random() * 0.24;
       c.scale = 0.65 + Math.random() * 0.65;
       c.pos.copy(t);
+      if (radialOffset > 0) {
+        c.pos.x += Math.cos(l) * radialOffset;
+        c.pos.z += Math.sin(l) * radialOffset;
+      }
       c.pos.y += 0.08;
       c.vel.set(
         Math.cos(l) * h,

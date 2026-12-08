@@ -2,6 +2,7 @@ import {
   CylinderGeometry,
   Group,
   Mesh,
+  MeshBasicMaterial,
   OctahedronGeometry,
   Quaternion,
   RingGeometry,
@@ -20,7 +21,7 @@ const _rayDir = new Vector3();
 const _origin = new Vector3();
 const _losDir = new Vector3();
 
-const MAX_WEB_RANGE = 28;
+const MAX_WEB_RANGE = 22;
 const MIN_WEB_RANGE = 2.2;
 const MIN_ROPE_LENGTH = 3.2;
 const MAX_ROPE_LENGTH = 22;
@@ -53,15 +54,16 @@ export class GrappleSystem {
     this.ropeLength = 10;
     this.swingElapsed = 0;
     this.zipElapsed = 0;
+    this._crosshairAllowed = false;
 
     // Silk tether line + glow
-    const coreGeo = new CylinderGeometry(0.022, 0.022, 1, 5);
+    const coreGeo = new CylinderGeometry(0.028, 0.028, 1, 5);
     this.ropeMesh = new Mesh(coreGeo, palette.silkCore);
     this.ropeMesh.visible = false;
     this.ropeMesh.frustumCulled = false;
     scene.add(this.ropeMesh);
 
-    const glowGeo = new CylinderGeometry(0.068, 0.068, 1, 5);
+    const glowGeo = new CylinderGeometry(0.082, 0.082, 1, 5);
     this.ropeGlowMesh = new Mesh(glowGeo, palette.silkGlow);
     this.ropeGlowMesh.visible = false;
     this.ropeGlowMesh.frustumCulled = false;
@@ -71,6 +73,17 @@ export class GrappleSystem {
     this.reticleGroup = new Group();
     this.reticleGroup.visible = false;
     this.reticleGroup.renderOrder = 20;
+    const backdropGeo = new RingGeometry(0.17, 0.42, 24);
+    const backdropMat = new MeshBasicMaterial({
+      color: 0x0a1018,
+      transparent: true,
+      opacity: 0.78,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.reticleBackdrop = new Mesh(backdropGeo, backdropMat);
+    this.reticleBackdrop.renderOrder = 19;
+    this.reticleGroup.add(this.reticleBackdrop);
     const reticleRingMat = palette.grappleGlow.clone();
     reticleRingMat.depthTest = false;
     reticleRingMat.transparent = true;
@@ -108,7 +121,7 @@ export class GrappleSystem {
     return !hit;
   }
 
-  updateAvailability(dt, spiderPos, camera) {
+  updateAvailability(dt, spiderPos, camera, onCooldown = false, surfaceNormal = null) {
     this.pulse += dt;
 
     const hooks = this.collisionWorld.grappleHooks;
@@ -125,6 +138,27 @@ export class GrappleSystem {
 
     if (this.isSwinging || this.isZipping) {
       this.isReady = true;
+      this._updateCrosshair('attached');
+      if (this.activeAnchor && camera) {
+        camera.getWorldPosition(_camPos);
+        this.reticleGroup.visible = true;
+        this.reticleGroup.position.copy(this.activeAnchor).addScaledVector(this.activeNormal, 0.08);
+        this.reticleGroup.lookAt(_camPos);
+        const dist = spiderPos ? spiderPos.distanceTo(this.activeAnchor) : 10;
+        const distScale = Math.max(0.75, Math.min(2.2, dist * 0.095));
+        const pulseScale = 0.96 + 0.08 * Math.sin(this.pulse * 8.5);
+        this.reticleGroup.scale.setScalar(pulseScale * distScale);
+        this.reticleDot.rotation.z = this.pulse * 3.2;
+      } else {
+        this.reticleGroup.visible = false;
+      }
+      return;
+    }
+
+    if (onCooldown) {
+      this.target = null;
+      this.isReady = false;
+      this._updateCrosshair('cooldown');
       this.reticleGroup.visible = false;
       return;
     }
@@ -143,13 +177,18 @@ export class GrappleSystem {
       }
       _camUp.crossVectors(_camRight, _camFwd).normalize();
 
-      _origin.copy(spiderPos).addScaledVector(_up, 0.38);
+      _origin.copy(spiderPos).addScaledVector(surfaceNormal || _up, 0.32);
       const camToSpiderDist = _camPos.distanceTo(spiderPos);
       const camMaxDist = MAX_WEB_RANGE + camToSpiderDist + 2;
 
       // Strict center-screen (0, 0) NDC raycast from active camera
       const hit = this.collisionWorld.raycastSurface(_camPos, _camFwd, camMaxDist, 0);
-      if (hit && hit.climbable !== false && hit.distance >= camToSpiderDist * 0.5) {
+      if (
+        hit &&
+        hit.climbable !== false &&
+        hit.distance >= camToSpiderDist * 0.85 &&
+        _losDir.subVectors(hit.point, spiderPos).dot(_camFwd) > -0.2
+      ) {
         const dist = _origin.distanceTo(hit.point);
         if (
           dist >= MIN_WEB_RANGE &&
@@ -168,7 +207,7 @@ export class GrappleSystem {
 
     this.target = best;
     this.isReady = !!best;
-    this._updateCrosshair(this.isReady);
+    this._updateCrosshair(this.isReady ? 'ready' : 'idle');
 
     if (best && camera) {
       this.reticleGroup.visible = true;
@@ -183,32 +222,51 @@ export class GrappleSystem {
     }
   }
 
-  _updateCrosshair(inRange) {
+  setCrosshairVisible(visible) {
+    this._crosshairAllowed = !!visible;
+    if (this._crosshairEl) {
+      this._crosshairEl.style.opacity = this._crosshairAllowed ? '1' : '0';
+    }
+  }
+
+  _updateCrosshair(state = 'idle') {
     if (!this._crosshairEl) {
       const el = document.createElement('div');
       el.style.cssText =
-        'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:11;pointer-events:none;border-radius:50%;transition:width 90ms ease,height 90ms ease,border-color 90ms ease,background 90ms ease,opacity 120ms ease;';
+        'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:11;pointer-events:none;border-radius:50%;opacity:0;transition:width 90ms ease,height 90ms ease,border-color 90ms ease,background 90ms ease,opacity 100ms ease;';
       document.body.appendChild(el);
       this._crosshairEl = el;
     }
-    const hudHidden = document.getElementById('hud-top')?.classList.contains('is-hidden');
-    if (hudHidden) {
+    if (!this._crosshairAllowed) {
       this._crosshairEl.style.opacity = '0';
       return;
     }
     this._crosshairEl.style.opacity = '1';
-    if (inRange) {
-      this._crosshairEl.style.width = '14px';
-      this._crosshairEl.style.height = '14px';
-      this._crosshairEl.style.border = '2px solid #f2dc9b';
-      this._crosshairEl.style.background = 'rgba(242,220,155,0.18)';
-      this._crosshairEl.style.boxShadow = '0 0 6px rgba(242,220,155,0.7)';
+    if (state === 'ready') {
+      this._crosshairEl.style.width = '16px';
+      this._crosshairEl.style.height = '16px';
+      this._crosshairEl.style.border = '2.5px solid #1ce89f';
+      this._crosshairEl.style.background = 'rgba(242,220,155,0.22)';
+      this._crosshairEl.style.boxShadow =
+        '0 0 0 1.5px rgba(8,12,18,0.95), inset 0 0 0 1.5px rgba(8,12,18,0.85), 0 0 8px rgba(28,232,159,0.55)';
+    } else if (state === 'cooldown') {
+      this._crosshairEl.style.width = '11px';
+      this._crosshairEl.style.height = '11px';
+      this._crosshairEl.style.border = '2px solid #f59e0b';
+      this._crosshairEl.style.background = 'rgba(10,14,22,0.45)';
+      this._crosshairEl.style.boxShadow = '0 0 0 1.5px rgba(8,12,18,0.92)';
+    } else if (state === 'attached') {
+      this._crosshairEl.style.width = '9px';
+      this._crosshairEl.style.height = '9px';
+      this._crosshairEl.style.border = '2px solid rgba(10,14,22,0.95)';
+      this._crosshairEl.style.background = '#1ce89f';
+      this._crosshairEl.style.boxShadow = '0 0 8px rgba(28,232,159,0.75)';
     } else {
-      this._crosshairEl.style.width = '5px';
-      this._crosshairEl.style.height = '5px';
-      this._crosshairEl.style.border = 'none';
-      this._crosshairEl.style.background = 'rgba(180,192,208,0.55)';
-      this._crosshairEl.style.boxShadow = 'none';
+      this._crosshairEl.style.width = '6px';
+      this._crosshairEl.style.height = '6px';
+      this._crosshairEl.style.border = '1.5px solid rgba(10,14,22,0.92)';
+      this._crosshairEl.style.background = 'rgba(255,255,255,0.95)';
+      this._crosshairEl.style.boxShadow = '0 0 0 1px rgba(10,14,22,0.55)';
     }
   }
 
@@ -289,5 +347,7 @@ export class GrappleSystem {
     this.target = null;
     this.isReady = false;
     this.reticleGroup.visible = false;
+    this.setCrosshairVisible(false);
+    this._updateCrosshair('idle');
   }
 }

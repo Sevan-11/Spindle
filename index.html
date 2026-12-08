@@ -115,6 +115,7 @@
           </div>
         </div>
       </header>
+      <div id="hud-sprint-pill" class="hud-sprint-pill" aria-hidden="true">SPRINT</div>
 
       <!-- Cinematic Intro Objective Banner (visible only during ENTRY_GLIDE) -->
       <div id="intro-objective" class="intro-objective is-hidden" aria-live="polite">
@@ -175,8 +176,6 @@
             </span>
           </button>
 
-          <div id="pounce-cancel-cue" class="pounce-cancel-cue" aria-hidden="true">RELEASE TO CANCEL</div>
-
           <button
             id="btn-pounce"
             class="action-btn action-btn--primary action-btn--pounce"
@@ -192,7 +191,8 @@
       <aside id="desktop-hints" class="desktop-hints is-hidden" aria-label="Keyboard Controls">
         <span><kbd>WASD</kbd> Move</span>
         <span><kbd>Space</kbd> Jump</span>
-        <span><kbd>Shift/E</kbd> Swing &middot; Zip</span>
+        <span><kbd>Shift</kbd> Sprint</span>
+        <span><kbd>E</kbd> Swing &middot; Zip</span>
         <span><kbd>Q</kbd> Silk</span>
         <span><kbd>R</kbd> Sense</span>
         <span><kbd>Esc</kbd> Pause</span>
@@ -554,8 +554,8 @@
               <div class="control-copy">
                 <div class="control-head">
                   <span class="control-name">Scuttle &amp; Wrap</span>
-                  <span class="control-callout control-callout--touch">THUMBSTICK &bull; DRAG VIEW</span>
-                  <span class="control-callout control-callout--desktop">WASD &bull; DRAG MOUSE</span>
+                  <span class="control-callout control-callout--touch">THUMBSTICK &bull; SPRINT &bull; DRAG VIEW</span>
+                  <span class="control-callout control-callout--desktop">WASD &bull; SHIFT SPRINT &bull; DRAG MOUSE</span>
                 </div>
                 <p class="control-desc">Walk seamlessly around timber beams, sides, and undersides. Avoid oiled-iron collars.</p>
               </div>
@@ -615,7 +615,7 @@
                 <div class="control-head">
                   <span class="control-name">Web-Swing &amp; Zip</span>
                   <span class="control-callout control-callout--touch">HOLD SWING &bull; TAP ZIP</span>
-                  <span class="control-callout control-callout--desktop">HOLD SHIFT/E &bull; TAP ZIP &bull; R SENSE</span>
+                  <span class="control-callout control-callout--desktop">HOLD E &bull; TAP E ZIP &bull; R SENSE</span>
                 </div>
                 <p class="control-desc">Hold to pendulum-swing off lamps, eaves, and rooftops. Quick-tap to web-zip straight to the reticle.</p>
               </div>

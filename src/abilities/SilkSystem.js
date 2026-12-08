@@ -5,6 +5,7 @@ import {
   Mesh,
   Object3D,
   OctahedronGeometry,
+  Quaternion,
   RingGeometry,
   TubeGeometry,
   Vector3,
@@ -23,6 +24,7 @@ const _camDir = new Vector3();
 const _origin = new Vector3();
 const _losDir = new Vector3();
 const _up = new Vector3(0, 1, 0);
+const _flipX = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
 
 export class SilkSystem {
   constructor(scene, palette, collisionWorld) {
@@ -33,6 +35,8 @@ export class SilkSystem {
 
     this.pendingAnchorA = null;
     this.aimedPoint = null;
+    this.aimedNormal = new Vector3(0, 1, 0);
+    this.pendingNormalA = new Vector3(0, 1, 0);
     this.candidateLever = null;
     this.isReady = false;
     this._bridgeSeq = 0;
@@ -54,8 +58,23 @@ export class SilkSystem {
     const pinCore = new Mesh(new OctahedronGeometry(0.11, 0), palette.pinEmissive);
     const pinRing = new Mesh(new RingGeometry(0.16, 0.24, 16), palette.silkCore);
     pinRing.rotation.x = -Math.PI / 2;
+    this.pinCore = pinCore;
     this.anchorMarker.add(pinCore, pinRing);
     scene.add(this.anchorMarker);
+  }
+
+  _orientMarker(pos, normal, scale = 1) {
+    const n = normal || _up;
+    this.anchorMarker.position.copy(pos);
+    if (n.y < -0.999) {
+      this.anchorMarker.quaternion.copy(_flipX);
+    } else {
+      this.anchorMarker.quaternion.setFromUnitVectors(_up, n);
+    }
+    this.anchorMarker.scale.setScalar(scale);
+    if (this.pinCore) {
+      this.pinCore.rotation.y = this.previewTime * 2.5;
+    }
   }
 
   get activeCount() {
@@ -174,13 +193,15 @@ export class SilkSystem {
       if (grounded && spiderPos) {
         const n = surfaceNormal || _up;
         this.pendingAnchorA = spiderPos.clone().addScaledVector(n, 0.08);
+        this.pendingNormalA.copy(n);
       } else if (this.aimedPoint) {
         this.pendingAnchorA = this.aimedPoint.clone();
+        this.pendingNormalA.copy(this.aimedNormal);
       } else {
         return false;
       }
       this.anchorMarker.visible = true;
-      this.anchorMarker.position.copy(this.pendingAnchorA);
+      this._orientMarker(this.pendingAnchorA, this.pendingNormalA, 1);
       return true;
     }
 
@@ -250,7 +271,7 @@ export class SilkSystem {
       if (b.progress < 1) {
         b.progress = Math.min(1, b.progress + dt * 5.2);
         b.collider.progress = b.progress;
-        b.glowMesh.material.opacity = 0.14 + 0.24 * b.progress;
+        b.glowMesh.material.opacity = 0.18 + 0.34 * b.progress;
       }
     }
 
@@ -269,6 +290,7 @@ export class SilkSystem {
           const blocked = this.collisionWorld.raycastSurface(_origin, _losDir, spiderDist - 0.25, 0);
           if (!blocked) {
             this.aimedPoint = hit.point.clone().addScaledVector(hit.normal || _up, 0.08);
+            this.aimedNormal.copy(hit.normal || _up);
           }
         }
       }
@@ -279,9 +301,13 @@ export class SilkSystem {
         this.cancelPending();
       } else {
         this.anchorMarker.visible = true;
-        this.anchorMarker.position.copy(this.pendingAnchorA);
-        this.anchorMarker.rotation.y = this.previewTime * 2.5;
+        this._orientMarker(this.pendingAnchorA, this.pendingNormalA, 1);
       }
+    } else if (this.aimedPoint && !this.candidateLever) {
+      this.anchorMarker.visible = true;
+      this._orientMarker(this.aimedPoint, this.aimedNormal, 0.72);
+    } else {
+      this.anchorMarker.visible = false;
     }
 
     this.candidateLever = null;

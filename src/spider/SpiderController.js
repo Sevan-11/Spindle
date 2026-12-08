@@ -161,14 +161,17 @@ export class SpiderController {
       const dirZ = moveLen ? _vec25.z : this.forward.z;
 
       // Combine surface normal push (for crisp wall-jumps) with upward lift & forward momentum
+      const jumpY = n.y < -0.25 ? Math.min(-2.0, n.y * 5.2 - 1.2) : Math.max(7.6, n.y * 8.4 + 2.2);
       this.vel.set(
         n.x * 5.2 + dirX * horizSpeed,
-        Math.max(7.6, n.y * 8.4 + 2.2),
+        jumpY,
         n.z * 5.2 + dirZ * horizSpeed,
       );
       this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
       this.pos.addScaledVector(n, 0.16);
       this.grounded = false;
+      this.impactRollTimer = 0;
+      this.impactRollVel.set(0, 0, 0);
       this.coyoteTimer = 0;
       this.airborneTime = 0;
       this.currentSupport = null;
@@ -178,6 +181,7 @@ export class SpiderController {
       if (h > 0.25) {
         this.forward.set(this.vel.x / h, 0, this.vel.z / h);
       }
+      this._orthogonalizeForward();
       if (this.onPounceLaunch) {
         this.onPounceLaunch();
       }
@@ -223,12 +227,14 @@ export class SpiderController {
     const launchNormal = _vec26.copy(this.surfaceNormal);
     this.grounded = false;
     this.impactRollTimer = 0;
+    this.impactRollVel.set(0, 0, 0);
     this.coyoteTimer = 0;
     this.airborneTime = 0;
     this.postGrappleAirDampTimer = 0;
     this.currentSupport = null;
     this.ridingGear = null;
     this.surfaceNormal.copy(_vec18);
+    this._orthogonalizeForward();
 
     if (wasGrounded) {
       const toX = anchor.x - this.pos.x;
@@ -237,8 +243,20 @@ export class SpiderController {
       const dirX = toH > 0.4 ? toX / toH : this.forward.x;
       const dirZ = toH > 0.4 ? toZ / toH : this.forward.z;
       this.pos.addScaledVector(launchNormal, 0.22);
-      this.pos.y += 0.2;
-      this.vel.set(dirX * 5.8 + launchNormal.x * 1.8, Math.max(this.vel.y, 2.8), dirZ * 5.8 + launchNormal.z * 1.8);
+      if (launchNormal.y < -0.25) {
+        this.vel.set(
+          dirX * 5.8 + launchNormal.x * 1.8,
+          Math.min(this.vel.y, -1.5),
+          dirZ * 5.8 + launchNormal.z * 1.8,
+        );
+      } else {
+        this.pos.y += 0.2;
+        this.vel.set(
+          dirX * 5.8 + launchNormal.x * 1.8,
+          Math.max(this.vel.y, 2.8),
+          dirZ * 5.8 + launchNormal.z * 1.8,
+        );
+      }
       this.grappleSystem.ropeLength = Math.max(2.2, Math.min(22, this.pos.distanceTo(anchor)));
     }
     if (this.onSwingLaunch) {
@@ -266,12 +284,15 @@ export class SpiderController {
       this.pos.addScaledVector(this.surfaceNormal, 0.16);
     }
     this.grounded = false;
+    this.impactRollTimer = 0;
+    this.impactRollVel.set(0, 0, 0);
     this.coyoteTimer = 0;
     this.airborneTime = 0;
     this.postGrappleAirDampTimer = 0;
     this.currentSupport = null;
     this.ridingGear = null;
     this.surfaceNormal.copy(_vec18);
+    this._orthogonalizeForward();
     if (this.onSwingLaunch) {
       this.onSwingLaunch();
     }
@@ -298,6 +319,7 @@ export class SpiderController {
     } else if (horiz > 1.5 || this.vel.y > 0) {
       this.vel.y += SWING_RELEASE_LIFT;
     }
+    this.airborneTime = 0.08;
     this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
   }
   update(t, e, n, i) {
@@ -339,13 +361,20 @@ export class SpiderController {
       if (c > 0.9995) {
         _vec23.copy(_vec22);
         _vec24.copy(_vec20);
-      } else if (c < -0.9995) {
+      } else if (c < -0.35) {
         _vec23.copy(_vec22).addScaledVector(o, -_vec22.dot(o));
         if (_vec23.lengthSq() < 1e-4) {
-          _vec23.copy(this.forward);
+          _vec23.copy(this.forward).addScaledVector(o, -this.forward.dot(o));
+        }
+        if (_vec23.lengthSq() < 1e-4) {
+          _vec23.set(0, 0, -1).addScaledVector(o, o.z);
         }
         _vec23.normalize();
-        _vec24.copy(_vec20).addScaledVector(o, -_vec20.dot(o)).normalize();
+        _vec24.copy(_vec20).addScaledVector(o, -_vec20.dot(o));
+        if (_vec24.lengthSq() < 1e-4) {
+          _vec24.crossVectors(o, _vec23);
+        }
+        _vec24.normalize();
       } else {
         _quat1.setFromUnitVectors(_vec21, o);
         _vec23.copy(_vec22).applyQuaternion(_quat1).normalize();
@@ -365,7 +394,8 @@ export class SpiderController {
     }
     const wantsSprint =
       !!(n && n.sprint) &&
-      this.grounded &&
+      (this.grounded || this._sprintBlend > 0.15) &&
+      !(this.grappleSystem.isSwinging || this.grappleSystem.isZipping) &&
       r > 0.08 &&
       !this.focusPounce.isActive &&
       this.impactRollTimer <= 0;
@@ -407,17 +437,18 @@ export class SpiderController {
       return;
     }
     this.silkSystem.update(t, this.pos, i.camera, this.grounded);
-    this.grappleSystem.updateAvailability(t, this.pos, i.camera);
+    this.grappleSystem.updateAvailability(t, this.pos, i.camera, this.swingReleaseCooldown > 0, this.surfaceNormal);
     this._syncRigTransform(1 - Math.exp(-15 * t));
     if (this.impactRollTimer > 0) {
       const rollPhase = 1 - this.impactRollTimer / IMPACT_ROLL_DURATION;
-      this.rig.root.rotateX(Math.sin(rollPhase * Math.PI) * 0.55);
+      this.rig.root.rotateX(-rollPhase * Math.PI * 2);
     }
     this.rig.update(t, {
       speed: this.groundSpeed,
       grounded: this.grounded,
       isFocusing: this.focusPounce.isActive,
       isSwinging: this.grappleSystem.isSwinging || this.grappleSystem.isZipping,
+      isSprinting: this.isSprinting,
       velocityY: this.vel.y,
     });
     if (this.grappleSystem.isSwinging || this.grappleSystem.isZipping) {
@@ -461,6 +492,19 @@ export class SpiderController {
       }
     }
   }
+  _findSupportStrictBox(x, y, z, pad, up, down) {
+    const strict = this.collisionWorld.findSupport(x, y, z, Math.min(pad, 0.04), up, down);
+    if (strict) {
+      return strict;
+    }
+    if (pad > 0.04) {
+      const wide = this.collisionWorld.findSupport(x, y, z, pad, up, down);
+      if (wide && wide.type !== 'box') {
+        return wide;
+      }
+    }
+    return null;
+  }
   _stepGrounded(t, e) {
     t = Math.min(MAX_PHYSICS_DT, Math.max(0.001, t));
     const n = this.currentSupport && this.currentSupport.type === 'silk';
@@ -469,7 +513,7 @@ export class SpiderController {
     this.groundSpeed = r;
     if (e <= 0.08) {
       if (this.surfaceNormal.y > 0.7) {
-        const d = this.collisionWorld.findSupport(
+        const d = this._findSupportStrictBox(
           this.pos.x,
           this.pos.y,
           this.pos.z,
@@ -514,7 +558,7 @@ export class SpiderController {
         a + 0.24 + 0.08 * this._sprintBlend,
         0,
       );
-      if (d) {
+      if (d && !(d.ref?.isRampStep && d.normal.y < 0.5)) {
         if (d.climbable === false) {
           this._deflectFromNonStick(d.point, d.normal, true);
           return;
@@ -556,7 +600,7 @@ export class SpiderController {
     }
     _vec26.copy(_vec28).addScaledVector(this.surfaceNormal, 0.26);
     _vec27.copy(this.surfaceNormal).negate();
-    const l = this.collisionWorld.raycastBoxes(_vec26, _vec27, 0.56, 0);
+    const l = this.collisionWorld.raycastBoxes(_vec26, _vec27, 0.64, 0);
     if (l) {
       if (l.climbable === false) {
         this._deflectFromNonStick(l.point, l.normal, true);
@@ -605,7 +649,7 @@ export class SpiderController {
     }
     if (
       !this.ridingGear &&
-      (!this.currentSupport || this.currentSupport.type === 'box') &&
+      (!this.currentSupport || (this.currentSupport.type === 'box' && !this.currentSupport.ref?.noEdgeWrap)) &&
       this.edgeWrapCooldown <= 0
     ) {
       _vec29.copy(_vec28).addScaledVector(_vec25, 0.16).addScaledVector(this.surfaceNormal, -0.18);
@@ -620,7 +664,7 @@ export class SpiderController {
           d = this.collisionWorld.raycastBoxes(_vec29, _vec30, f + 0.55, 0.03);
         }
       }
-      if (d) {
+      if (d && !(d.ref?.noEdgeWrap && d.normal.y < 0.7)) {
         if (d.climbable === false) {
           this._deflectFromNonStick(d.point, d.normal, true);
           return;
@@ -682,6 +726,8 @@ export class SpiderController {
   }
   _detachToFall(t, e) {
     this.grounded = false;
+    this.impactRollTimer = 0;
+    this.impactRollVel.set(0, 0, 0);
     this.airborneTime = 0;
     this.currentSupport = null;
     this.ridingGear = null;
@@ -745,7 +791,12 @@ export class SpiderController {
       if (a > 1e-4) {
         _vec35.copy(_vec34).divideScalar(a);
         const o = this.collisionWorld.raycastSurface(_vec33, _vec35, a + 0.16, 0.14);
-        if (o && _vec35.dot(o.normal) < 0.15 && (o.type !== 'gear' || o.distance <= a + 0.01)) {
+        if (
+          o &&
+          _vec35.dot(o.normal) < 0.15 &&
+          !(o.ref?.noEdgeWrap && o.normal.y < 0.7) &&
+          (o.type !== 'gear' || o.distance <= a + 0.01)
+        ) {
           if (o.climbable === false) {
             this._deflectFromNonStick(o.point, o.normal, false);
             return;
@@ -787,7 +838,7 @@ export class SpiderController {
       }
     }
     if (this.vel.y <= 2) {
-      const a = this.collisionWorld.findSupport(
+      const a = this._findSupportStrictBox(
         this.pos.x,
         this.pos.y,
         this.pos.z,
@@ -803,7 +854,12 @@ export class SpiderController {
         this.pos.y <= a.y + 0.015 &&
         (this.airborneTime < 0.08 ? this.pos.y >= a.y - 0.25 : this.pos.y >= a.y - 0.02) &&
         this.collisionWorld.isPointOnGear(a.ref, this.pos.x, this.pos.z, 0.14);
-      const c = a && a.type !== 'gear' && _vec33.y >= a.y - 0.44 && this.pos.y <= a.y + 0.34;
+      const c =
+        a &&
+        a.type !== 'gear' &&
+        (a.type !== 'box' || this.airborneTime >= 0.08 || _vec33.y > a.y + 0.01) &&
+        _vec33.y >= a.y - 0.44 &&
+        this.pos.y <= a.y + 0.34;
       if (o || c) {
         const l = Math.min(1, Math.abs(this.vel.y) / 14);
         const h =
@@ -840,7 +896,7 @@ export class SpiderController {
     }
   }
   _beginSwingImpactRoll(hitPoint, hitNormal, hitInfo) {
-    this.pos.copy(hitPoint).addScaledVector(hitNormal, CONST_5);
+    this.pos.copy(hitPoint);
     this.surfaceNormal.copy(hitNormal).normalize();
     // Remove inward velocity component into the hit surface normal
     const vn = this.vel.dot(this.surfaceNormal);
@@ -894,8 +950,85 @@ export class SpiderController {
       this.surfaceNormal,
       -this.impactRollVel.dot(this.surfaceNormal),
     );
-    this.pos.addScaledVector(this.impactRollVel, dt);
-    this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
+    const rollSpd = this.impactRollVel.length();
+    const stepDist = rollSpd * dt;
+    if (stepDist > 1e-4) {
+      _vec27.copy(this.impactRollVel).divideScalar(rollSpd);
+      _vec26
+        .copy(this.pos)
+        .addScaledVector(this.surfaceNormal, 0.16)
+        .addScaledVector(_vec27, -0.05);
+      const fwdHit = this.collisionWorld.raycastBoxes(_vec26, _vec27, stepDist + 0.29, 0);
+      if (fwdHit && !(fwdHit.ref?.noEdgeWrap && fwdHit.normal.y < 0.7)) {
+        if (fwdHit.climbable === false) {
+          this.impactRollTimer = 0;
+          this.impactRollVel.set(0, 0, 0);
+          this._deflectFromNonStick(fwdHit.point, fwdHit.normal, true);
+          return;
+        }
+        if (fwdHit.normal.dot(this.surfaceNormal) < 0.65) {
+          this.impactRollTimer = 0;
+          this.impactRollVel.set(0, 0, 0);
+          this._transitionToSurface(
+            fwdHit.point,
+            fwdHit.normal,
+            fwdHit.ref,
+            fwdHit.surfaceMaterial,
+          );
+          return;
+        }
+      }
+    }
+    _vec28.copy(this.pos).addScaledVector(this.impactRollVel, dt);
+    const bounds = this.collisionWorld.shaftBounds;
+    _vec28.x = Math.max(bounds.minX, Math.min(bounds.maxX, _vec28.x));
+    _vec28.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, _vec28.z));
+    let supported = false;
+    if (this.surfaceNormal.y > 0.7) {
+      const sup = this.collisionWorld.findSupport(
+        _vec28.x,
+        _vec28.y,
+        _vec28.z,
+        CONST_5,
+        0.42,
+        0.32,
+      );
+      if (sup && (sup.type === 'gear' || sup.type === 'silk')) {
+        this.pos.set(_vec28.x, sup.y, _vec28.z);
+        this.surfaceNormal.copy(_vec18);
+        this.currentSupport = sup;
+        this.ridingGear = sup.type === 'gear' ? sup.ref : null;
+        supported = true;
+      }
+    }
+    if (!supported) {
+      _vec26.copy(_vec28).addScaledVector(this.surfaceNormal, 0.26);
+      _vec27.copy(this.surfaceNormal).negate();
+      const supBox = this.collisionWorld.raycastBoxes(_vec26, _vec27, 0.64, 0);
+      if (supBox && supBox.normal.dot(this.surfaceNormal) > 0.7) {
+        if (supBox.climbable === false) {
+          this.impactRollTimer = 0;
+          this.impactRollVel.set(0, 0, 0);
+          this._deflectFromNonStick(supBox.point, supBox.normal, true);
+          return;
+        }
+        this.pos.copy(supBox.point);
+        this.surfaceNormal.copy(supBox.normal);
+        this.currentSupport = {
+          type: 'box',
+          y: supBox.point.y,
+          ref: supBox.ref,
+          normal: supBox.normal,
+          surfaceMaterial: supBox.surfaceMaterial || 'timber',
+        };
+        this.ridingGear = null;
+        supported = true;
+      }
+    }
+    if (!supported) {
+      this._detachToFall(this.impactRollVel.x, this.impactRollVel.z);
+      return;
+    }
     this.groundSpeed = this.impactRollVel.length();
     if (this.groundSpeed > 0.25) {
       _vec23.copy(this.impactRollVel).divideScalar(this.groundSpeed);
@@ -936,7 +1069,7 @@ export class SpiderController {
     if (moveDist > 1e-4) {
       _vec34.divideScalar(moveDist);
       const hit = this.collisionWorld.raycastSurface(this.pos, _vec34, moveDist + CONST_5, 0);
-      if (hit && hit.distance <= moveDist + CONST_5) {
+      if (hit && hit.distance <= moveDist + CONST_5 && !(hit.ref?.noEdgeWrap && hit.normal.y < 0.7)) {
         impactHit = hit;
       }
     }
@@ -948,7 +1081,7 @@ export class SpiderController {
         _vec33.z,
         CONST_5,
       );
-      if (below && _vec33.y <= below.y + CONST_5) {
+      if (below && _vec33.y >= below.y - 0.05 && _vec33.y <= below.y + CONST_5) {
         impactHit = {
           point: _vec37.set(_vec33.x, below.y, _vec33.z),
           normal: below.normal || _vec18,
@@ -984,6 +1117,26 @@ export class SpiderController {
         this.vel.addScaledVector(_vec31, -radialVel);
       }
     }
+    _vec34.subVectors(this.pos, _vec33);
+    const pullDist = _vec34.length();
+    if (pullDist > 1e-4) {
+      _vec34.divideScalar(pullDist);
+      const pullHit = this.collisionWorld.raycastSurface(_vec33, _vec34, pullDist + CONST_5, 0);
+      if (
+        pullHit &&
+        pullHit.distance <= pullDist + CONST_5 &&
+        !(pullHit.ref?.noEdgeWrap && pullHit.normal.y < 0.7)
+      ) {
+        this.grappleSystem.detach();
+        if (pullHit.climbable === false) {
+          this._deflectFromNonStick(pullHit.point, pullHit.normal || _vec18, false);
+          return;
+        }
+        this._beginSwingImpactRoll(pullHit.point, pullHit.normal || _vec18, pullHit);
+        return;
+      }
+    }
+    this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
     this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
 
     const bounds = this.collisionWorld.shaftBounds;
@@ -1154,6 +1307,8 @@ export class SpiderController {
     this.surfaceNormal.copy(_vec18);
     this.forward.copy(this.lastCheckpointForward).normalize();
     this.grounded = true;
+    this.impactRollTimer = 0;
+    this.impactRollVel.set(0, 0, 0);
     this.airborneTime = 0;
     this.edgeWrapCooldown = 0;
     this.postGrappleAirDampTimer = 0;
@@ -1183,8 +1338,19 @@ export class SpiderController {
     this.forward.normalize();
   }
   _computeTargetQuat(t, e, n) {
-    _vec38.copy(e).negate().normalize();
-    _vec37.crossVectors(t, _vec38).normalize();
+    _vec38.copy(e).negate();
+    if (_vec38.lengthSq() < 1e-6) {
+      _vec38.set(0, 0, 1);
+    } else {
+      _vec38.normalize();
+    }
+    _vec37.crossVectors(t, _vec38);
+    if (_vec37.lengthSq() < 1e-6) {
+      _vec38.set(Math.abs(t.x) < 0.9 ? 1 : 0, 0, Math.abs(t.x) < 0.9 ? 0 : 1);
+      _vec37.crossVectors(t, _vec38);
+    }
+    _vec37.normalize();
+    _vec38.crossVectors(_vec37, t).normalize();
     _mat1.makeBasis(_vec37, t, _vec38);
     n.setFromRotationMatrix(_mat1).normalize();
   }
