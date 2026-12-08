@@ -181,34 +181,23 @@ export class FollowCamera {
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
   _computeDesired(t, e, n, i, r) {
-    const a = this.isPortrait ? 3.85 : 3.55;
+    const a = this.isPortrait ? 4.1 : 3.7;
     const o = 1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity + 0.22 * this._speedZoom;
     const c = a * o;
-    const l = (this.isPortrait ? 1.24 : 1.05) + 0.38 * this._focusBlend;
     this.getBasisVectors(_vec46, _vec47, _vec48);
-    const h = 0.54;
-    _vec60.copy(t).addScaledVector(_vec47, h);
+    // True third-person orbit pivot just above the spider so it stays framed below the center crosshair
+    _vec60.copy(t).addScaledVector(_vec47, 0.72);
+    // Apply matched pitchAngle to both camera position and look direction around the pivot
+    _quat7.setFromAxisAngle(_vec46, this.pitchAngle);
+    _vec62.copy(_vec48).applyQuaternion(_quat7).normalize();
+    // Place camera behind the pitched look direction, with slight vertical framing lift
     _vec61
-      .copy(_vec48)
+      .copy(_vec62)
       .multiplyScalar(-c)
-      .addScaledVector(_vec47, l - h + this.gearLiftOffset);
-    if (Math.abs(this.pitchAngle) > 1e-5) {
-      const m =
-        this.pitchAngle >= 0 ? Math.min(this.pitchAngle * 0.34, 0.3) : this.pitchAngle * 0.82;
-      _quat8.setFromAxisAngle(_vec46, m);
-      _vec61.applyQuaternion(_quat8);
-    }
+      .addScaledVector(_vec47, 0.28 + this.gearLiftOffset);
     i.copy(_vec60).add(_vec61);
-    const u = Math.max(0, _vec47.dot(_vec42));
-    const d = Math.max(0, Math.min(1, t.y / 16.5));
-    const f = 10.5;
-    const v = ((this.isPortrait ? 1.68 : 2.15) - d * 0.55) * u + 0.62 * (1 - u);
-    _vec62.copy(_vec48).multiplyScalar(f).addScaledVector(_vec47, v + 0.3);
-    if (Math.abs(this.pitchAngle) > 1e-5) {
-      _quat7.setFromAxisAngle(_vec46, this.pitchAngle);
-      _vec62.applyQuaternion(_quat7);
-    }
-    r.copy(t).add(_vec62);
+    // Look straight through the pivot along the pitched aim ray (keeps spider locked in lower-center frame)
+    r.copy(_vec60).addScaledVector(_vec62, 10.5);
     if (n && n.isActive) {
       if (n.hasLanding && n.landingPos) {
         _vec63.copy(t).lerp(n.landingPos, 0.32);
@@ -417,13 +406,13 @@ export class FollowCamera {
     _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
     const R = c || r.y >= 13;
     this._clampToShaft(_vec54, r, R);
-    if (!o || c) {
-      // Lock pivot tightly to spider during swings/airborne so framing never drifts off-center
+    if (!o || c || i) {
+      // Lock pivot tightly during swings, airtime, and manual orbiting so framing never drifts
       this.currentPos.copy(_vec54);
       this.currentLookAt.copy(_vec50);
     } else {
-      const b = y < S - 0.15 ? 26 : i ? 20 : this._majorRollActive ? 7.6 : 11.5;
-      const x = i ? 20 : this._majorRollActive ? 8.2 : 12;
+      const b = y < S - 0.15 ? 26 : 18;
+      const x = 18;
       this.currentPos.lerp(_vec54, 1 - Math.exp(-b * t));
       this.currentLookAt.lerp(_vec50, 1 - Math.exp(-x * t));
     }
