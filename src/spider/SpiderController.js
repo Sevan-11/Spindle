@@ -1,8 +1,25 @@
-import { Matrix4, Quaternion, Vector3 } from 'three';
+import {
+  BufferGeometry,
+  DoubleSide,
+  Float32BufferAttribute,
+  Line,
+  LineBasicMaterial,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Quaternion,
+  RingGeometry,
+  Vector3,
+} from 'three';
 import {
   CLOCK_FACE_POSITION,
   CLOCK_FACE_RADIUS,
   GRAVITY,
+  MAX_POUNCE_RANGE,
+  MIN_POUNCE_RANGE,
+  POUNCE_COOLDOWN,
+  POUNCE_MAX_DURATION,
+  POUNCE_MIN_DURATION,
   SPAWN_POSITION,
   SPRINT_MULTIPLIER,
 } from '../config/constants.js';
@@ -89,6 +106,18 @@ export class SpiderController {
     this._sprintBlend = 0;
     this.hangtimeSlowTimer = 0;
     this.hangtimeTimeScale = 1;
+    this.pounceState = 'none';
+    this.pounceCooldown = 0;
+    this.pounceTarget = null;
+    this._pounceStart = new Vector3();
+    this._pounceEnd = new Vector3();
+    this._pounceEndNormal = new Vector3(0, 1, 0);
+    this._pounceArcHeight = 1.2;
+    this._pounceDuration = 0.35;
+    this._pounceElapsed = 0;
+    this._pounceLine = null;
+    this._pounceRing = null;
+    this._pounceArcPts = new Float32Array(17 * 3);
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
   }
@@ -134,6 +163,10 @@ export class SpiderController {
     this._sprintBlend = 0;
     this.hangtimeSlowTimer = 0;
     this.hangtimeTimeScale = 1;
+    this.pounceState = 'none';
+    this.pounceCooldown = 0;
+    this.pounceTarget = null;
+    this._hidePounceVisuals();
     this.focusPounce.cancel();
     this.grappleSystem.reset();
     this.silkSystem.reset();
@@ -202,6 +235,86 @@ export class SpiderController {
       this.focusPounce.cancel();
     }
   }
+  _ensurePounceVisuals() {
+    if (this._pounceLine || !this.grappleSystem?.scene) return;
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(this._pounceArcPts, 3));
+    this._pounceLineMat = new LineBasicMaterial({ color: 0x2ee59d, transparent: true, opacity: 0.9 });
+    this._pounceLine = new Line(geo, this._pounceLineMat);
+    this._pounceLine.visible = false;
+    this._pounceLine.frustumCulled = false;
+    const ringGeo = new RingGeometry(0.26, 0.36, 24);
+    this._pounceRingMat = new MeshBasicMaterial({
+      color: 0xf2dc9b,
+      side: DoubleSide,
+      transparent: true,
+      opacity: 0.92,
+    });
+    this._pounceRing = new Mesh(ringGeo, this._pounceRingMat);
+    this._pounceRing.visible = false;
+    this.grappleSystem.scene.add(this._pounceLine, this._pounceRing);
+  }
+  _hidePounceVisuals() {
+    if (this._pounceLine) this._pounceLine.visible = false;
+    if (this._pounceRing) this._pounceRing.visible = false;
+  }
+  beginTargetedPounce() {
+    if (
+      !this.grounded ||
+      this.goalReached ||
+      this.respawnPhase !== 'none' ||
+      this.pounceCooldown > 0 ||
+      this.isSwinging
+    ) {
+      return false;
+    }
+    this._ensurePounceVisuals();
+    this.pounceState = 'aim';
+    this.pounceTarget = null;
+    return true;
+  }
+  releaseTargetedPounce() {
+    if (this.pounceState !== 'aim') return false;
+    this._hidePounceVisuals();
+    if (this.pounceTarget && this.pounceTarget.valid) {
+      this._pounceStart.copy(this.pos);
+      this._pounceEnd.copy(this.pounceTarget.endPos);
+      this._pounceEndNormal.copy(this.pounceTarget.normal).normalize();
+      this._pounceArcHeight = this.pounceTarget.arcHeight;
+      this._pounceDuration = this.pounceTarget.duration;
+      this._pounceElapsed = 0;
+      this.pounceState = 'flight';
+      this.grounded = false;
+      this.coyoteTimer = 0;
+      this.airborneTime = 0;
+      this.currentSupport = null;
+      this.ridingGear = null;
+      this.surfaceNormal.copy(_vec18);
+      if (this.rig.bodyGroup) {
+        this.rig.bodyGroup.position.y = 0;
+        this.rig.bodyGroup.scale.set(1, 1, 1);
+      }
+      return true;
+    }
+    this.pounceState = 'none';
+    this.pounceTarget = null;
+    if (this.rig.bodyGroup) {
+      this.rig.bodyGroup.position.y = 0;
+      this.rig.bodyGroup.scale.set(1, 1, 1);
+    }
+    return false;
+  }
+  cancelTargetedPounce() {
+    if (this.pounceState === 'aim') {
+      this.pounceState = 'none';
+      this.pounceTarget = null;
+      this._hidePounceVisuals();
+      if (this.rig.bodyGroup) {
+        this.rig.bodyGroup.position.y = 0;
+        this.rig.bodyGroup.scale.set(1, 1, 1);
+      }
+    }
+  }
   triggerSilk() {
     if (this.goalReached || this.respawnPhase !== 'none') {
       return false;
@@ -227,6 +340,13 @@ export class SpiderController {
       return false;
     }
     this.focusPounce.cancel();
+    if (this.pounceState === 'aim') {
+      this.cancelTargetedPounce();
+    } else if (this.pounceState === 'flight') {
+      this.pounceState = 'none';
+      this._hidePounceVisuals();
+      this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
+    }
     const wasGrounded = this.grounded;
     const launchNormal = _vec26.copy(this.surfaceNormal);
     this.grounded = false;
@@ -429,10 +549,17 @@ export class SpiderController {
     } else if (this.coyoteTimer > 0) {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - t);
     }
+    if (this.pounceCooldown > 0) {
+      this.pounceCooldown = Math.max(0, this.pounceCooldown - t);
+    }
     if (this.grappleSystem.isZipping && this.grappleSystem.activeAnchor) {
       this._stepWebZip(e);
     } else if (this.grappleSystem.isSwinging && this.grappleSystem.activeAnchor) {
       this._stepGrappleSwing(e, r);
+    } else if (this.pounceState === 'flight') {
+      this._stepTargetedPounceFlight(e);
+    } else if (this.pounceState === 'aim' && this.grounded) {
+      this._stepTargetedPounceAim(t, i.camera);
     } else if (this.impactRollTimer > 0 && this.grounded) {
       this._stepImpactRoll(e, r);
     } else if (this.focusPounce.isActive && this.grounded) {
@@ -494,6 +621,132 @@ export class SpiderController {
       ? null
       : this.collisionWorld.sampleSurfaceBelow(this.pos.x, this.pos.y + 0.08, this.pos.z, CONST_5);
     this.rig.updateShadow(this.pos, a, this.grounded, this.surfaceNormal);
+  }
+  _stepTargetedPounceAim(dt, camera) {
+    this.groundSpeed = 0;
+    if (this.rig.bodyGroup) {
+      const k = 1 - Math.exp(-14 * dt);
+      this.rig.bodyGroup.position.y += (-0.06 - this.rig.bodyGroup.position.y) * k;
+      this.rig.bodyGroup.scale.x += (1.08 - this.rig.bodyGroup.scale.x) * k;
+      this.rig.bodyGroup.scale.y += (0.76 - this.rig.bodyGroup.scale.y) * k;
+      this.rig.bodyGroup.scale.z += (1.08 - this.rig.bodyGroup.scale.z) * k;
+    }
+    const cand = this.grappleSystem.findBestGrappleTarget(
+      this.pos,
+      camera,
+      this.surfaceNormal,
+      MIN_POUNCE_RANGE,
+      MAX_POUNCE_RANGE,
+    );
+    let endPos = _vec33;
+    let valid = false;
+    let arcHeight = 1.2;
+    let duration = POUNCE_MIN_DURATION;
+    if (cand) {
+      endPos.copy(cand.pos).addScaledVector(cand.normal, CONST_5);
+      const dist = this.pos.distanceTo(endPos);
+      const tNorm = Math.max(0, Math.min(1, (dist - MIN_POUNCE_RANGE) / (MAX_POUNCE_RANGE - MIN_POUNCE_RANGE)));
+      arcHeight = Math.max(0.55, Math.min(2.6, dist * 0.22));
+      duration = POUNCE_MIN_DURATION + (POUNCE_MAX_DURATION - POUNCE_MIN_DURATION) * tNorm;
+      // Lightweight 3-point mid-arc obstruction check (u = 0.25, 0.5, 0.75)
+      valid = true;
+      _vec34.copy(this.pos);
+      for (let s = 1; s <= 3; s++) {
+        const u = s * 0.25;
+        _vec35.lerpVectors(this.pos, endPos, u);
+        _vec35.y += 4 * arcHeight * u * (1 - u);
+        _vec37.subVectors(_vec35, _vec34);
+        const segLen = _vec37.length();
+        if (segLen > 0.05) {
+          _vec37.divideScalar(segLen);
+          const hit = this.collisionWorld.raycastSurface(_vec34, _vec37, segLen - 0.08, 0);
+          if (hit && hit.distance < segLen - 0.12) {
+            valid = false;
+            break;
+          }
+        }
+        _vec34.copy(_vec35);
+      }
+      this.pounceTarget = {
+        pos: cand.pos.clone(),
+        endPos: endPos.clone(),
+        normal: cand.normal.clone(),
+        valid,
+        arcHeight,
+        duration,
+      };
+    } else {
+      camera.getWorldDirection(_vec37).normalize();
+      endPos.copy(this.pos).addScaledVector(_vec37, 5.5);
+      this.pounceTarget = null;
+    }
+    if (this._pounceLine) {
+      const posAttr = this._pounceLine.geometry.getAttribute('position');
+      for (let i = 0; i <= 16; i++) {
+        const u = i / 16;
+        _vec35.lerpVectors(this.pos, endPos, u);
+        _vec35.y += 4 * arcHeight * u * (1 - u);
+        posAttr.setXYZ(i, _vec35.x, _vec35.y, _vec35.z);
+      }
+      posAttr.needsUpdate = true;
+      this._pounceLineMat.color.setHex(valid ? 0x2ee59d : 0xc84b4b);
+      this._pounceLineMat.opacity = valid ? 0.92 : 0.45;
+      this._pounceLine.visible = true;
+    }
+    if (this._pounceRing) {
+      if (valid && cand) {
+        this._pounceRing.position.copy(cand.pos).addScaledVector(cand.normal, 0.02);
+        if (cand.normal.z < -0.999) {
+          this._pounceRing.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
+        } else {
+          this._pounceRing.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), cand.normal);
+        }
+        this._pounceRing.visible = true;
+      } else {
+        this._pounceRing.visible = false;
+      }
+    }
+  }
+  _stepTargetedPounceFlight(dt) {
+    dt = Math.min(MAX_PHYSICS_DT, Math.max(0.001, dt));
+    this._pounceElapsed += dt;
+    const u = Math.min(1, this._pounceElapsed / this._pounceDuration);
+    const invDur = 1 / Math.max(0.05, this._pounceDuration);
+    // Analytical parabolic position & tangential velocity (for seamless mid-pounce SWING handoff)
+    _vec33.lerpVectors(this._pounceStart, this._pounceEnd, u);
+    _vec33.y += 4 * this._pounceArcHeight * u * (1 - u);
+    this.vel
+      .subVectors(this._pounceEnd, this._pounceStart)
+      .multiplyScalar(invDur);
+    this.vel.y += 4 * this._pounceArcHeight * (1 - 2 * u) * invDur;
+    this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
+
+    const horiz = Math.hypot(this.vel.x, this.vel.z);
+    if (horiz > 0.3) {
+      this.forward.set(this.vel.x / horiz, 0, this.vel.z / horiz);
+    }
+
+    if (u >= 1) {
+      this.pos.copy(this._pounceEnd);
+      this.surfaceNormal.copy(this._pounceEndNormal).normalize();
+      this._orthogonalizeForward();
+      this.vel.set(0, 0, 0);
+      this.grounded = true;
+      this.airborneTime = 0;
+      this.pounceState = 'none';
+      this.pounceTarget = null;
+      this.pounceCooldown = POUNCE_COOLDOWN;
+      this.currentSupport = {
+        type: 'box',
+        y: this.pos.y,
+        ref: null,
+        normal: this.surfaceNormal.clone(),
+        surfaceMaterial: 'stone',
+      };
+      this.rig.triggerLandPulse(0.75);
+      return;
+    }
+    this.pos.copy(_vec33);
   }
   _stepFocusAim(t) {
     this.groundSpeed = 0;

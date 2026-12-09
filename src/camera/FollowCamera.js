@@ -372,7 +372,7 @@ export class FollowCamera {
     const sprintZoom = e.isSprinting ? 0.44 : 0; // +5.3 deg FOV, +9.7% pull-back
     const targetZoom = Math.max(swingZoom, sprintZoom);
     this._speedZoom += (targetZoom - this._speedZoom) * (1 - Math.exp(-5.5 * t));
-    const m = (this.isPortrait ? 68 : 62) + 12 * this._speedZoom;
+    const m = (this.isPortrait ? 68 : 62) + 12 * this._speedZoom + (e.pounceState === 'aim' ? -5 : 0);
     if (Math.abs(this.camera.fov - m) > 0.05) {
       this.camera.fov += (m - this.camera.fov) * Math.min(1, t * 8);
       this.camera.updateProjectionMatrix();

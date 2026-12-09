@@ -6,6 +6,9 @@ export class Hud {
     onPounceDown: e,
     onPounceUp: n,
     onPounceCancel: i,
+    onTargetedPounceDown: tpd,
+    onTargetedPounceUp: tpu,
+    onTargetedPounceCancel: tpc,
     onSilkTap: r,
     onSwingTap: a,
     onSwingDown: sd,
@@ -20,6 +23,9 @@ export class Hud {
     this.onPounceDown = e;
     this.onPounceUp = n;
     this.onPounceCancel = i;
+    this.onTargetedPounceDown = tpd || null;
+    this.onTargetedPounceUp = tpu || null;
+    this.onTargetedPounceCancel = tpc || null;
     this.onSilkTap = r;
     this.onSwingTap = a;
     this.onSwingDown = sd || a;
@@ -29,6 +35,11 @@ export class Hud {
     this.onOrbitDelta = o;
     this.onToggleMute = c;
     this.onPauseTap = l;
+    this._tpPointerId = null;
+    this._tpLastX = 0;
+    this._tpLastY = 0;
+    this._tpKeyHeld = false;
+    this._tpRightMouseHeld = false;
     this._swingDownTime = 0;
     this._swingDownEventTime = 0;
     this._swingStartedOnDown = false;
@@ -612,7 +623,87 @@ export class Hud {
       });
       cluster.appendChild(btnSprint);
       this.btnSprint = btnSprint;
+
+      const btnTP = document.createElement('button');
+      btnTP.id = 'btn-targeted-pounce';
+      btnTP.type = 'button';
+      btnTP.className = 'action-btn action-btn--secondary';
+      btnTP.style.cssText = 'right:158px;bottom:6px;width:58px;height:58px;font-size:11px;';
+      btnTP.innerHTML = '<span class="action-btn__label">POUNCE</span>';
+      btnTP.addEventListener('contextmenu', suppressContext);
+      btnTP.addEventListener('touchstart', suppressTouchDefault, { passive: false });
+      btnTP.addEventListener('touchmove', suppressTouchDefault, { passive: false });
+      btnTP.addEventListener('pointerdown', (ev) => {
+        if (!this.enabled || this._isPointerClaimed(ev.pointerId) || this._tpPointerId !== null) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._tpPointerId = ev.pointerId;
+        this._tpLastX = ev.clientX;
+        this._tpLastY = ev.clientY;
+        try {
+          btnTP.setPointerCapture(ev.pointerId);
+        } catch {}
+        btnTP.classList.add('is-active');
+        if (this.onTargetedPounceDown) this.onTargetedPounceDown();
+      });
+      const tpMove = (ev) => {
+        if (!this.enabled || ev.pointerId !== this._tpPointerId) return;
+        const dx = ev.clientX - this._tpLastX;
+        const dy = ev.clientY - this._tpLastY;
+        this._tpLastX = ev.clientX;
+        this._tpLastY = ev.clientY;
+        if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+          this.isOrbiting = true;
+          this.onOrbitDelta(-dx * 0.0068, dy * 0.0056);
+        }
+      };
+      const tpEnd = (ev) => {
+        if (ev.pointerId !== this._tpPointerId) return;
+        this._tpPointerId = null;
+        if (this._orbitPointerId === null && this._swingPointerId === null) {
+          this.isOrbiting = false;
+        }
+        btnTP.classList.remove('is-active');
+        if (this.enabled) {
+          if (ev.type === 'pointercancel' || ev.type === 'lostpointercapture') {
+            if (this.onTargetedPounceCancel) this.onTargetedPounceCancel();
+          } else if (this.onTargetedPounceUp) {
+            this.onTargetedPounceUp();
+          }
+        }
+      };
+      window.addEventListener('pointermove', tpMove);
+      window.addEventListener('pointerup', tpEnd);
+      window.addEventListener('pointercancel', tpEnd);
+      btnTP.addEventListener('lostpointercapture', tpEnd);
+      cluster.appendChild(btnTP);
+      this.btnTargetedPounce = btnTP;
     }
+    // Desktop M&K: Right-Click or KeyC hold for Targeted Pounce
+    this.canvas.addEventListener('pointerdown', (ev) => {
+      if (this.enabled && ev.pointerType === 'mouse' && ev.button === 2 && !this._tpRightMouseHeld) {
+        this._tpRightMouseHeld = true;
+        if (this.onTargetedPounceDown) this.onTargetedPounceDown();
+      }
+    });
+    window.addEventListener('pointerup', (ev) => {
+      if (ev.pointerType === 'mouse' && ev.button === 2 && this._tpRightMouseHeld) {
+        this._tpRightMouseHeld = false;
+        if (this.enabled && this.onTargetedPounceUp) this.onTargetedPounceUp();
+      }
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (this.enabled && ev.code === 'KeyC' && !ev.repeat && !this._tpKeyHeld) {
+        this._tpKeyHeld = true;
+        if (this.onTargetedPounceDown) this.onTargetedPounceDown();
+      }
+    });
+    window.addEventListener('keyup', (ev) => {
+      if (ev.code === 'KeyC' && this._tpKeyHeld) {
+        this._tpKeyHeld = false;
+        if (this.enabled && this.onTargetedPounceUp) this.onTargetedPounceUp();
+      }
+    });
     if (this.btnSense) {
       const handleSense = () => {
         if (this.enabled && this.onSenseTap) {

@@ -187,13 +187,19 @@ export class GrappleSystem {
     }
   }
 
-  findBestGrappleTarget(spiderPos, camera, surfaceNormal = null) {
+  findBestGrappleTarget(
+    spiderPos,
+    camera,
+    surfaceNormal = null,
+    minRange = MIN_WEB_RANGE,
+    maxRange = MAX_WEB_RANGE,
+  ) {
     if (!camera || !spiderPos) return null;
     camera.getWorldPosition(_camPos);
     camera.getWorldDirection(_camFwd).normalize();
     _origin.copy(spiderPos).addScaledVector(surfaceNormal || _up, 0.32);
     const camToSpiderDist = _camPos.distanceTo(spiderPos);
-    const camMaxDist = MAX_WEB_RANGE + camToSpiderDist + 2;
+    const camMaxDist = maxRange + camToSpiderDist + 2;
 
     const testRay = (dir) => {
       const hit = this.collisionWorld.raycastSurface(_camPos, dir, camMaxDist, 0);
@@ -206,7 +212,7 @@ export class GrappleSystem {
         return null;
       }
       const dist = _origin.distanceTo(hit.point);
-      if (dist < MIN_WEB_RANGE || dist > MAX_WEB_RANGE) return null;
+      if (dist < minRange || dist > maxRange) return null;
       if (!this._hasClearLineOfSight(_origin, hit.point)) return null;
       return {
         pos: hit.point.clone(),
