@@ -254,6 +254,7 @@ function bootstrap() {
     onTargetedPounceUp: () => C.releaseTargetedPounce(),
     onTargetedPounceCancel: () => C.cancelTargetedPounce(),
     onSilkTap: () => C.triggerSilk(),
+    onSilkHold: () => y.cancelOrDissolve(),
     onSwingTap: () => C.triggerSwing(),
     onSwingDown: () => C.beginSwing(),
     onSwingUp: () => C.endSwing(),

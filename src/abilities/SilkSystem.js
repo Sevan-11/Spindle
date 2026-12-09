@@ -1,8 +1,10 @@
 import {
+  BoxGeometry,
   CatmullRomCurve3,
   Group,
   InstancedMesh,
   Mesh,
+  MeshStandardMaterial,
   Object3D,
   OctahedronGeometry,
   Quaternion,
@@ -10,13 +12,15 @@ import {
   TubeGeometry,
   Vector3,
 } from 'three';
+import {
+  BRIDGE_COLLIDER_WIDTH,
+  MAX_ACTIVE_BRIDGES,
+  MAX_BRIDGE_LENGTH,
+  MIN_BRIDGE_LENGTH,
+} from '../config/constants.js';
 
-const MAX_BRIDGES = 6;
-const MAX_AIM_RANGE = 18;
-const MAX_BRIDGE_LENGTH = 22;
-const MIN_BRIDGE_LENGTH = 1.2;
-const MIN_HORIZ_SPAN = 0.65;
-const MAX_PENDING_DRIFT = 26;
+const MAX_AIM_RANGE = 28;
+const MAX_PENDING_DRIFT = 28;
 const LEVER_RANGE = 5.7;
 
 const _camPos = new Vector3();
@@ -27,10 +31,11 @@ const _up = new Vector3(0, 1, 0);
 const _flipX = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI);
 
 export class SilkSystem {
-  constructor(scene, palette, collisionWorld) {
+  constructor(scene, palette, collisionWorld, grappleSystem = null) {
     this.scene = scene;
     this.palette = palette;
     this.collisionWorld = collisionWorld;
+    this.grappleSystem = grappleSystem;
     this.bridges = [];
 
     this.pendingAnchorA = null;
@@ -44,7 +49,8 @@ export class SilkSystem {
     // Animated dotted preview line (Anchor A -> Anchor B / Spider)
     const previewCount = 16;
     const dotGeo = new OctahedronGeometry(0.055, 0);
-    this.previewMesh = new InstancedMesh(dotGeo, palette.silkPreview, previewCount);
+    this.previewMat = palette.silkPreview.clone();
+    this.previewMesh = new InstancedMesh(dotGeo, this.previewMat, previewCount);
     this.previewMesh.visible = false;
     this.previewMesh.frustumCulled = false;
     this.previewCount = previewCount;
@@ -85,9 +91,10 @@ export class SilkSystem {
     return !!this.pendingAnchorA;
   }
 
-  _createBridgeVisual(start, end, sag) {
-    // Center group on midpoint so any transform stays anchored on the bridge (never scales world Y!)
+  _createBridgeVisual(start, end) {
     const mid = new Vector3().addVectors(start, end).multiplyScalar(0.5);
+    const span = new Vector3().subVectors(end, start);
+    const len = Math.max(0.1, span.length());
     const localStart = new Vector3().subVectors(start, mid);
     const localEnd = new Vector3().subVectors(end, mid);
 
@@ -95,42 +102,30 @@ export class SilkSystem {
     group.position.copy(mid);
     group.userData.climbable = true;
 
-    const pts = [];
-    const segs = 18;
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      const p = new Vector3().lerpVectors(localStart, localEnd, t);
-      p.y -= sag * 4 * t * (1 - t);
-      pts.push(p);
-    }
-
-    const curve = new CatmullRomCurve3(pts);
-    const coreGeo = new TubeGeometry(curve, 20, 0.075, 6, false);
-    const coreMesh = new Mesh(coreGeo, this.palette.silkCore);
+    // Taut 0.20m-wide translucent silk ribbon aligned from A to B
+    const ribbonGeo = new BoxGeometry(0.2, 0.045, len);
+    const ribbonMat = new MeshStandardMaterial({
+      color: 0xeaf6ff,
+      emissive: 0x7cb8d8,
+      emissiveIntensity: 0.35,
+      roughness: 0.45,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const coreMesh = new Mesh(ribbonGeo, ribbonMat);
+    const dir = span.clone().divideScalar(len);
+    const refUp = Math.abs(dir.y) > 0.96 ? new Vector3(1, 0, 0) : _up;
+    const right = new Vector3().crossVectors(refUp, dir).normalize();
+    const orthoUp = new Vector3().crossVectors(dir, right).normalize();
+    const basis = new Object3D();
+    basis.position.set(0, 0, 0);
+    basis.up.copy(orthoUp);
+    basis.lookAt(dir);
+    coreMesh.quaternion.copy(basis.quaternion);
     coreMesh.userData.climbable = true;
     group.add(coreMesh);
 
-    const glowMat = this.palette.silkGlow.clone();
-    const glowGeo = new TubeGeometry(curve, 20, 0.16, 6, false);
-    const glowMesh = new Mesh(glowGeo, glowMat);
-    group.add(glowMesh);
-
-    // Twin side guide strands using horizontal perpendicular (guarded against vertical degeneracy)
-    const span = new Vector3().subVectors(localEnd, localStart);
-    const side = new Vector3(-span.z, 0, span.x);
-    if (side.lengthSq() > 0.04) {
-      side.normalize().multiplyScalar(0.15);
-      for (const s of [-1, 1]) {
-        const strandPts = pts.map(
-          (p) => new Vector3(p.x + side.x * s, p.y + 0.025, p.z + side.z * s),
-        );
-        const strandCurve = new CatmullRomCurve3(strandPts);
-        const strandGeo = new TubeGeometry(strandCurve, 14, 0.022, 4, false);
-        group.add(new Mesh(strandGeo, this.palette.silkCore));
-      }
-    }
-
-    const knotGeo = new OctahedronGeometry(0.08, 0);
+    const knotGeo = new OctahedronGeometry(0.09, 0);
     const knotA = new Mesh(knotGeo, this.palette.pinEmissive);
     knotA.position.copy(localStart);
     const knotB = new Mesh(knotGeo, this.palette.pinEmissive);
@@ -138,32 +133,28 @@ export class SilkSystem {
     group.add(knotA, knotB);
 
     this.scene.add(group);
-    return { group, coreMesh, glowMesh, glowMat };
+    return { group, coreMesh, ribbonMat };
   }
 
   _isValidBridgeSpan(a, b) {
     const dist = a.distanceTo(b);
-    if (dist < MIN_BRIDGE_LENGTH || dist > MAX_BRIDGE_LENGTH) return false;
-    const horiz = Math.hypot(b.x - a.x, b.z - a.z);
-    if (horiz < MIN_HORIZ_SPAN) return false;
-    return true;
+    return dist >= MIN_BRIDGE_LENGTH && dist <= MAX_BRIDGE_LENGTH;
   }
 
   _spawnBridge(pointA, pointB) {
-    while (this.bridges.length >= MAX_BRIDGES) {
+    while (this.bridges.length >= MAX_ACTIVE_BRIDGES) {
       this._removeBridgeAt(0);
     }
     const start = pointA.clone();
     const end = pointB.clone();
-    const dist = start.distanceTo(end);
-    const sag = Math.min(0.24, dist * 0.02);
-    const visual = this._createBridgeVisual(start, end, sag);
+    const visual = this._createBridgeVisual(start, end);
     const id = `silk_free_${++this._bridgeSeq}`;
     const collider = {
       id,
       start,
       end,
-      sag,
+      sag: 0,
+      width: BRIDGE_COLLIDER_WIDTH,
       active: true,
       progress: 0,
     };
@@ -173,9 +164,9 @@ export class SilkSystem {
       collider,
       group: visual.group,
       coreMesh: visual.coreMesh,
-      glowMesh: visual.glowMesh,
-      glowMat: visual.glowMat,
+      ribbonMat: visual.ribbonMat,
       progress: 0,
+      age: 0,
     });
   }
 
@@ -189,14 +180,17 @@ export class SilkSystem {
       return true;
     }
 
+    const n = surfaceNormal || _up;
+    const feetPos = spiderPos ? spiderPos.clone().addScaledVector(n, -0.13) : null;
+
+    // Tap 1: Set Pending Anchor A (aimed surface first, else spider feet if grounded)
     if (!this.pendingAnchorA) {
-      if (grounded && spiderPos) {
-        const n = surfaceNormal || _up;
-        this.pendingAnchorA = spiderPos.clone().addScaledVector(n, 0.08);
-        this.pendingNormalA.copy(n);
-      } else if (this.aimedPoint) {
+      if (this.aimedPoint) {
         this.pendingAnchorA = this.aimedPoint.clone();
         this.pendingNormalA.copy(this.aimedNormal);
+      } else if (grounded && feetPos) {
+        this.pendingAnchorA = feetPos;
+        this.pendingNormalA.copy(n);
       } else {
         return false;
       }
@@ -205,20 +199,19 @@ export class SilkSystem {
       return true;
     }
 
-    // Anchor A is placed -> tie off Anchor B at valid aimed surface or spider's current pos
+    // Tap 2: Set Anchor B & Build Bridge
     let pointB = null;
-    if (this.aimedPoint && this._isValidBridgeSpan(this.pendingAnchorA, this.aimedPoint)) {
+    if (
+      this.aimedPoint &&
+      this.aimedPoint.distanceTo(this.pendingAnchorA) >= 1.0 &&
+      this._isValidBridgeSpan(this.pendingAnchorA, this.aimedPoint)
+    ) {
       pointB = this.aimedPoint.clone();
-    }
-    if (!pointB && spiderPos) {
-      const candidate = spiderPos.clone().addScaledVector(surfaceNormal || _up, 0.08);
-      if (this._isValidBridgeSpan(this.pendingAnchorA, candidate)) {
-        pointB = candidate;
-      }
+    } else if (grounded && feetPos && this._isValidBridgeSpan(this.pendingAnchorA, feetPos)) {
+      pointB = feetPos;
     }
 
     if (!pointB) {
-      this.cancelPending();
       return false;
     }
 
@@ -231,6 +224,18 @@ export class SilkSystem {
     this.pendingAnchorA = null;
     this.anchorMarker.visible = false;
     this.previewMesh.visible = false;
+  }
+
+  cancelOrDissolve() {
+    if (this.pendingAnchorA) {
+      this.cancelPending();
+      return true;
+    }
+    if (this.bridges.length > 0) {
+      this.reset();
+      return true;
+    }
+    return false;
   }
 
   _removeBridgeAt(idx) {
@@ -247,8 +252,8 @@ export class SilkSystem {
         child.geometry.dispose();
       }
     });
-    if (b.glowMat) {
-      b.glowMat.dispose();
+    if (b.ribbonMat) {
+      b.ribbonMat.dispose();
     }
   }
 

@@ -10,6 +10,7 @@ export class Hud {
     onTargetedPounceUp: tpu,
     onTargetedPounceCancel: tpc,
     onSilkTap: r,
+    onSilkHold: sh,
     onSwingTap: a,
     onSwingDown: sd,
     onSwingUp: su,
@@ -27,6 +28,7 @@ export class Hud {
     this.onTargetedPounceUp = tpu || null;
     this.onTargetedPounceCancel = tpc || null;
     this.onSilkTap = r;
+    this.onSilkHold = sh || null;
     this.onSwingTap = a;
     this.onSwingDown = sd || a;
     this.onSwingUp = su || null;
@@ -355,17 +357,33 @@ export class Hud {
         c.preventDefault();
         c.stopPropagation();
         this._silkPointerId = c.pointerId;
+        this._silkHoldFired = false;
+        if (this._silkHoldTimer) clearTimeout(this._silkHoldTimer);
+        this._silkHoldTimer = setTimeout(() => {
+          this._silkHoldTimer = null;
+          if (this._silkPointerId !== null && this.enabled) {
+            this._silkHoldFired = true;
+            if (this.onSilkHold) this.onSilkHold();
+          }
+        }, 600);
         try {
           this.btnSilk.setPointerCapture(c.pointerId);
         } catch {}
         this.btnSilk.classList.add('is-active');
-        this.onSilkTap();
       }
     });
     const r = (c) => {
       if (c.pointerId === this._silkPointerId) {
         this._silkPointerId = null;
+        if (this._silkHoldTimer) {
+          clearTimeout(this._silkHoldTimer);
+          this._silkHoldTimer = null;
+        }
         this.btnSilk.classList.remove('is-active');
+        if (this.enabled && !this._silkHoldFired && c.type === 'pointerup') {
+          this.onSilkTap();
+        }
+        this._silkHoldFired = false;
       }
     };
     window.addEventListener('pointerup', r);
@@ -532,6 +550,8 @@ export class Hud {
           }
         } else if (l === 'KeyQ' && !c.repeat) {
           this.onSilkTap();
+        } else if (l === 'KeyX' && !c.repeat) {
+          if (this.onSilkHold) this.onSilkHold();
         } else if ((l === 'KeyR' || l === 'Tab') && !c.repeat) {
           c.preventDefault();
           if (this.onSenseTap) {
