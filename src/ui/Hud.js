@@ -365,6 +365,8 @@ export class Hud {
         c.preventDefault();
         c.stopPropagation();
         this._swingPointerId = c.pointerId;
+        this._swingLastX = c.clientX;
+        this._swingLastY = c.clientY;
         this._swingDownTime = performance.now();
         this._swingDownEventTime = c.timeStamp;
         try {
@@ -377,9 +379,25 @@ export class Hud {
         }
       }
     });
+    const swingMove = (c) => {
+      if (!this.enabled || c.pointerId !== this._swingPointerId) {
+        return;
+      }
+      const dx = c.clientX - this._swingLastX;
+      const dy = c.clientY - this._swingLastY;
+      this._swingLastX = c.clientX;
+      this._swingLastY = c.clientY;
+      if (Math.abs(dx) > 0 || Math.abs(dy) > 0) {
+        this.isOrbiting = true;
+        this.onOrbitDelta(-dx * 0.0068, dy * 0.0056);
+      }
+    };
     const a = (c) => {
       if (c.pointerId === this._swingPointerId) {
         this._swingPointerId = null;
+        if (this._orbitPointerId === null) {
+          this.isOrbiting = false;
+        }
         const started = this._swingStartedOnDown;
         this._swingStartedOnDown = false;
         this.btnSwing.classList.remove('is-active');
@@ -399,6 +417,7 @@ export class Hud {
         }
       }
     };
+    window.addEventListener('pointermove', swingMove);
     window.addEventListener('pointerup', a);
     window.addEventListener('pointercancel', a);
     this.btnSwing.addEventListener('lostpointercapture', a);

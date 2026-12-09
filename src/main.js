@@ -499,16 +499,18 @@ function bootstrap() {
         }
       }
     } else if (ot === 'PLAYING') {
-      const I = Z * S.timeScale;
-      x += Z;
+      const rawDt = Math.min(Z, 0.05);
+      const effectiveScale = Math.min(S.timeScale, C.hangtimeTimeScale || 1);
+      const I = rawDt * effectiveScale;
+      x += rawDt;
       f.stepGears(I);
       g.update(I);
       v.update(I);
       m.update(I);
       D.update(I, C.pos);
-      C.update(Z, I, $.input, b);
-      R.update(Z);
-      b.update(Z, C, S, $.isOrbiting);
+      C.update(rawDt, I, $.input, b);
+      R.update(rawDt);
+      b.update(rawDt, C, S, $.isOrbiting);
       const O = f.pendulumHazard;
       E.update(Z, {
         timeScale: S.timeScale,

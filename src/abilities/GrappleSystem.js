@@ -167,42 +167,7 @@ export class GrappleSystem {
     let bestScore = Infinity;
 
     if (camera) {
-      camera.getWorldPosition(_camPos);
-      camera.getWorldDirection(_camFwd).normalize();
-      _camRight.crossVectors(_camFwd, _up);
-      if (_camRight.lengthSq() < 1e-4) {
-        _camRight.set(1, 0, 0);
-      } else {
-        _camRight.normalize();
-      }
-      _camUp.crossVectors(_camRight, _camFwd).normalize();
-
-      _origin.copy(spiderPos).addScaledVector(surfaceNormal || _up, 0.32);
-      const camToSpiderDist = _camPos.distanceTo(spiderPos);
-      const camMaxDist = MAX_WEB_RANGE + camToSpiderDist + 2;
-
-      // Strict center-screen (0, 0) NDC raycast from active camera
-      const hit = this.collisionWorld.raycastSurface(_camPos, _camFwd, camMaxDist, 0);
-      if (
-        hit &&
-        hit.climbable !== false &&
-        hit.distance >= camToSpiderDist * 0.85 &&
-        _losDir.subVectors(hit.point, spiderPos).dot(_camFwd) > -0.2
-      ) {
-        const dist = _origin.distanceTo(hit.point);
-        if (
-          dist >= MIN_WEB_RANGE &&
-          dist <= MAX_WEB_RANGE &&
-          this._hasClearLineOfSight(_origin, hit.point)
-        ) {
-          best = {
-            pos: hit.point.clone(),
-            normal: hit.normal ? hit.normal.clone() : _up.clone(),
-            distance: dist,
-            isHook: false,
-          };
-        }
-      }
+      best = this.findBestGrappleTarget(spiderPos, camera, surfaceNormal);
     }
 
     this.target = best;
@@ -220,6 +185,62 @@ export class GrappleSystem {
     } else {
       this.reticleGroup.visible = false;
     }
+  }
+
+  findBestGrappleTarget(spiderPos, camera, surfaceNormal = null) {
+    if (!camera || !spiderPos) return null;
+    camera.getWorldPosition(_camPos);
+    camera.getWorldDirection(_camFwd).normalize();
+    _origin.copy(spiderPos).addScaledVector(surfaceNormal || _up, 0.32);
+    const camToSpiderDist = _camPos.distanceTo(spiderPos);
+    const camMaxDist = MAX_WEB_RANGE + camToSpiderDist + 2;
+
+    const testRay = (dir) => {
+      const hit = this.collisionWorld.raycastSurface(_camPos, dir, camMaxDist, 0);
+      if (
+        !hit ||
+        hit.climbable === false ||
+        hit.distance < camToSpiderDist * 0.85 ||
+        _losDir.subVectors(hit.point, spiderPos).dot(_camFwd) <= -0.2
+      ) {
+        return null;
+      }
+      const dist = _origin.distanceTo(hit.point);
+      if (dist < MIN_WEB_RANGE || dist > MAX_WEB_RANGE) return null;
+      if (!this._hasClearLineOfSight(_origin, hit.point)) return null;
+      return {
+        pos: hit.point.clone(),
+        normal: hit.normal ? hit.normal.clone() : _up.clone(),
+        distance: dist,
+        isHook: false,
+      };
+    };
+
+    // Step A: exact center-screen (0, 0) NDC ray
+    const centerHit = testRay(_camFwd);
+    if (centerHit) return centerHit;
+
+    // Step B: forgiving 8-point NDC ring (radius 0.05) around center
+    const ringRadius = 0.05;
+    let best = null;
+    let bestScreenDistSq = Infinity;
+    for (let k = 0; k < 8; k++) {
+      const ang = (k * Math.PI) / 4;
+      _rayDir
+        .set(Math.cos(ang) * ringRadius, Math.sin(ang) * ringRadius, 0.5)
+        .unproject(camera)
+        .sub(_camPos)
+        .normalize();
+      const cand = testRay(_rayDir);
+      if (!cand) continue;
+      _dir.copy(cand.pos).project(camera);
+      const dSq = _dir.x * _dir.x + _dir.y * _dir.y;
+      if (dSq < bestScreenDistSq) {
+        bestScreenDistSq = dSq;
+        best = cand;
+      }
+    }
+    return best;
   }
 
   setCrosshairVisible(visible) {

@@ -87,6 +87,8 @@ export class SpiderController {
     this.swingReleaseCooldown = 0;
     this.isSprinting = false;
     this._sprintBlend = 0;
+    this.hangtimeSlowTimer = 0;
+    this.hangtimeTimeScale = 1;
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
   }
@@ -130,6 +132,8 @@ export class SpiderController {
     this.swingReleaseCooldown = 0;
     this.isSprinting = false;
     this._sprintBlend = 0;
+    this.hangtimeSlowTimer = 0;
+    this.hangtimeTimeScale = 1;
     this.focusPounce.cancel();
     this.grappleSystem.reset();
     this.silkSystem.reset();
@@ -308,6 +312,8 @@ export class SpiderController {
   _releaseGrapple(boost = false) {
     this.grappleSystem.detach();
     this.swingReleaseCooldown = SWING_RELEASE_COOLDOWN;
+    this.hangtimeSlowTimer = 0.6;
+    this.hangtimeTimeScale = 0.55;
     const horiz = Math.hypot(this.vel.x, this.vel.z);
     if (boost) {
       const dirX = horiz > 0.5 ? this.vel.x / horiz : this.forward.x;
@@ -391,6 +397,19 @@ export class SpiderController {
     }
     if (this.swingReleaseCooldown > 0) {
       this.swingReleaseCooldown = Math.max(0, this.swingReleaseCooldown - t);
+    }
+    if (this.grounded || this.isSwinging) {
+      this.hangtimeSlowTimer = 0;
+      this.hangtimeTimeScale = 1;
+    } else if (this.hangtimeSlowTimer > 0) {
+      this.hangtimeSlowTimer = Math.max(0, this.hangtimeSlowTimer - Math.min(t, MAX_PHYSICS_DT));
+      if (this.hangtimeSlowTimer > 0.15) {
+        this.hangtimeTimeScale = 0.55;
+      } else if (this.hangtimeSlowTimer > 0) {
+        this.hangtimeTimeScale = 0.55 + 0.45 * (1 - this.hangtimeSlowTimer / 0.15);
+      } else {
+        this.hangtimeTimeScale = 1;
+      }
     }
     const wantsSprint =
       !!(n && n.sprint) &&
