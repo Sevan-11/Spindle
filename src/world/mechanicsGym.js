@@ -1,12 +1,14 @@
 import {
   AmbientLight,
   BoxGeometry,
-  Color,
+  CanvasTexture,
   DirectionalLight,
+  Fog,
   GridHelper,
   Group,
   Mesh,
   MeshStandardMaterial,
+  SRGBColorSpace,
   SphereGeometry,
 } from 'three';
 
@@ -15,8 +17,22 @@ export function buildMechanicsGym(scene, collisionWorld) {
   root.name = 'MechanicsGym';
   scene.add(root);
 
-  scene.background = new Color(0xdce6f2);
-  scene.fog = null;
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 4;
+  skyCanvas.height = 128;
+  const ctx = skyCanvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, '#7eb4e6');
+    grad.addColorStop(0.55, '#c6dff2');
+    grad.addColorStop(1, '#f0f4f7');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 4, 128);
+  }
+  const skyTex = new CanvasTexture(skyCanvas);
+  skyTex.colorSpace = SRGBColorSpace;
+  scene.background = skyTex;
+  scene.fog = new Fog(0xe8eff5, 90, 230);
 
   const amb = new AmbientLight(0xffffff, 0.72);
   const sun = new DirectionalLight(0xfffaf0, 1.15);

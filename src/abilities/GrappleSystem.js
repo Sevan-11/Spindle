@@ -300,11 +300,29 @@ export class GrappleSystem {
     this.swingElapsed = 0;
     const dist = spiderPos.distanceTo(this.activeAnchor);
     this.ropeLength = Math.max(MIN_WEB_RANGE, Math.min(MAX_ROPE_LENGTH, dist));
+    if (this.activeAnchor.y > spiderPos.y + 0.8) {
+      const shorten = Math.min(2.0, Math.max(1.2, this.ropeLength * 0.14));
+      this.reelStartLen = this.ropeLength;
+      this.reelTargetLen = Math.max(MIN_WEB_RANGE, this.ropeLength - shorten);
+      this.reelDuration = 0.26;
+      this.reelElapsed = 0;
+    } else {
+      this.reelDuration = 0;
+      this.reelElapsed = 0;
+    }
     this.reticleGroup.visible = false;
     // Do not show beam until updateTetherVisual positions it cleanly on the exact endpoints
     this.ropeMesh.visible = false;
     this.ropeGlowMesh.visible = false;
     return this.activeAnchor;
+  }
+
+  stepReel(dt) {
+    if (!this.isSwinging || !this.reelDuration || this.reelElapsed >= this.reelDuration) return;
+    this.reelElapsed = Math.min(this.reelDuration, this.reelElapsed + dt);
+    const k = this.reelElapsed / this.reelDuration;
+    const ease = 1 - (1 - k) * (1 - k);
+    this.ropeLength = this.reelStartLen + (this.reelTargetLen - this.reelStartLen) * ease;
   }
 
   attachZip(spiderPos) {

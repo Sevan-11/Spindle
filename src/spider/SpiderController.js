@@ -458,9 +458,23 @@ export class SpiderController {
     this.silkSystem.update(t, this.pos, i.camera, this.grounded);
     this.grappleSystem.updateAvailability(t, this.pos, i.camera, this.swingReleaseCooldown > 0, this.surfaceNormal);
     this._syncRigTransform(1 - Math.exp(-15 * t));
-    if (this.impactRollTimer > 0) {
-      const rollPhase = 1 - this.impactRollTimer / IMPACT_ROLL_DURATION;
-      this.rig.root.rotateX(-rollPhase * Math.PI * 2);
+    if (this.rig.bodyGroup) {
+      if (this.impactRollTimer > 0) {
+        const rollPhase = 1 - this.impactRollTimer / IMPACT_ROLL_DURATION;
+        this.rig.bodyGroup.rotation.set(-rollPhase * Math.PI * 2, 0, 0);
+      } else if (!this.grounded) {
+        const targetPitch = Math.max(-0.42, Math.min(0.42, this.vel.y * 0.032));
+        const rightX = -this.forward.z;
+        const rightZ = this.forward.x;
+        const latVel = this.vel.x * rightX + this.vel.z * rightZ;
+        const targetBank = Math.max(-0.32, Math.min(0.32, -latVel * 0.04));
+        const k = 1 - Math.exp(-10 * t);
+        this.rig.bodyGroup.rotation.x += (targetPitch - this.rig.bodyGroup.rotation.x) * k;
+        this.rig.bodyGroup.rotation.z += (targetBank - this.rig.bodyGroup.rotation.z) * k;
+        this.rig.bodyGroup.rotation.y = 0;
+      } else {
+        this.rig.bodyGroup.rotation.set(0, 0, 0);
+      }
     }
     this.rig.update(t, {
       speed: this.groundSpeed,
@@ -1062,6 +1076,7 @@ export class SpiderController {
     dt = Math.min(MAX_PHYSICS_DT, Math.max(0.001, dt));
     const anchor = this.grappleSystem.activeAnchor;
     this.grappleSystem.swingElapsed += dt;
+    this.grappleSystem.stepReel(dt);
     this.groundSpeed = 0;
 
     // Gravity pulls down; player stick/WASD pumps tangential momentum in camera basis

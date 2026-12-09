@@ -193,10 +193,11 @@ export class FollowCamera {
     const c = a * o;
     this.getBasisVectors(_vec46, _vec47, _vec48);
     const ceilingFactor = grounded && e ? Math.max(0, Math.min(1, (-e.y - 0.25) / 0.5)) : 0;
-    const pivotUp = MathUtils.lerp(0.72, -0.58, ceilingFactor);
+    const upPitch = (1 - ceilingFactor) * Math.max(0, Math.min(1, this.pitchAngle / 1.1));
+    const pivotUp = MathUtils.lerp(0.72, -0.58, ceilingFactor) + 0.36 * upPitch;
     const liftUp = MathUtils.lerp(0.28, -0.18, ceilingFactor);
     // True third-person orbit pivot just above the spider (inverted smoothly under ceilings)
-    _vec60.copy(t).addScaledVector(_vec47, pivotUp);
+    _vec60.copy(t).addScaledVector(_vec47, pivotUp).addScaledVector(_vec46, 0.34 * upPitch);
     // Apply matched pitchAngle to both camera position and look direction around the pivot
     _quat7.setFromAxisAngle(_vec46, this.pitchAngle);
     _vec62.copy(_vec48).applyQuaternion(_quat7).normalize();
@@ -402,7 +403,7 @@ export class FollowCamera {
         if ($.length > 0) {
           const U = $[0];
           const dist = U.distance;
-          const Y = Math.max(0.02, Math.min(dist - 0.14, Math.max(0.32, dist - 0.25)));
+          const Y = Math.max(0.95, dist - 0.22);
           if (Y < y) {
             y = Y;
             if (U.object && (U.object.name === 'gear-body' || U.object.userData?.isGear)) {
@@ -419,6 +420,7 @@ export class FollowCamera {
     } else {
       this.currentDist += (y - this.currentDist) * (1 - Math.exp(-6.2 * t));
     }
+    this.currentDist = Math.max(0.95, this.currentDist);
     _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
     const R = c || r.y >= 13;
     this._clampToShaft(_vec54, r, R);
@@ -433,7 +435,7 @@ export class FollowCamera {
       this.currentLookAt.lerp(_vec50, 1 - Math.exp(-x * t));
     }
     if (o && a.y > 0.7) {
-      this.currentPos.y = Math.max(this.currentPos.y, r.y + 0.14);
+      this.currentPos.y = Math.max(this.currentPos.y, r.y + 0.18);
     }
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }

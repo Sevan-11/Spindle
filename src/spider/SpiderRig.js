@@ -230,29 +230,30 @@ export class SpiderRig {
         m.femurPivot.rotation.z = m.side * (_ + C);
         m.kneePivot.rotation.z = -m.side * (_ * 0.45 + C * 0.5);
       } else if (r) {
-        const p = Math.sin(this.idleTime * 7.5 + m.phase) * 0.12;
-        m.hipPivot.rotation.y = m.baseYaw + p;
-        m.femurPivot.rotation.z = m.side * (0.28 + p * 0.5);
-        m.kneePivot.rotation.z = m.side * 0.12;
+        const reach = m.pairIndex <= 1 ? 0.42 : -0.34;
+        const p = Math.sin(this.idleTime * 7.5 + m.phase) * 0.1;
+        m.hipPivot.rotation.y = m.baseYaw + m.side * reach + p;
+        m.femurPivot.rotation.z = m.side * (m.pairIndex <= 1 ? 0.52 : 0.22);
+        m.kneePivot.rotation.z = m.side * (m.pairIndex <= 1 ? -0.18 : 0.22);
       } else {
-        const p = m.pairIndex <= 1 ? 0.28 : -0.22;
+        const p = m.pairIndex <= 1 ? 0.36 : -0.28;
         m.hipPivot.rotation.y = m.baseYaw + m.side * p;
-        m.femurPivot.rotation.z = m.side * (0.36 - a * 0.015);
-        m.kneePivot.rotation.z = m.side * 0.18;
+        m.femurPivot.rotation.z = m.side * (0.38 - a * 0.014);
+        m.kneePivot.rotation.z = m.side * (m.pairIndex <= 1 ? -0.1 : 0.2);
       }
     }
   }
   updateShadow(t, e, n = true, i = null) {
     if (n && i) {
       this.shadowMesh.visible = true;
-      this.shadowMesh.position.copy(t).addScaledVector(i, 0.016);
+      this.shadowMesh.position.copy(t).addScaledVector(i, 0.012);
       if (i.z < -0.999) {
         this.shadowMesh.quaternion.copy(_tmp2);
       } else {
         this.shadowMesh.quaternion.setFromUnitVectors(_vec6, i);
       }
-      this.shadowMesh.scale.setScalar(0.88);
-      this.shadowMesh.material.opacity = 0.65;
+      this.shadowMesh.scale.setScalar(0.92);
+      this.shadowMesh.material.opacity = 0.68;
       return;
     }
     if (!e) {
@@ -260,16 +261,16 @@ export class SpiderRig {
       return;
     }
     const r = Math.max(0, t.y - e.y);
-    if (r > 7.5) {
+    if (r > 16) {
       this.shadowMesh.visible = false;
       return;
     }
     this.shadowMesh.visible = true;
-    this.shadowMesh.position.set(t.x, e.y + 0.016, t.z);
+    this.shadowMesh.position.set(t.x, e.y + 0.012, t.z);
     this.shadowMesh.quaternion.copy(_tmp1);
-    const a = Math.max(0.15, 1 - r / 7.5);
-    const o = 0.85 + r * 0.18;
+    const a = Math.max(0.14, 1 - r / 16);
+    const o = Math.max(0.42, 0.92 - r * 0.032);
     this.shadowMesh.scale.setScalar(o);
-    this.shadowMesh.material.opacity = 0.65 * a;
+    this.shadowMesh.material.opacity = 0.68 * a;
   }
 }
