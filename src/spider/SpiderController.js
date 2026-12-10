@@ -30,8 +30,10 @@ const CONST_5 = 0.13;
 const MAX_SWING_AIR_SPEED = 24;
 const MAX_PHYSICS_DT = 0.05;
 const IMPACT_ROLL_DURATION = 0.3;
-const SWING_RELEASE_COOLDOWN = 0.13;
-const SWING_RELEASE_LIFT = 3.0;
+const SWING_RELEASE_COOLDOWN = 0.07;
+const SWING_RELEASE_LIFT = 3.6;
+const SWING_GROUND_CLEARANCE = 1.3;
+const SWING_INPUT_BUFFER = 0.25;
 const _vec18 = new Vector3(0, 1, 0);
 const _vec19 = new Vector3(0, 0, -1);
 const _vec20 = new Vector3();
@@ -102,6 +104,7 @@ export class SpiderController {
     this.impactRollTimer = 0;
     this.impactRollVel = new Vector3();
     this.swingReleaseCooldown = 0;
+    this.swingInputBuffer = 0;
     this.isSprinting = false;
     this._sprintBlend = 0;
     this.hangtimeSlowTimer = 0;
@@ -159,6 +162,7 @@ export class SpiderController {
     this.impactRollTimer = 0;
     this.impactRollVel.set(0, 0, 0);
     this.swingReleaseCooldown = 0;
+    this.swingInputBuffer = 0;
     this.isSprinting = false;
     this._sprintBlend = 0;
     this.hangtimeSlowTimer = 0;
@@ -337,8 +341,12 @@ export class SpiderController {
     }
     const anchor = this.grappleSystem.attachSwing(this.pos);
     if (!anchor) {
+      if (!this.grounded) {
+        this.swingInputBuffer = SWING_INPUT_BUFFER;
+      }
       return false;
     }
+    this.swingInputBuffer = 0;
     this.focusPounce.cancel();
     if (this.pounceState === 'aim') {
       this.cancelTargetedPounce();
@@ -366,29 +374,65 @@ export class SpiderController {
       const toH = Math.hypot(toX, toZ);
       const dirX = toH > 0.4 ? toX / toH : this.forward.x;
       const dirZ = toH > 0.4 ? toZ / toH : this.forward.z;
-      this.pos.addScaledVector(launchNormal, 0.22);
+      this.pos.addScaledVector(launchNormal, 0.25);
       if (launchNormal.y < -0.25) {
         this.vel.set(
-          dirX * 5.8 + launchNormal.x * 1.8,
-          Math.min(this.vel.y, -1.5),
-          dirZ * 5.8 + launchNormal.z * 1.8,
+          dirX * 6.8 + launchNormal.x * 1.8,
+          Math.min(this.vel.y, -1.2),
+          dirZ * 6.8 + launchNormal.z * 1.8,
         );
       } else {
-        this.pos.y += 0.2;
+        this.pos.y += 0.35;
         this.vel.set(
-          dirX * 5.8 + launchNormal.x * 1.8,
-          Math.max(this.vel.y, 2.8),
-          dirZ * 5.8 + launchNormal.z * 1.8,
+          dirX * 7.2 + launchNormal.x * 1.8,
+          Math.max(this.vel.y, 3.8),
+          dirZ * 7.2 + launchNormal.z * 1.8,
         );
       }
       this.grappleSystem.ropeLength = Math.max(2.2, Math.min(22, this.pos.distanceTo(anchor)));
+    } else {
+      // Mid-air chain: convert downward dive speed smoothly into forward swing speed (zero stall)
+      const horiz = Math.hypot(this.vel.x, this.vel.z);
+      const diveBonus = this.vel.y < -1.5 ? Math.min(6.5, -this.vel.y * 0.55) : 0;
+      const toX = anchor.x - this.pos.x;
+      const toZ = anchor.z - this.pos.z;
+      const toH = Math.hypot(toX, toZ);
+      const dirX = horiz > 1.2 ? this.vel.x / horiz : toH > 0.4 ? toX / toH : this.forward.x;
+      const dirZ = horiz > 1.2 ? this.vel.z / horiz : toH > 0.4 ? toZ / toH : this.forward.z;
+      const targetHoriz = Math.min(18.5, Math.max(horiz + diveBonus, 7.5));
+      this.vel.x = dirX * targetHoriz;
+      this.vel.z = dirZ * targetHoriz;
+      if (this.vel.y < -4.0) {
+        this.vel.y *= 0.45;
+      }
     }
+    // Guarantee the swing arc clears the floor below by tightening the reel target when needed
+    const belowNow = this.collisionWorld.sampleSurfaceBelow(
+      this.pos.x,
+      this.pos.y + 0.5,
+      this.pos.z,
+      CONST_5,
+    );
+    if (belowNow) {
+      const safeArcMaxLen = Math.max(2.2, anchor.y - (belowNow.y + SWING_GROUND_CLEARANCE + 0.15));
+      if (anchor.y > belowNow.y + SWING_GROUND_CLEARANCE + 0.25 && this.grappleSystem.ropeLength > safeArcMaxLen) {
+        this.grappleSystem.reelStartLen = this.grappleSystem.ropeLength;
+        this.grappleSystem.reelTargetLen = Math.min(
+          this.grappleSystem.reelTargetLen || safeArcMaxLen,
+          safeArcMaxLen,
+        );
+        this.grappleSystem.reelDuration = 0.22;
+        this.grappleSystem.reelElapsed = 0;
+      }
+    }
+    this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
     if (this.onSwingLaunch) {
       this.onSwingLaunch();
     }
     return true;
   }
   endSwing() {
+    this.swingInputBuffer = 0;
     if (this.grappleSystem.isSwinging) {
       this._releaseGrapple(false);
       return true;
@@ -396,7 +440,8 @@ export class SpiderController {
     return false;
   }
   triggerWebZip() {
-    if (this.goalReached || this.respawnPhase !== 'none') {
+    // Grounded-only Web-Zip so mid-air swing chaining never accidentally zips into a wall
+    if (!this.grounded || this.goalReached || this.respawnPhase !== 'none') {
       return false;
     }
     const anchor = this.grappleSystem.attachZip(this.pos);
@@ -435,15 +480,19 @@ export class SpiderController {
     this.hangtimeSlowTimer = 0.6;
     this.hangtimeTimeScale = 0.55;
     const horiz = Math.hypot(this.vel.x, this.vel.z);
+    const dirX = horiz > 0.5 ? this.vel.x / horiz : this.forward.x;
+    const dirZ = horiz > 0.5 ? this.vel.z / horiz : this.forward.z;
     if (boost) {
-      const dirX = horiz > 0.5 ? this.vel.x / horiz : this.forward.x;
-      const dirZ = horiz > 0.5 ? this.vel.z / horiz : this.forward.z;
-      const targetSpeed = Math.min(15.5, Math.max(7.5, horiz * 1.18 + 2.5));
+      const targetSpeed = Math.min(16.5, Math.max(8.5, horiz * 1.18 + 2.5));
       this.vel.x = dirX * targetSpeed;
       this.vel.z = dirZ * targetSpeed;
-      this.vel.y = Math.max(this.vel.y + 4.8, 7.2);
-    } else if (horiz > 1.5 || this.vel.y > 0) {
-      this.vel.y += SWING_RELEASE_LIFT;
+      this.vel.y = Math.max(this.vel.y + 4.8, 7.6);
+    } else {
+      // Forgiving Spider-Man release arc: always launches smoothly forward & upward for rhythmic chaining
+      const targetSpeed = Math.min(16.5, Math.max(horiz * 1.06, 8.8));
+      this.vel.x = dirX * targetSpeed;
+      this.vel.z = dirZ * targetSpeed;
+      this.vel.y = Math.max(this.vel.y + SWING_RELEASE_LIFT, 6.2);
     }
     this.airborneTime = 0.08;
     this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
@@ -517,6 +566,17 @@ export class SpiderController {
     }
     if (this.swingReleaseCooldown > 0) {
       this.swingReleaseCooldown = Math.max(0, this.swingReleaseCooldown - t);
+    }
+    if (this.swingInputBuffer > 0) {
+      this.swingInputBuffer = Math.max(0, this.swingInputBuffer - t);
+      if (
+        !this.grounded &&
+        !this.isSwinging &&
+        this.swingReleaseCooldown <= 0 &&
+        this.grappleSystem.isReady
+      ) {
+        this.beginSwing();
+      }
     }
     if (this.grounded || this.isSwinging) {
       this.hangtimeSlowTimer = 0;
@@ -1332,56 +1392,102 @@ export class SpiderController {
     this.grappleSystem.stepReel(dt);
     this.groundSpeed = 0;
 
-    // Gravity pulls down; player stick/WASD pumps tangential momentum in camera basis
-    this.vel.y += GRAVITY * 0.92 * dt;
+    // Gravity pulls down; player stick/WASD pumps responsive tangential momentum
+    this.vel.y += GRAVITY * 0.88 * dt;
     if (moveMag > 0.08) {
-      const pump = 13.5 * moveMag * dt;
+      const pump = 16.5 * moveMag * dt;
       this.vel.x += _vec25.x * pump;
       this.vel.z += _vec25.z * pump;
     }
 
-    // Gentle air drag & hard speed/NaN guard
-    const drag = Math.max(0, 1 - 0.14 * dt);
+    // Light air drag so swings stay fast and fluid
+    const drag = Math.max(0, 1 - 0.06 * dt);
     this.vel.x *= drag;
     this.vel.z *= drag;
     this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
 
     // Proposed movement for this frame
     _vec33.copy(this.pos).addScaledVector(this.vel, dt);
+
+    // Anti-ground-collision floor cushion: smoothly skim above any ground beneath the swing arc
+    // (never accidentally crash or detach on floors while swinging)
+    const below = this.collisionWorld.sampleSurfaceBelow(
+      _vec33.x,
+      Math.max(this.pos.y, _vec33.y) + 1.2,
+      _vec33.z,
+      CONST_5,
+    );
+    if (below) {
+      const targetClearance =
+        anchor.y > below.y + SWING_GROUND_CLEARANCE + 0.3
+          ? SWING_GROUND_CLEARANCE
+          : Math.max(0.55, anchor.y - below.y - 0.15);
+      const minSwingY = below.y + targetClearance;
+      const heightAboveFloor = _vec33.y - below.y;
+
+      // Proactive smooth reel-in as the spider swoops low toward the ground
+      if (heightAboveFloor < targetClearance + 1.15 && this.vel.y < 0.5) {
+        const proximity = Math.max(
+          0,
+          Math.min(1, (targetClearance + 1.15 - heightAboveFloor) / 1.15),
+        );
+        const reelStep = (3.5 + 8.5 * proximity) * dt;
+        const minSafeLen = Math.max(2.2, anchor.y - minSwingY);
+        if (this.grappleSystem.ropeLength > minSafeLen) {
+          this.grappleSystem.ropeLength = Math.max(
+            minSafeLen,
+            this.grappleSystem.ropeLength - reelStep,
+          );
+        }
+        // Gently curve downward velocity into forward horizontal speed for a buttery low skim
+        if (this.vel.y < 0) {
+          const redirect = Math.min(-this.vel.y, (12 + 18 * proximity) * dt);
+          this.vel.y += redirect;
+          const hSpd = Math.hypot(this.vel.x, this.vel.z);
+          const fwdX = hSpd > 0.3 ? this.vel.x / hSpd : this.forward.x;
+          const fwdZ = hSpd > 0.3 ? this.vel.z / hSpd : this.forward.z;
+          this.vel.x += fwdX * redirect * 0.72;
+          this.vel.z += fwdZ * redirect * 0.72;
+        }
+      }
+
+      // Hard floor-clearance floor: keep spider cleanly skimming above ground, preserving forward speed
+      if (_vec33.y < minSwingY) {
+        const lostDown = Math.max(0, -this.vel.y);
+        _vec33.y = minSwingY;
+        if (this.vel.y < 0) {
+          this.vel.y = Math.min(1.6, lostDown * 0.18);
+          const hSpd = Math.hypot(this.vel.x, this.vel.z);
+          const fwdX = hSpd > 0.3 ? this.vel.x / hSpd : this.forward.x;
+          const fwdZ = hSpd > 0.3 ? this.vel.z / hSpd : this.forward.z;
+          this.vel.x += fwdX * lostDown * 0.65;
+          this.vel.z += fwdZ * lostDown * 0.65;
+        }
+      }
+    }
+
     _vec34.subVectors(_vec33, this.pos);
     const moveDist = _vec34.length();
 
-    // 1. Pre-impact sweep along movement vector (accounting for spider radius CONST_5)
+    // 1. Pre-impact sweep along movement vector — only solid walls/pillars/ceilings (normal.y <= 0.7)
+    // Floors are handled smoothly by the anti-ground cushion above so swings never crash into the ground.
     let impactHit = null;
     if (moveDist > 1e-4) {
       _vec34.divideScalar(moveDist);
       const hit = this.collisionWorld.raycastSurface(this.pos, _vec34, moveDist + CONST_5, 0);
-      if (hit && hit.distance <= moveDist + CONST_5 && !(hit.ref?.noEdgeWrap && hit.normal.y < 0.7)) {
+      if (
+        hit &&
+        hit.distance <= moveDist + CONST_5 &&
+        hit.normal &&
+        hit.normal.y <= 0.7 &&
+        !(hit.ref?.noEdgeWrap && hit.normal.y < 0.7)
+      ) {
         impactHit = hit;
-      }
-    }
-    // Also catch grazing downward floor contact
-    if (!impactHit && this.vel.y <= 0) {
-      const below = this.collisionWorld.sampleSurfaceBelow(
-        _vec33.x,
-        _vec33.y + CONST_5 + 0.08,
-        _vec33.z,
-        CONST_5,
-      );
-      if (below && _vec33.y >= below.y - 0.05 && _vec33.y <= below.y + CONST_5) {
-        impactHit = {
-          point: _vec37.set(_vec33.x, below.y, _vec33.z),
-          normal: below.normal || _vec18,
-          climbable: below.climbable !== false,
-          type: below.type || 'box',
-          ref: below.ref || null,
-          surfaceMaterial: below.surfaceMaterial || 'stone',
-        };
       }
     }
 
     if (impactHit) {
-      // Detach silk FIRST so the rope constraint never fights surface push-out
+      // Detach silk FIRST so the rope constraint never fights wall surface push-out
       this.grappleSystem.detach();
       if (impactHit.climbable === false) {
         this._deflectFromNonStick(impactHit.point, impactHit.normal || _vec18, false);
@@ -1393,7 +1499,7 @@ export class SpiderController {
 
     this.pos.copy(_vec33);
 
-    // 3D pendulum constraint (only when clear of surfaces)
+    // 3D pendulum constraint with energy-preserving tangent redirection
     _vec31.subVectors(this.pos, anchor);
     const dist = _vec31.length();
     if (dist > this.grappleSystem.ropeLength && dist > 0.001) {
@@ -1401,9 +1507,34 @@ export class SpiderController {
       this.pos.copy(anchor).addScaledVector(_vec31, this.grappleSystem.ropeLength);
       const radialVel = this.vel.dot(_vec31);
       if (radialVel > 0) {
+        const speedBefore = this.vel.length();
         this.vel.addScaledVector(_vec31, -radialVel);
+        // Preserve most of the swing arc's kinetic speed along the tangent so arcs feel silky & whippy
+        const speedAfter = this.vel.length();
+        if (speedAfter > 0.5 && speedBefore > speedAfter) {
+          const restored = speedAfter + (speedBefore - speedAfter) * 0.55;
+          this.vel.multiplyScalar(restored / speedAfter);
+        }
       }
     }
+
+    // Re-enforce floor clearance after pendulum pull so rope constraint can never push spider into floor
+    if (below) {
+      const targetClearance =
+        anchor.y > below.y + SWING_GROUND_CLEARANCE + 0.3
+          ? SWING_GROUND_CLEARANCE
+          : Math.max(0.55, anchor.y - below.y - 0.15);
+      const minSwingY = below.y + targetClearance;
+      if (this.pos.y < minSwingY) {
+        this.pos.y = minSwingY;
+        if (this.vel.y < 0) this.vel.y = 0;
+        const newDist = this.pos.distanceTo(anchor);
+        if (newDist < this.grappleSystem.ropeLength) {
+          this.grappleSystem.ropeLength = Math.max(2.2, newDist);
+        }
+      }
+    }
+
     _vec34.subVectors(this.pos, _vec33);
     const pullDist = _vec34.length();
     if (pullDist > 1e-4) {
@@ -1412,6 +1543,8 @@ export class SpiderController {
       if (
         pullHit &&
         pullHit.distance <= pullDist + CONST_5 &&
+        pullHit.normal &&
+        pullHit.normal.y <= 0.7 &&
         !(pullHit.ref?.noEdgeWrap && pullHit.normal.y < 0.7)
       ) {
         this.grappleSystem.detach();

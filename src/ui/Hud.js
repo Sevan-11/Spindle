@@ -240,7 +240,7 @@ export class Hud {
     document.body.classList.toggle('layout-left-handed', t === 'left-handed');
   }
   _bindEvents() {
-    const WEB_ZIP_TAP_MS = 240;
+    const WEB_ZIP_TAP_MS = 120;
     window.addEventListener('blur', () => this.clearInputs());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {

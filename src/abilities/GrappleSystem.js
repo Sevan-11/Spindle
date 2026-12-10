@@ -21,22 +21,31 @@ const _rayDir = new Vector3();
 const _origin = new Vector3();
 const _losDir = new Vector3();
 
-const MAX_WEB_RANGE = 22;
+const MAX_WEB_RANGE = 34;
 const MIN_WEB_RANGE = 2.2;
 const MIN_ROPE_LENGTH = 3.2;
-const MAX_ROPE_LENGTH = 22;
+const MAX_ROPE_LENGTH = 30;
 
-// Smart-assist ray offsets from camera center: [yawOffsetRad, pitchOffsetRad, scorePenalty]
-const ASSIST_RAYS = [
-  [0, 0, 0.0],
-  [0, 0.16, 0.9],
-  [0, 0.34, 1.4],
-  [0, 0.52, 2.0],
-  [-0.18, 0.22, 1.8],
-  [0.18, 0.22, 1.8],
-  [-0.34, 0.38, 2.6],
-  [0.34, 0.38, 2.6],
-  [0, -0.1, 2.8],
+const _autoHorizFwd = new Vector3();
+const _autoRight = new Vector3();
+const _autoScanDir = new Vector3();
+const _autoBestPos = new Vector3();
+const _autoBestNorm = new Vector3();
+const _autoResult = { pos: _autoBestPos, normal: _autoBestNorm, distance: 0, isHook: false };
+
+// 11-ray forward + lateral + upward fan for Spider-Man Auto-Anchor: [yawOffsetRad, pitchRad, penalty]
+const AUTO_SWING_RAYS = [
+  [0, 0.34, 0.0],
+  [0, 0.56, 0.25],
+  [0, 0.78, 0.65],
+  [-0.22, 0.36, 0.35],
+  [0.22, 0.36, 0.35],
+  [-0.24, 0.62, 0.55],
+  [0.24, 0.62, 0.55],
+  [-0.46, 0.4, 0.9],
+  [0.46, 0.4, 0.9],
+  [-0.46, 0.66, 1.15],
+  [0.46, 0.66, 1.15],
 ];
 
 export class GrappleSystem {
@@ -167,7 +176,7 @@ export class GrappleSystem {
     let bestScore = Infinity;
 
     if (camera) {
-      best = this.findBestGrappleTarget(spiderPos, camera, surfaceNormal);
+      best = this.findAutoSwingAnchor(spiderPos, camera, surfaceNormal);
     }
 
     this.target = best;
@@ -185,6 +194,72 @@ export class GrappleSystem {
     } else {
       this.reticleGroup.visible = false;
     }
+  }
+
+  findAutoSwingAnchor(spiderPos, camera, surfaceNormal = null) {
+    if (!camera || !spiderPos) return null;
+    camera.getWorldPosition(_camPos);
+    camera.getWorldDirection(_camFwd).normalize();
+    _autoHorizFwd.set(_camFwd.x, 0, _camFwd.z);
+    if (_autoHorizFwd.lengthSq() < 1e-4) {
+      _autoHorizFwd.set(0, 0, -1);
+    } else {
+      _autoHorizFwd.normalize();
+    }
+    _autoRight.crossVectors(_autoHorizFwd, _up).normalize();
+    _origin.copy(spiderPos).addScaledVector(surfaceNormal || _up, 0.42);
+
+    const below = this.collisionWorld.sampleSurfaceBelow(
+      spiderPos.x,
+      spiderPos.y + 0.5,
+      spiderPos.z,
+      0.13,
+    );
+    const floorY = below ? below.y : 0;
+    const minAnchorY = floorY + 3.2;
+    const spiderElevated = spiderPos.y > floorY + 4.5;
+
+    let bestScore = Infinity;
+    let found = false;
+
+    for (let i = 0; i < AUTO_SWING_RAYS.length; i++) {
+      const [yawOff, pitchRad, penalty] = AUTO_SWING_RAYS[i];
+      const cosP = Math.cos(pitchRad);
+      const sinP = Math.sin(pitchRad);
+      const cosY = Math.cos(yawOff);
+      const sinY = Math.sin(yawOff);
+      _autoScanDir
+        .set(
+          (_autoHorizFwd.x * cosY + _autoRight.x * sinY) * cosP,
+          sinP,
+          (_autoHorizFwd.z * cosY + _autoRight.z * sinY) * cosP,
+        )
+        .normalize();
+
+      const hit = this.collisionWorld.raycastSurface(_origin, _autoScanDir, MAX_WEB_RANGE, 0);
+      if (!hit || hit.climbable === false) continue;
+      const dist = hit.distance;
+      if (dist < MIN_WEB_RANGE || dist > MAX_WEB_RANGE) continue;
+      // High-Anchor Filter: reject floor-level or too-low hits so swings always clear the ground
+      if (hit.point.y < minAnchorY) continue;
+      if (!spiderElevated && hit.point.y < spiderPos.y + 1.2) continue;
+
+      const heightBonus = -Math.min(4.0, (hit.point.y - spiderPos.y) * 0.32);
+      const distPenalty = Math.abs(dist - 14) * 0.16;
+      const score = penalty + distPenalty + heightBonus;
+      if (score < bestScore) {
+        bestScore = score;
+        _autoBestPos.copy(hit.point);
+        if (hit.normal) {
+          _autoBestNorm.copy(hit.normal);
+        } else {
+          _autoBestNorm.copy(_up);
+        }
+        _autoResult.distance = dist;
+        found = true;
+      }
+    }
+    return found ? _autoResult : null;
   }
 
   findBestGrappleTarget(

@@ -287,6 +287,30 @@ export class FollowCamera {
       !i &&
       !l &&
       this._manualOrbitHoldTimer <= 0 &&
+      c &&
+      e.vel &&
+      Math.hypot(e.vel.x, e.vel.z) > 2.0
+    ) {
+      this.getBasisVectors(_vec46, _vec47, _vec48);
+      _vec64.set(e.vel.x, 0, e.vel.z).normalize();
+      const dotFwd = Math.max(-1, Math.min(1, _vec48.dot(_vec64)));
+      if (dotFwd > -0.6 && dotFwd < 0.9995) {
+        _vec65.crossVectors(_vec48, _vec64);
+        const sign = _vec65.dot(_vec47) >= 0 ? 1 : -1;
+        const ang = Math.acos(dotFwd) * sign;
+        const maxStep = 1.45 * t;
+        const step = Math.max(-maxStep, Math.min(maxStep, ang * (1 - Math.exp(-2.2 * t))));
+        if (Math.abs(step) > 1e-6) {
+          _quat10.setFromAxisAngle(_vec47, step);
+          this.basisQuat.premultiply(_quat10).normalize();
+        }
+      }
+      // Gently ease pitch back near horizontal while swinging
+      this.pitchAngle += (0.06 - this.pitchAngle) * (1 - Math.exp(-2.4 * t));
+    } else if (
+      !i &&
+      !l &&
+      this._manualOrbitHoldTimer <= 0 &&
       o &&
       (e.groundSpeed || 0) > 0.35 &&
       e.forward &&
