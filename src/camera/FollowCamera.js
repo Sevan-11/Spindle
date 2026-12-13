@@ -446,6 +446,10 @@ export class FollowCamera {
     }
     this.currentDist = Math.max(0.95, this.currentDist);
     _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
+    if (y < S - 0.35 && (e.isRappelling || o)) {
+      const cramp = Math.max(0, Math.min(1, (1.6 - this.currentDist) / 0.65));
+      _vec54.addScaledVector(_vec46, 0.28 * cramp).addScaledVector(_vec47, 0.22 * cramp);
+    }
     const R = c || r.y >= 13;
     this._clampToShaft(_vec54, r, R);
     if (!o || c || i) {

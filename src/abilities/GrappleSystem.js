@@ -80,18 +80,32 @@ export class GrappleSystem {
     this.zipElapsed = 0;
     this._crosshairAllowed = false;
 
-    // Silk tether line + glow
-    const coreGeo = new CylinderGeometry(0.028, 0.028, 1, 5);
+    // Delicate pearlescent spider-silk thread + subtle glow
+    const coreGeo = new CylinderGeometry(0.016, 0.016, 1, 5);
     this.ropeMesh = new Mesh(coreGeo, palette.silkCore);
     this.ropeMesh.visible = false;
     this.ropeMesh.frustumCulled = false;
     scene.add(this.ropeMesh);
 
-    const glowGeo = new CylinderGeometry(0.082, 0.082, 1, 5);
+    const glowGeo = new CylinderGeometry(0.032, 0.032, 1, 5);
     this.ropeGlowMesh = new Mesh(glowGeo, palette.silkGlow);
     this.ropeGlowMesh.visible = false;
     this.ropeGlowMesh.frustumCulled = false;
     scene.add(this.ropeGlowMesh);
+
+    // Second segment for bent ledge-wrap dragline (draglineAnchor -> rappelPivot)
+    this._bendRopeMesh = new Mesh(coreGeo, palette.silkCore);
+    this._bendRopeMesh.visible = false;
+    this._bendRopeMesh.frustumCulled = false;
+    scene.add(this._bendRopeMesh);
+
+    // Small pearlescent silk dab/knot (~0.12m radius) for draglineAnchor
+    this._silkKnotMesh = new Mesh(
+      new OctahedronGeometry(0.11, 1),
+      new MeshBasicMaterial({ color: 0xf4f8ff, transparent: true, opacity: 0.92 }),
+    );
+    this._silkKnotMesh.visible = false;
+    scene.add(this._silkKnotMesh);
 
     // 3D smart-assist anchor reticle (depthTest: false so it never clips into walls/cobbles)
     this.reticleGroup = new Group();
@@ -444,6 +458,8 @@ export class GrappleSystem {
     this.activeAnchor = null;
     this.ropeMesh.visible = false;
     this.ropeGlowMesh.visible = false;
+    if (this._bendRopeMesh) this._bendRopeMesh.visible = false;
+    if (this._silkKnotMesh) this._silkKnotMesh.visible = false;
   }
 
   updateTetherVisual(fromPos) {
@@ -477,37 +493,61 @@ export class GrappleSystem {
     this.ropeGlowMesh.scale.set(1, len, 1);
   }
 
-  updateRappelVisual(fromPos, anchorPos) {
-    if (!fromPos || !anchorPos) {
+  updateRappelVisual(fromPos, pivotPos, anchorPos = null) {
+    if (!fromPos || !pivotPos) {
       this.ropeMesh.visible = false;
       this.ropeGlowMesh.visible = false;
+      if (this._bendRopeMesh) this._bendRopeMesh.visible = false;
+      if (this._silkKnotMesh) this._silkKnotMesh.visible = false;
       return;
     }
-    _dir.subVectors(anchorPos, fromPos);
+    _dir.subVectors(pivotPos, fromPos);
     const len = _dir.length();
     if (!Number.isFinite(len) || len < 0.1) {
       this.ropeMesh.visible = false;
       this.ropeGlowMesh.visible = false;
-      return;
-    }
-    _mid.addVectors(fromPos, anchorPos).multiplyScalar(0.5);
-    _dir.divideScalar(len);
-    if (_dir.y < -0.9995) {
-      _quat.setFromAxisAngle(_autoRight.set(1, 0, 0), Math.PI);
     } else {
-      _quat.setFromUnitVectors(_up, _dir);
+      _mid.addVectors(fromPos, pivotPos).multiplyScalar(0.5);
+      _dir.divideScalar(len);
+      if (_dir.y < -0.9995) {
+        _quat.setFromAxisAngle(_autoRight.set(1, 0, 0), Math.PI);
+      } else {
+        _quat.setFromUnitVectors(_up, _dir);
+      }
+      this.ropeMesh.visible = true;
+      this.ropeMesh.position.copy(_mid);
+      this.ropeMesh.quaternion.copy(_quat);
+      this.ropeMesh.scale.set(1, len, 1);
+      this.ropeGlowMesh.visible = true;
+      this.ropeGlowMesh.position.copy(_mid);
+      this.ropeGlowMesh.quaternion.copy(_quat);
+      this.ropeGlowMesh.scale.set(1, len, 1);
     }
-    this.ropeMesh.visible = true;
-    this.ropeMesh.position.copy(_mid);
-    this.ropeMesh.quaternion.copy(_quat);
-    this.ropeMesh.scale.set(1, len, 1);
-    this.ropeGlowMesh.visible = true;
-    this.ropeGlowMesh.position.copy(_mid);
-    this.ropeGlowMesh.quaternion.copy(_quat);
-    this.ropeGlowMesh.scale.set(1, len, 1);
-    this.reticleGroup.visible = true;
-    this.reticleGroup.position.copy(anchorPos);
-    this.reticleGroup.scale.setScalar(0.7);
+
+    if (this._bendRopeMesh) {
+      if (anchorPos && anchorPos.distanceToSquared(pivotPos) > 0.04) {
+        _dir.subVectors(anchorPos, pivotPos);
+        const bLen = _dir.length();
+        _mid.addVectors(pivotPos, anchorPos).multiplyScalar(0.5);
+        _dir.divideScalar(bLen);
+        if (_dir.y < -0.9995) {
+          _quat.setFromAxisAngle(_autoRight.set(1, 0, 0), Math.PI);
+        } else {
+          _quat.setFromUnitVectors(_up, _dir);
+        }
+        this._bendRopeMesh.visible = true;
+        this._bendRopeMesh.position.copy(_mid);
+        this._bendRopeMesh.quaternion.copy(_quat);
+        this._bendRopeMesh.scale.set(1, bLen, 1);
+      } else {
+        this._bendRopeMesh.visible = false;
+      }
+    }
+
+    if (this._silkKnotMesh) {
+      this._silkKnotMesh.visible = true;
+      this._silkKnotMesh.position.copy(anchorPos || pivotPos);
+    }
   }
 
   _ensureStrandResources() {
@@ -527,20 +567,20 @@ export class GrappleSystem {
     this._anchorLinePts = new Float32Array(6);
     const lineGeo = new BufferGeometry();
     lineGeo.setAttribute('position', new Float32BufferAttribute(this._anchorLinePts, 3));
-    this._anchorLineMat = new LineBasicMaterial({ color: 0x2ee59d, transparent: true, opacity: 0.9 });
+    this._anchorLineMat = new LineBasicMaterial({ color: 0xeef6ff, transparent: true, opacity: 0.9 });
     this._anchorLine = new Line(lineGeo, this._anchorLineMat);
     this._anchorLine.visible = false;
     this._anchorLine.frustumCulled = false;
     this.scene.add(this._anchorLine);
 
     this._strandMat = new MeshBasicMaterial({
-      color: 0xeaf6ff,
+      color: 0xf3f7ff,
       side: DoubleSide,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.84,
     });
-    this._strandKnotGeo = new OctahedronGeometry(0.085, 0);
-    this._strandKnotMat = new MeshBasicMaterial({ color: 0xf2dc9b });
+    this._strandKnotGeo = new OctahedronGeometry(0.08, 1);
+    this._strandKnotMat = new MeshBasicMaterial({ color: 0xf4f8ff });
   }
 
   updateAnchorPreview(feetPos, camera, surfaceNormal) {
@@ -610,7 +650,7 @@ export class GrappleSystem {
     const basePositions = new Float32Array((segs + 1) * 2 * 3);
     const positions = new Float32Array(basePositions.length);
     const indices = [];
-    const halfW = 0.11;
+    const halfW = 0.08;
     for (let i = 0; i <= segs; i++) {
       const u = i / segs;
       const cx = start.x + (end.x - start.x) * u;

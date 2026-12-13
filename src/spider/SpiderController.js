@@ -388,7 +388,7 @@ export class SpiderController {
       this._exitRappelToFall();
       return true;
     }
-    const feetPos = _vec26.copy(this.pos).addScaledVector(this.surfaceNormal, -CONST_5);
+    const feetPos = _vec26.copy(this.pos);
     if (this.isTethered && this.grounded) {
       const dist = this.draglineAnchor.distanceTo(feetPos);
       if (dist >= MIN_BRIDGE_LENGTH && dist <= MAX_BRIDGE_LENGTH) {
@@ -440,7 +440,7 @@ export class SpiderController {
     const endPos = this.grappleSystem._anchorPreviewEnd;
     this.grappleSystem.hideAnchorPreview();
     if (valid && endPos) {
-      const feetPos = _vec26.copy(this.pos).addScaledVector(this.surfaceNormal, -CONST_5);
+      const feetPos = _vec26.copy(this.pos);
       if (this.grappleSystem.createStrand(feetPos, endPos)) {
         this.silkWovenCount += 1;
         if (this.onSilkWeave) this.onSilkWeave();
@@ -804,9 +804,13 @@ export class SpiderController {
         !this.grounded &&
         !this.isSwinging &&
         this.pounceState === 'none' &&
-        (this.pos.y < this.draglineAnchor.y - 0.35 || this.airborneTime > 0.06)
+        (this.draglineNormal.y < -0.35 || this.pos.y < this.draglineAnchor.y - 0.25)
       ) {
-        this._enterRappelFromDragline();
+        _vec34.set(0, -1, 0);
+        const airCheck = this.collisionWorld.raycastSurface(this.pos, _vec34, 1.25, 0);
+        if (!airCheck || airCheck.distance >= 1.1) {
+          this._enterRappelFromDragline();
+        }
       }
     }
     this._syncSilkButtonLabel();
@@ -861,7 +865,7 @@ export class SpiderController {
     });
     if (this.isRappelling) {
       this.rig.getSpinneretWorldPos(_vec32);
-      this.grappleSystem.updateRappelVisual(_vec32, this._rappelAnchor);
+      this.grappleSystem.updateRappelVisual(_vec32, this._rappelAnchor, this.draglineAnchor);
     } else if (this.isTethered) {
       this.rig.getSpinneretWorldPos(_vec32);
       this.grappleSystem.updateRappelVisual(_vec32, this.draglineAnchor);
@@ -891,11 +895,47 @@ export class SpiderController {
     this._rappelAnchor.copy(this.draglineAnchor);
     this._rappelStartPos.copy(this.draglineAnchor).addScaledVector(this.draglineNormal, CONST_5);
     this._rappelStartNormal.copy(this.draglineNormal).normalize();
-    if (this.grounded) {
-      this.pos.y -= 0.45;
+
+    // Automatic ledge-lip wrap if anchor is set back on a roof/ledge (> 0.35m horizontally) & obstructed
+    const horizDist = Math.hypot(
+      this.pos.x - this.draglineAnchor.x,
+      this.pos.z - this.draglineAnchor.z,
+    );
+    if (this.draglineNormal.y > 0.5 && horizDist > 0.35) {
+      _vec33.subVectors(this.draglineAnchor, this.pos);
+      const len = _vec33.length();
+      if (len > 0.1) {
+        _vec33.divideScalar(len);
+        const losHit = this.collisionWorld.raycastSurface(this.pos, _vec33, len - 0.1, 0);
+        if (losHit && losHit.distance < len - 0.15) {
+          _vec34.set(
+            this.draglineAnchor.x - this.pos.x,
+            0,
+            this.draglineAnchor.z - this.pos.z,
+          );
+          if (_vec34.lengthSq() > 1e-4) {
+            _vec34.normalize();
+            _vec35.set(this.pos.x, this.draglineAnchor.y - 0.08, this.pos.z);
+            const edgeHit = this.collisionWorld.raycastSurface(_vec35, _vec34, horizDist + 0.5, 0);
+            if (edgeHit) {
+              const outN = edgeHit.normal || _vec34.clone().negate();
+              this._rappelAnchor.set(
+                edgeHit.point.x + outN.x * 0.22,
+                this.draglineAnchor.y + 0.02,
+                edgeHit.point.z + outN.z * 0.22,
+              );
+              this._rappelStartPos.copy(this._rappelAnchor).addScaledVector(_vec18, CONST_5);
+            }
+          }
+        }
+      }
+    }
+
+    if (this.grounded && this.draglineNormal.y < -0.35) {
+      this.pos.y -= 0.25;
     }
     this._rappelLength = Math.max(
-      0.5,
+      MIN_RAPPEL_LENGTH,
       Math.min(MAX_RAPPEL_LENGTH, this.pos.distanceTo(this._rappelAnchor)),
     );
     this._rappelSwayVel.set(this.vel.x * 0.4, 0, this.vel.z * 0.4);
@@ -934,8 +974,14 @@ export class SpiderController {
     const stickY = rawInput ? rawInput.moveZ || 0 : 0;
     this._rappelReelDir = Math.abs(stickY) > 0.1 ? stickY : 0;
 
-    // Reel up (stickY < 0 / W) or down (stickY > 0 / S)
-    if (Math.abs(stickY) > 0.1) {
+    // Check floor proximity before lowering
+    _vec36.set(this.pos.x, this.pos.y + 0.35, this.pos.z);
+    _vec34.set(0, -1, 0);
+    const downHit = this.collisionWorld.raycastSurface(_vec36, _vec34, 0.35 + CONST_5 + 0.18, 0);
+    const floorNear = !!(downHit && downHit.distance <= 0.35 + CONST_5 + 0.12);
+
+    // Reel up (stickY < 0 / W) or down (stickY > 0 / S, blocked if floor is right below)
+    if (Math.abs(stickY) > 0.1 && !(stickY > 0 && floorNear)) {
       this._rappelLength = Math.max(
         MIN_RAPPEL_LENGTH,
         Math.min(MAX_RAPPEL_LENGTH, this._rappelLength + stickY * RAPPEL_REEL_SPEED * dt),
@@ -957,6 +1003,8 @@ export class SpiderController {
       return;
     }
 
+    _vec37.copy(this.pos);
+
     // Gentle damped horizontal pendulum sway
     if (followCam && Math.abs(stickX) > 0.08) {
       followCam.getBasisVectors(_vec33, _vec34, _vec35);
@@ -967,7 +1015,6 @@ export class SpiderController {
         this._rappelSwayVel.z += _vec33.z * stickX * RAPPEL_SWAY_ACCEL * dt;
       }
     }
-    // Restoring pendulum force toward anchor XZ + damping
     this._rappelSwayVel.x += (this._rappelAnchor.x - this.pos.x) * 4.5 * dt;
     this._rappelSwayVel.z += (this._rappelAnchor.z - this.pos.z) * 4.5 * dt;
     const damp = Math.exp(-RAPPEL_SWAY_DAMPING * dt);
@@ -975,7 +1022,6 @@ export class SpiderController {
 
     this.pos.x += this._rappelSwayVel.x * dt;
     this.pos.z += this._rappelSwayVel.z * dt;
-    // Constrain to tether sphere below anchor
     const dx = this.pos.x - this._rappelAnchor.x;
     const dz = this.pos.z - this._rappelAnchor.z;
     const maxHoriz = Math.min(this._rappelLength * 0.65, 3.2);
@@ -984,24 +1030,64 @@ export class SpiderController {
       this.pos.x = this._rappelAnchor.x + (dx / hDist) * maxHoriz;
       this.pos.z = this._rappelAnchor.z + (dz / hDist) * maxHoriz;
     }
-    const vertDrop = Math.sqrt(Math.max(0.04, this._rappelLength * this._rappelLength - Math.min(hDist, maxHoriz) ** 2));
+    const clampedH = Math.min(hDist, maxHoriz);
+    const vertDrop = Math.sqrt(Math.max(0.04, this._rappelLength * this._rappelLength - clampedH * clampedH));
     this.pos.y = this._rappelAnchor.y - vertDrop;
 
-    // Wall push-out so swaying never clips geometry
-    this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
+    // Per-frame displacement & NaN safety guard (maxStep = 0.85m)
+    if (!Number.isFinite(this.pos.x) || !Number.isFinite(this.pos.y) || !Number.isFinite(this.pos.z)) {
+      this.pos.copy(_vec37);
+      this._rappelSwayVel.set(0, 0, 0);
+    } else {
+      _vec33.subVectors(this.pos, _vec37);
+      const stepLen = _vec33.length();
+      if (stepLen > 0.85) {
+        this.pos.copy(_vec37).addScaledVector(_vec33, 0.85 / stepLen);
+      }
+    }
 
-    // Floor / ledge landing when reeling down onto a surface
-    const below = this.collisionWorld.sampleSurfaceBelow(this.pos.x, this.pos.y + 0.25, this.pos.z, CONST_5);
-    if (below && this.pos.y <= below.y + CONST_5) {
+    // Horizontal wall sweep + 4 cardinal short probes (CONST_5 + 0.12m) so spider never clips walls
+    this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
+    const probeLen = CONST_5 + 0.12;
+    for (let k = 0; k < 4; k++) {
+      const px = k === 0 ? 1 : k === 1 ? -1 : 0;
+      const pz = k === 2 ? 1 : k === 3 ? -1 : 0;
+      _vec34.set(px, 0, pz);
+      const wHit = this.collisionWorld.raycastSurface(this.pos, _vec34, probeLen, 0);
+      if (wHit && wHit.distance < probeLen && wHit.normal && Math.abs(wHit.normal.y) < 0.7) {
+        const push = probeLen - wHit.distance;
+        this.pos.x += wHit.normal.x * push;
+        this.pos.z += wHit.normal.z * push;
+        this._rappelSwayVel.x *= 0.5;
+        this._rappelSwayVel.z *= 0.5;
+      }
+    }
+
+    // Hard floor sweep & clamp from prevPos (_vec37.y + 0.35) down to this.pos.y so floors are never tunneled
+    const sweepTopY = Math.max(_vec37.y, this.pos.y) + 0.35;
+    const sweepDist = Math.max(0.35 + CONST_5 + 0.12, sweepTopY - this.pos.y + CONST_5 + 0.1);
+    _vec36.set(this.pos.x, sweepTopY, this.pos.z);
+    _vec34.set(0, -1, 0);
+    const postDown = this.collisionWorld.raycastSurface(_vec36, _vec34, sweepDist, 0);
+    if (postDown && this.pos.y <= postDown.point.y + CONST_5 + 0.08) {
       this.isRappelling = false;
+      if (this.pos.distanceTo(this.draglineAnchor) > MAX_DRAGLINE_LENGTH) {
+        this.isTethered = false;
+      }
       this.grappleSystem.detach();
-      this.pos.y = below.y;
-      this.surfaceNormal.copy(below.normal || _vec18).normalize();
+      this.pos.y = postDown.point.y + CONST_5;
+      this.surfaceNormal.copy(postDown.normal || _vec18).normalize();
       this._orthogonalizeForward();
       this.vel.set(0, 0, 0);
       this.grounded = true;
       this.airborneTime = 0;
-      this.currentSupport = below;
+      this.currentSupport = {
+        type: postDown.type || 'box',
+        y: this.pos.y,
+        ref: postDown.ref || null,
+        normal: this.surfaceNormal.clone(),
+        surfaceMaterial: postDown.surfaceMaterial || 'stone',
+      };
       this._syncSilkButtonLabel();
       this.rig.triggerLandPulse(0.6);
     }
