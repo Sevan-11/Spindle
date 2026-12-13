@@ -659,36 +659,10 @@ export class Hud {
     });
     const cluster = document.getElementById('action-cluster');
     if (cluster) {
-      const btnSprint = document.createElement('button');
-      btnSprint.id = 'btn-sprint';
-      btnSprint.type = 'button';
-      btnSprint.className = 'action-btn action-btn--secondary action-btn--sprint';
-      btnSprint.innerHTML = '<span class="action-btn__label">SPRINT</span>';
-      btnSprint.addEventListener('contextmenu', suppressContext);
-      btnSprint.addEventListener('touchstart', suppressTouchDefault, { passive: false });
-      btnSprint.addEventListener('touchmove', suppressTouchDefault, { passive: false });
-      btnSprint.addEventListener('pointerdown', (ev) => {
-        if (
-          !this.enabled ||
-          this._isPointerClaimed(ev.pointerId) ||
-          (ev.pointerType === 'mouse' && ev.button !== 0)
-        ) {
-          return;
-        }
-        ev.preventDefault();
-        ev.stopPropagation();
-        this._touchSprintToggle = !this._touchSprintToggle;
-        btnSprint.classList.toggle('is-active', this._touchSprintToggle);
-        this._recomputeCombinedInput();
-      });
-      cluster.appendChild(btnSprint);
-      this.btnSprint = btnSprint;
-
       const btnTP = document.createElement('button');
       btnTP.id = 'btn-targeted-pounce';
       btnTP.type = 'button';
-      btnTP.className = 'action-btn action-btn--secondary';
-      btnTP.style.cssText = 'right:158px;bottom:6px;width:58px;height:58px;font-size:11px;';
+      btnTP.className = 'action-btn action-btn--secondary action-btn--targeted-pounce';
       btnTP.innerHTML = '<span class="action-btn__label">POUNCE</span>';
       btnTP.addEventListener('contextmenu', suppressContext);
       btnTP.addEventListener('touchstart', suppressTouchDefault, { passive: false });
@@ -870,8 +844,13 @@ export class Hud {
       this.input.moveX = this._stickVecX;
       this.input.moveZ = this._stickVecZ;
     }
+    const stickMag = Math.hypot(this._stickVecX, this._stickVecZ);
+    const stickSprint = stickMag > 0.82;
+    if (this.stickBaseEl) {
+      this.stickBaseEl.classList.toggle('is-sprinting', stickSprint);
+    }
     this.input.sprint =
-      this._touchSprintToggle || this._keys.has('ShiftLeft') || this._keys.has('ShiftRight');
+      stickSprint || this._keys.has('ShiftLeft') || this._keys.has('ShiftRight');
   }
   update({
     elevation: t,
