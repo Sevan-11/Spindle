@@ -357,35 +357,65 @@ export class Hud {
         c.preventDefault();
         c.stopPropagation();
         this._silkPointerId = c.pointerId;
+        this._silkLastX = c.clientX;
+        this._silkLastY = c.clientY;
         this._silkHoldFired = false;
         if (this._silkHoldTimer) clearTimeout(this._silkHoldTimer);
         this._silkHoldTimer = setTimeout(() => {
           this._silkHoldTimer = null;
           if (this._silkPointerId !== null && this.enabled) {
-            this._silkHoldFired = true;
-            if (this.onSilkHold) this.onSilkHold();
+            const sp = window.__SPINDLE__?.spider;
+            if (sp && !sp.isRappelling && !sp.canRappel) {
+              this._silkHoldFired = true;
+              sp.beginPadAim();
+            }
           }
-        }, 600);
+        }, 250);
         try {
           this.btnSilk.setPointerCapture(c.pointerId);
         } catch {}
         this.btnSilk.classList.add('is-active');
       }
     });
+    const silkMove = (c) => {
+      if (!this.enabled || c.pointerId !== this._silkPointerId) return;
+      const dx = c.clientX - this._silkLastX;
+      const dy = c.clientY - this._silkLastY;
+      this._silkLastX = c.clientX;
+      this._silkLastY = c.clientY;
+      const sp = window.__SPINDLE__?.spider;
+      if (sp && sp.isPadAiming && (Math.abs(dx) > 0 || Math.abs(dy) > 0)) {
+        this.isOrbiting = true;
+        this.onOrbitDelta(-dx * 0.0068, dy * 0.0056);
+      }
+    };
     const r = (c) => {
       if (c.pointerId === this._silkPointerId) {
         this._silkPointerId = null;
+        if (this._orbitPointerId === null && this._swingPointerId === null && this._tpPointerId === null) {
+          this.isOrbiting = false;
+        }
         if (this._silkHoldTimer) {
           clearTimeout(this._silkHoldTimer);
           this._silkHoldTimer = null;
         }
         this.btnSilk.classList.remove('is-active');
-        if (this.enabled && !this._silkHoldFired && c.type === 'pointerup') {
-          this.onSilkTap();
+        const sp = window.__SPINDLE__?.spider;
+        if (this.enabled) {
+          if (sp && sp.isPadAiming) {
+            if (c.type === 'pointerup') {
+              sp.releasePadAim();
+            } else {
+              sp.cancelPadAim();
+            }
+          } else if (!this._silkHoldFired && c.type === 'pointerup') {
+            this.onSilkTap();
+          }
         }
         this._silkHoldFired = false;
       }
     };
+    window.addEventListener('pointermove', silkMove);
     window.addEventListener('pointerup', r);
     window.addEventListener('pointercancel', r);
     this.btnSilk.addEventListener('lostpointercapture', r);
@@ -552,6 +582,14 @@ export class Hud {
           this.onSilkTap();
         } else if (l === 'KeyX' && !c.repeat) {
           if (this.onSilkHold) this.onSilkHold();
+          window.__SPINDLE__?.grappleSystem?.clearBouncePads();
+        } else if (l === 'KeyF' && !c.repeat) {
+          const sp = window.__SPINDLE__?.spider;
+          const cam = window.__SPINDLE__?.camera;
+          if (sp && cam && sp.beginPadAim()) {
+            sp.grappleSystem.updatePadPreview(sp.pos, cam, sp.surfaceNormal, sp.grounded);
+            sp.releasePadAim();
+          }
         } else if ((l === 'KeyR' || l === 'Tab') && !c.repeat) {
           c.preventDefault();
           if (l === 'KeyR' && window.__SPINDLE__?.spider?.canRappel) {

@@ -129,6 +129,7 @@ export class SpiderController {
     this._pounceArcPts = new Float32Array(17 * 3);
     this.isRappelling = false;
     this.canRappel = false;
+    this.isPadAiming = false;
     this._rappelMode = 'none';
     this._rappelAnchor = new Vector3();
     this._rappelStartPos = new Vector3();
@@ -189,6 +190,7 @@ export class SpiderController {
     this.pounceTarget = null;
     this.isRappelling = false;
     this.canRappel = false;
+    this.isPadAiming = false;
     this._rappelMode = 'none';
     this._rappelSwayVel.set(0, 0, 0);
     this._syncSilkButtonLabel();
@@ -364,6 +366,27 @@ export class SpiderController {
       }
     }
     return ok;
+  }
+  beginPadAim() {
+    if (this.goalReached || this.respawnPhase !== 'none' || this.isRappelling || this.canRappel) {
+      return false;
+    }
+    if (this.silkSystem.hasPendingAnchor) {
+      this.silkSystem.cancelPending();
+      return false;
+    }
+    this.isPadAiming = true;
+    return true;
+  }
+  releasePadAim() {
+    if (!this.isPadAiming) return false;
+    this.isPadAiming = false;
+    return this.grappleSystem.placeBouncePad();
+  }
+  cancelPadAim() {
+    if (!this.isPadAiming) return;
+    this.isPadAiming = false;
+    this.grappleSystem.hidePadPreview();
   }
   beginSwing() {
     if (this.goalReached || this.respawnPhase !== 'none' || this.swingReleaseCooldown > 0) {
@@ -669,6 +692,38 @@ export class SpiderController {
       this._stepGrounded(e, r);
     } else {
       this._stepAirborne(e, r);
+    }
+    if (this.isPadAiming) {
+      this.grappleSystem.updatePadPreview(this.pos, i.camera, this.surfaceNormal, this.grounded);
+    }
+    const padBounce = this.grappleSystem.checkBouncePads(this.pos, this.vel, CONST_5, e);
+    if (padBounce) {
+      if (this.isRappelling) {
+        this.isRappelling = false;
+        this.grappleSystem.detach();
+      }
+      if (this.pounceState !== 'none') {
+        this.pounceState = 'none';
+        this._hidePounceVisuals();
+      }
+      this.grounded = false;
+      this.impactRollTimer = 0;
+      this.impactRollVel.set(0, 0, 0);
+      this.coyoteTimer = 0;
+      this.airborneTime = 0.08;
+      this.currentSupport = null;
+      this.ridingGear = null;
+      this.surfaceNormal.copy(_vec18);
+      this.pos.addScaledVector(padBounce.normal, 0.18);
+      this.vel.copy(padBounce.launchVel);
+      this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
+      const bh = Math.hypot(this.vel.x, this.vel.z);
+      if (bh > 0.35) {
+        this.forward.set(this.vel.x / bh, 0, this.vel.z / bh);
+      }
+      this._orthogonalizeForward();
+      this._syncSilkButtonLabel();
+      this.rig.triggerLandPulse(0.75);
     }
     this._updateCanRappel(i);
     this._syncSilkButtonLabel();

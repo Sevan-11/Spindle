@@ -1,5 +1,8 @@
 import {
+  BoxGeometry,
+  CircleGeometry,
   CylinderGeometry,
+  DoubleSide,
   Group,
   Mesh,
   MeshBasicMaterial,
@@ -8,6 +11,14 @@ import {
   RingGeometry,
   Vector3,
 } from 'three';
+import {
+  BOUNCE_BASE_IMPULSE,
+  BOUNCE_MAX_IMPULSE,
+  BOUNCE_PAD_RADIUS,
+  BOUNCE_RETRIGGER_COOLDOWN,
+  MAX_BOUNCE_PADS,
+  MAX_PAD_RANGE,
+} from '../config/constants.js';
 
 const _dir = new Vector3();
 const _mid = new Vector3();
@@ -495,8 +506,188 @@ export class GrappleSystem {
     this.reticleGroup.scale.setScalar(0.7);
   }
 
+  _ensurePadResources() {
+    if (this._padPreviewMesh) return;
+    this.bouncePads = [];
+    this._padPreviewPos = new Vector3();
+    this._padPreviewNormal = new Vector3(0, 1, 0);
+    this._padPreviewValid = false;
+    this._padDiff = new Vector3();
+    this._padLaunchDir = new Vector3();
+    this._padLaunchVel = new Vector3();
+    this._padTangVel = new Vector3();
+    this._padZAxis = new Vector3(0, 0, 1);
+
+    this._padOuterGeo = new RingGeometry(BOUNCE_PAD_RADIUS * 0.78, BOUNCE_PAD_RADIUS, 20);
+    this._padInnerGeo = new RingGeometry(BOUNCE_PAD_RADIUS * 0.34, BOUNCE_PAD_RADIUS * 0.52, 16);
+    this._padSpokeGeo = new BoxGeometry(BOUNCE_PAD_RADIUS * 1.9, 0.035, 0.02);
+    this._padMat = new MeshBasicMaterial({
+      color: 0xdffef2,
+      side: DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    this._padCoreMat = new MeshBasicMaterial({
+      color: 0x2ee59d,
+      side: DoubleSide,
+      transparent: true,
+      opacity: 0.42,
+    });
+    this._padPreviewMat = new MeshBasicMaterial({
+      color: 0x2ee59d,
+      side: DoubleSide,
+      transparent: true,
+      opacity: 0.45,
+    });
+    this._padPreviewMesh = new Mesh(
+      new CircleGeometry(BOUNCE_PAD_RADIUS, 20),
+      this._padPreviewMat,
+    );
+    this._padPreviewMesh.visible = false;
+    this.scene.add(this._padPreviewMesh);
+  }
+
+  _orientFlatToNormal(obj, normal) {
+    if (normal.z < -0.999) {
+      obj.quaternion.setFromAxisAngle(_autoRight.set(1, 0, 0), Math.PI);
+    } else {
+      obj.quaternion.setFromUnitVectors(this._padZAxis, normal);
+    }
+  }
+
+  updatePadPreview(spiderPos, camera, surfaceNormal, grounded) {
+    this._ensurePadResources();
+    const cand = this.findBestGrappleTarget(spiderPos, camera, surfaceNormal, 0.5, MAX_PAD_RANGE);
+    if (cand) {
+      this._padPreviewPos.copy(cand.pos);
+      this._padPreviewNormal.copy(cand.normal).normalize();
+      this._padPreviewValid = true;
+    } else if (grounded && spiderPos) {
+      const n = surfaceNormal || _up;
+      this._padPreviewPos.copy(spiderPos).addScaledVector(n, -0.13);
+      this._padPreviewNormal.copy(n).normalize();
+      this._padPreviewValid = true;
+    } else {
+      this._padPreviewValid = false;
+    }
+    if (this._padPreviewValid) {
+      this._padPreviewMesh.position
+        .copy(this._padPreviewPos)
+        .addScaledVector(this._padPreviewNormal, 0.02);
+      this._orientFlatToNormal(this._padPreviewMesh, this._padPreviewNormal);
+      this._padPreviewMesh.visible = true;
+    } else {
+      this._padPreviewMesh.visible = false;
+    }
+  }
+
+  hidePadPreview() {
+    if (this._padPreviewMesh) {
+      this._padPreviewMesh.visible = false;
+    }
+    this._padPreviewValid = false;
+  }
+
+  placeBouncePad() {
+    this._ensurePadResources();
+    if (!this._padPreviewValid) {
+      this.hidePadPreview();
+      return false;
+    }
+    while (this.bouncePads.length >= MAX_BOUNCE_PADS) {
+      const oldest = this.bouncePads.shift();
+      if (oldest && oldest.group) {
+        this.scene.remove(oldest.group);
+      }
+    }
+    const pos = this._padPreviewPos.clone();
+    const normal = this._padPreviewNormal.clone().normalize();
+    const group = new Group();
+    group.position.copy(pos).addScaledVector(normal, 0.02);
+    this._orientFlatToNormal(group, normal);
+
+    const outer = new Mesh(this._padOuterGeo, this._padMat);
+    const inner = new Mesh(this._padInnerGeo, this._padCoreMat);
+    group.add(outer, inner);
+    for (let i = 0; i < 3; i++) {
+      const spoke = new Mesh(this._padSpokeGeo, this._padMat);
+      spoke.rotation.z = (i * Math.PI) / 3;
+      group.add(spoke);
+    }
+    this.scene.add(group);
+    this.bouncePads.push({
+      pos,
+      normal,
+      group,
+      cooldown: 0.08,
+      wobbleTimer: 0.25,
+    });
+    this.hidePadPreview();
+    return true;
+  }
+
+  clearBouncePads() {
+    if (!this.bouncePads) return;
+    while (this.bouncePads.length > 0) {
+      const pad = this.bouncePads.pop();
+      if (pad && pad.group) this.scene.remove(pad.group);
+    }
+    this.hidePadPreview();
+  }
+
+  checkBouncePads(pos, vel, radius, dt) {
+    if (!this.bouncePads || this.bouncePads.length === 0) return null;
+    let triggered = null;
+    for (let i = 0; i < this.bouncePads.length; i++) {
+      const pad = this.bouncePads[i];
+      if (pad.cooldown > 0) {
+        pad.cooldown = Math.max(0, pad.cooldown - dt);
+      }
+      if (pad.wobbleTimer > 0) {
+        pad.wobbleTimer = Math.max(0, pad.wobbleTimer - dt);
+        const p = 1 - pad.wobbleTimer / 0.25;
+        const osc = Math.sin(p * Math.PI * 3) * (1 - p);
+        const xy = 1 + osc * 0.22;
+        pad.group.scale.set(xy, xy, 1 + Math.abs(osc) * 0.6);
+      } else {
+        pad.group.scale.set(1, 1, 1);
+      }
+      if (triggered || pad.cooldown > 0) continue;
+
+      this._padDiff.subVectors(pos, pad.pos);
+      const normDist = this._padDiff.dot(pad.normal);
+      if (normDist < -0.15 || normDist > 0.35 + (radius || 0)) continue;
+      this._padDiff.addScaledVector(pad.normal, -normDist);
+      if (this._padDiff.lengthSq() > (BOUNCE_PAD_RADIUS + 0.15) * (BOUNCE_PAD_RADIUS + 0.15)) {
+        continue;
+      }
+
+      // Angle-aware launch direction (+0.28 world Y lift on near-vertical walls)
+      this._padLaunchDir.copy(pad.normal);
+      if (Math.abs(pad.normal.y) < 0.35) {
+        this._padLaunchDir.y += 0.28;
+        this._padLaunchDir.normalize();
+      }
+      const impactSpeed = vel ? Math.max(0, -vel.dot(pad.normal)) : 0;
+      const bonus = Math.min(1, impactSpeed / 14);
+      const launchSpeed = BOUNCE_BASE_IMPULSE + (BOUNCE_MAX_IMPULSE - BOUNCE_BASE_IMPULSE) * bonus;
+
+      this._padLaunchVel.copy(this._padLaunchDir).multiplyScalar(launchSpeed);
+      if (vel) {
+        const vn = vel.dot(pad.normal);
+        this._padTangVel.copy(vel).addScaledVector(pad.normal, -vn).multiplyScalar(0.35);
+        this._padLaunchVel.add(this._padTangVel);
+      }
+      pad.cooldown = BOUNCE_RETRIGGER_COOLDOWN;
+      pad.wobbleTimer = 0.25;
+      triggered = { launchVel: this._padLaunchVel, normal: pad.normal };
+    }
+    return triggered;
+  }
+
   reset() {
     this.detach();
+    this.clearBouncePads();
     this.target = null;
     this.isReady = false;
     this.reticleGroup.visible = false;
