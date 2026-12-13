@@ -604,6 +604,18 @@ export class Hud {
           !c.repeat &&
           !this._swingKeyHeld
         ) {
+          const spPull = window.__SPINDLE__?.spider;
+          if (
+            l === 'KeyE' &&
+            spPull &&
+            spPull.grounded &&
+            !spPull.isTethered &&
+            !spPull.isRappelling &&
+            spPull.pullTarget
+          ) {
+            spPull.onAnchorQuickTap(window.__SPINDLE__?.camera);
+            return;
+          }
           this._swingKeyHeld = true;
           this._swingDownTime = performance.now();
           this._swingDownEventTime = c.timeStamp;

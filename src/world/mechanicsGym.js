@@ -10,9 +10,10 @@ import {
   MeshStandardMaterial,
   SRGBColorSpace,
   SphereGeometry,
+  Vector3,
 } from 'three';
 
-export function buildMechanicsGym(scene, collisionWorld) {
+export function buildMechanicsGym(scene, collisionWorld, puzzleSystem = null) {
   const root = new Group();
   root.name = 'MechanicsGym';
   scene.add(root);
@@ -128,11 +129,34 @@ export function buildMechanicsGym(scene, collisionWorld) {
   addWallBands(0, 7.0, 34, 10, 14, 2.0);
   addBlock(0, 6.2, 32.1, 6, 0.6, 1.8, 0x9aa8b8);
 
-  // Station D (West): raised flat platform + 2 colored placeholder cubes + floor target pad
-  addBlock(-18, 1.5, 16, 6, 3, 6, 0x7d8d9e);
-  addBlock(-19.2, 3.5, 15, 1, 1, 1, 0xe68a2e, false);
-  addBlock(-16.8, 3.5, 17, 1, 1, 1, 0x9b59b6, false);
-  addBlock(-11.5, 0.03, 16, 3.2, 0.06, 3.2, 0x2ecc71, false);
+  // Station D (West): Puzzle Yard — Test 1 (Block + Pressure Plate -> Gate 1) & Test 2 (Pull Lever -> Gate 2)
+  addBlock(-16.5, 1.1, 14, 4.4, 2.2, 4.4, 0x7d8d9e);
+  // Test 1 Alcove & Gate 1
+  addBlock(-24.2, 1.8, 14, 0.6, 3.6, 3.8, 0x66778a);
+  addBlock(-22.2, 1.8, 12.2, 4.2, 3.6, 0.5, 0x66778a);
+  addBlock(-22.2, 1.8, 15.8, 4.2, 3.6, 0.5, 0x66778a);
+  addBlock(-22.2, 3.6, 14, 4.2, 0.5, 4.1, 0x5c6d80);
+  // Test 2 Tall Pillar & Gate 2 Frame
+  addBlock(-16.5, 4.0, 22.5, 3.6, 8.0, 1.6, 0x748496);
+  addWallBands(-16.5, 4.0, 22.5, 3.6, 8.0, 1.6);
+  addBlock(-16.5, 1.8, 17.8, 0.8, 3.6, 0.6, 0x66778a);
+  addBlock(-16.5, 1.8, 21.4, 0.8, 3.6, 0.6, 0x66778a);
+  addBlock(-16.5, 3.6, 19.6, 0.8, 0.5, 4.2, 0x5c6d80);
+
+  if (puzzleSystem) {
+    const gate1 = puzzleSystem.addMovingGate({ x: -20.2, y: 1.65, z: 14, w: 0.4, h: 3.3, d: 3.1 });
+    puzzleSystem.addPressurePlate({ x: -16.5, y: 2.2, z: 14, width: 1.0, mode: 'momentary', targets: [gate1] });
+    puzzleSystem.addPhysicsBlock({ x: -11.5, y: 0.3, z: 14, size: 0.55 });
+
+    const gate2 = puzzleSystem.addMovingGate({ x: -16.5, y: 1.65, z: 19.6, w: 0.4, h: 3.3, d: 3.0 });
+    puzzleSystem.addPullLever({
+      x: -14.7,
+      y: 5.0,
+      z: 22.5,
+      facing: new Vector3(1, 0, 0),
+      targets: [gate2],
+    });
+  }
 
   // Station E (Northwest): 3 untagged placeholder meshes (gold sphere, cyan doorframe, red pad)
   const goldSphere = new Mesh(new SphereGeometry(0.55, 16, 12), getMat(0xf1c40f));

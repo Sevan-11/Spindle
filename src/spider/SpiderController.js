@@ -143,6 +143,8 @@ export class SpiderController {
     this._rappelLength = 1;
     this._rappelReelDir = 0;
     this._lastSilkBtnMode = '';
+    this.puzzleSystem = null;
+    this.pullTarget = null;
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
   }
@@ -398,6 +400,12 @@ export class SpiderController {
       }
       this.isTethered = false;
       this._syncSilkButtonLabel();
+      return true;
+    }
+    if (!this.isTethered && this.grounded && this.pullTarget && this.puzzleSystem) {
+      this.rig.getSpinneretWorldPos(_vec32);
+      this.puzzleSystem.triggerPull(this.pullTarget, _vec32);
+      if (this.onSilkWeave) this.onSilkWeave();
       return true;
     }
     if (!this.isTethered && this.grounded) {
@@ -868,6 +876,18 @@ export class SpiderController {
         }
       }
     }
+    if (
+      this.puzzleSystem &&
+      this.grounded &&
+      !this.isTethered &&
+      !this.isRappelling &&
+      !this.isAnchorAiming &&
+      this.pounceState === 'none'
+    ) {
+      this.pullTarget = this.puzzleSystem.findPullTarget(this.pos, i.camera);
+    } else {
+      this.pullTarget = null;
+    }
     this._syncSilkButtonLabel();
     this._checkDiegeticCheckpoints();
     if (!this.goalReached) {
@@ -941,7 +961,13 @@ export class SpiderController {
     this.rig.updateShadow(this.pos, a, this.grounded, this.surfaceNormal);
   }
   _syncSilkButtonLabel() {
-    const mode = this.isRappelling ? 'CUT' : this.isTethered ? 'TIE' : 'ANCHOR';
+    const mode = this.isRappelling
+      ? 'CUT'
+      : this.isTethered
+        ? 'TIE'
+        : this.grounded && this.pullTarget
+          ? 'PULL'
+          : 'ANCHOR';
     if (mode === this._lastSilkBtnMode) return;
     this._lastSilkBtnMode = mode;
     const btn = document.getElementById('btn-silk');
@@ -949,7 +975,13 @@ export class SpiderController {
     const lbl = btn.querySelector('.action-btn__label');
     if (lbl) lbl.textContent = mode;
     btn.style.borderColor =
-      mode === 'TIE' ? '#2ee59d' : mode === 'CUT' ? '#ffbe3b' : '';
+      mode === 'TIE'
+        ? '#2ee59d'
+        : mode === 'CUT'
+          ? '#ffbe3b'
+          : mode === 'PULL'
+            ? '#38e8ff'
+            : '';
   }
   _enterRappelFromDragline() {
     this._rappelAnchor.copy(this.draglineAnchor);

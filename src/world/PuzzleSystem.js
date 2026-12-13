@@ -1,0 +1,550 @@
+import {
+  BoxGeometry,
+  CylinderGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Quaternion,
+  Raycaster,
+  SphereGeometry,
+  TorusGeometry,
+  Vector2,
+  Vector3,
+} from 'three';
+import {
+  BLOCK_FRICTION,
+  BLOCK_GRAVITY,
+  BLOCK_PULL_IMPULSE,
+  BLOCK_PULL_UP_LIFT,
+  BLOCK_PUSH_SPEED,
+  BRIDGE_COLLIDER_WIDTH,
+  PUZZLE_PULL_RANGE,
+} from '../config/constants.js';
+
+const _v1 = new Vector3();
+const _v2 = new Vector3();
+const _v3 = new Vector3();
+const _up = new Vector3(0, 1, 0);
+const _quat = new Quaternion();
+const _ndc = new Vector2();
+const _raycaster = new Raycaster();
+const _PULL_NDC_OFFSETS = [
+  [0, 0],
+  [0.035, 0],
+  [-0.035, 0],
+  [0, 0.035],
+  [0, -0.035],
+];
+
+export class PuzzleSystem {
+  constructor(scene, collisionWorld) {
+    this.scene = scene;
+    this.collisionWorld = collisionWorld;
+    this.root = new Group();
+    this.root.name = 'PuzzleSystem';
+    this.scene.add(this.root);
+
+    this.blocks = [];
+    this.plates = [];
+    this.levers = [];
+    this.gates = [];
+    this._pullMeshes = [];
+    this._interactables = [];
+
+    // Shared geometries/materials
+    this._blockMat = new MeshStandardMaterial({
+      color: 0xd98a36,
+      roughness: 0.52,
+      metalness: 0.28,
+    });
+    this._plateRimMat = new MeshStandardMaterial({
+      color: 0x3a4654,
+      roughness: 0.72,
+      metalness: 0.25,
+    });
+    this._leverBaseMat = new MeshStandardMaterial({
+      color: 0x455364,
+      roughness: 0.65,
+      metalness: 0.35,
+    });
+    this._gateMat = new MeshStandardMaterial({
+      color: 0x4b5b6e,
+      roughness: 0.58,
+      metalness: 0.42,
+    });
+
+    // Temporary pull silk flash thread (~0.22s, delicate 0.022m diameter)
+    const flashGeo = new CylinderGeometry(0.011, 0.011, 1, 6, 1, true);
+    this._flashMat = new MeshBasicMaterial({
+      color: 0xf4f8ff,
+      transparent: true,
+      opacity: 0.92,
+    });
+    this._flashMesh = new Mesh(flashGeo, this._flashMat);
+    this._flashMesh.visible = false;
+    this._flashMesh.frustumCulled = false;
+    this.root.add(this._flashMesh);
+    this._flashTimer = 0;
+    this._flashFrom = new Vector3();
+    this._flashTo = new Vector3();
+  }
+
+  addPhysicsBlock({ x, y, z, size = 0.55 }) {
+    const mesh = new Mesh(new BoxGeometry(size, size, size), this._blockMat);
+    mesh.position.set(x, y, z);
+    this.root.add(mesh);
+
+    const block = {
+      type: 'block',
+      mesh,
+      size,
+      radius: size * 0.5,
+      spawnPos: new Vector3(x, y, z),
+      pos: new Vector3(x, y, z),
+      vel: new Vector3(),
+      grounded: false,
+    };
+    mesh.userData.puzzleType = 'block';
+    mesh.userData.puzzleRef = block;
+    this.blocks.push(block);
+    this._pullMeshes.push(mesh);
+    this._interactables.push({ mesh, type: 'block' });
+    return block;
+  }
+
+  addPressurePlate({ x, y, z, width = 1.0, mode = 'momentary', targets = [] }) {
+    const group = new Group();
+    group.position.set(x, y, z);
+    const rim = new Mesh(
+      new BoxGeometry(width + 0.16, 0.04, width + 0.16),
+      this._plateRimMat,
+    );
+    rim.position.y = 0.02;
+    const padMat = new MeshStandardMaterial({
+      color: 0xb87344,
+      emissive: 0x000000,
+      roughness: 0.5,
+      metalness: 0.35,
+    });
+    const pad = new Mesh(new BoxGeometry(width, 0.08, width), padMat);
+    pad.position.y = 0.05;
+    group.add(rim, pad);
+    this.root.add(group);
+
+    const plate = {
+      type: 'plate',
+      group,
+      mesh: pad,
+      padMat,
+      pos: new Vector3(x, y, z),
+      width,
+      mode,
+      active: false,
+      targets: [],
+    };
+    this.plates.push(plate);
+    this._interactables.push({ mesh: pad, type: 'plate' });
+    for (let i = 0; i < targets.length; i++) {
+      this.link(plate, targets[i]);
+    }
+    return plate;
+  }
+
+  addPullLever({ x, y, z, facing = new Vector3(1, 0, 0), targets = [] }) {
+    const group = new Group();
+    group.position.set(x, y, z);
+    _v1.copy(facing).normalize();
+    if (_v1.lengthSq() > 1e-4) {
+      _quat.setFromUnitVectors(_v2.set(0, 0, 1), _v1);
+      group.quaternion.copy(_quat);
+    }
+
+    const base = new Mesh(new BoxGeometry(0.42, 0.56, 0.12), this._leverBaseMat);
+    const pivot = new Group();
+    pivot.position.set(0, 0, 0.06);
+    pivot.rotation.x = -0.55;
+
+    const armMat = new MeshStandardMaterial({
+      color: 0xf0b840,
+      emissive: 0x332200,
+      roughness: 0.4,
+      metalness: 0.45,
+    });
+    const arm = new Mesh(new CylinderGeometry(0.04, 0.04, 0.65, 8), armMat);
+    arm.position.set(0, 0.3, 0.12);
+    arm.rotation.x = 0.4;
+    const ring = new Mesh(new TorusGeometry(0.18, 0.04, 8, 16), armMat);
+    ring.position.set(0, 0.62, 0.26);
+    pivot.add(arm, ring);
+
+    // Forgiving invisible hit sphere for comfortable mobile/ground aiming
+    const hitMesh = new Mesh(
+      new SphereGeometry(0.55, 8, 6),
+      new MeshBasicMaterial({ visible: false }),
+    );
+    hitMesh.position.set(0, 0.18, 0.25);
+
+    group.add(base, pivot, hitMesh);
+    this.root.add(group);
+
+    const lever = {
+      type: 'lever',
+      group,
+      mesh: ring,
+      hitMesh,
+      pivot,
+      armMat,
+      pos: new Vector3(x, y, z),
+      active: false,
+      animT: 0,
+      targets: [],
+    };
+    hitMesh.userData.puzzleType = 'lever';
+    hitMesh.userData.puzzleRef = lever;
+    this.levers.push(lever);
+    this._pullMeshes.push(hitMesh);
+    this._interactables.push({ mesh: ring, type: 'lever' });
+    for (let i = 0; i < targets.length; i++) {
+      this.link(lever, targets[i]);
+    }
+    return lever;
+  }
+
+  addMovingGate({ x, y, z, w, h, d, openOffsetY = null }) {
+    const mesh = new Mesh(new BoxGeometry(w, h, d), this._gateMat);
+    mesh.position.set(x, y, z);
+
+    const stripMat = new MeshBasicMaterial({ color: 0xc8643a });
+    const strip = new Mesh(new BoxGeometry(w + 0.03, 0.12, d + 0.03), stripMat);
+    strip.position.y = -h * 0.5 + 0.18;
+    mesh.add(strip);
+    this.root.add(mesh);
+
+    const boxObj = {
+      minX: x - w * 0.5,
+      maxX: x + w * 0.5,
+      minY: y - h * 0.5,
+      maxY: y + h * 0.5,
+      minZ: z - d * 0.5,
+      maxZ: z + d * 0.5,
+      climbable: true,
+      surfaceMaterial: 'metal',
+    };
+    const collider = this.collisionWorld.addBox(boxObj) || boxObj;
+    this.collisionWorld.cameraOccluders.push(mesh);
+
+    const gate = {
+      type: 'gate',
+      mesh,
+      stripMat,
+      collider,
+      closedY: y,
+      halfH: h * 0.5,
+      openOffsetY: openOffsetY !== null ? openOffsetY : h + 0.25,
+      openT: 0,
+      sources: [],
+    };
+    this.gates.push(gate);
+    this._interactables.push({ mesh, type: 'gate' });
+    return gate;
+  }
+
+  link(trigger, target) {
+    if (!trigger || !target) return;
+    if (!trigger.targets.includes(target)) trigger.targets.push(target);
+    if (target.sources && !target.sources.includes(trigger)) {
+      target.sources.push(trigger);
+    }
+  }
+
+  getInteractables() {
+    return this._interactables;
+  }
+
+  findPullTarget(spiderPos, camera) {
+    if (!spiderPos || !camera || this._pullMeshes.length === 0) return null;
+    for (let k = 0; k < _PULL_NDC_OFFSETS.length; k++) {
+      _ndc.set(_PULL_NDC_OFFSETS[k][0], _PULL_NDC_OFFSETS[k][1]);
+      _raycaster.setFromCamera(_ndc, camera);
+      const hits = _raycaster.intersectObjects(this._pullMeshes, false);
+      for (let i = 0; i < hits.length; i++) {
+        const hit = hits[i];
+        const ref = hit.object.userData.puzzleRef;
+        const type = hit.object.userData.puzzleType;
+        if (!ref || !type) continue;
+        const targetPos = type === 'block' ? ref.pos : ref.pos;
+        const dist = spiderPos.distanceTo(targetPos);
+        if (dist > PUZZLE_PULL_RANGE || dist < 0.35) continue;
+        // Line-of-sight check from slightly above spider to target
+        _v1.set(spiderPos.x, spiderPos.y + 0.25, spiderPos.z);
+        _v2.subVectors(targetPos, _v1);
+        const losLen = _v2.length();
+        if (losLen > 0.5) {
+          _v2.divideScalar(losLen);
+          const wallHit = this.collisionWorld.raycastSurface(_v1, _v2, losLen - 0.55, 0);
+          if (wallHit && wallHit.distance < losLen - 0.65) continue;
+        }
+        return { type, ref, point: targetPos };
+      }
+    }
+    return null;
+  }
+
+  triggerPull(target, spiderPos) {
+    if (!target || !target.ref || !spiderPos) return false;
+    this._flashFrom.copy(spiderPos);
+    this._flashTo.copy(target.point);
+    this._flashTimer = 0.22;
+    this._updateFlashMesh();
+
+    if (target.type === 'lever') {
+      const lev = target.ref;
+      lev.active = !lev.active;
+      return true;
+    }
+    if (target.type === 'block') {
+      const blk = target.ref;
+      _v1.set(spiderPos.x - blk.pos.x, 0, spiderPos.z - blk.pos.z);
+      const len = _v1.length();
+      if (len > 0.05) {
+        _v1.divideScalar(len);
+        blk.vel.x = _v1.x * BLOCK_PULL_IMPULSE;
+        blk.vel.z = _v1.z * BLOCK_PULL_IMPULSE;
+      }
+      blk.vel.y = Math.max(blk.vel.y, BLOCK_PULL_UP_LIFT);
+      blk.grounded = false;
+      return true;
+    }
+    return false;
+  }
+
+  _updateFlashMesh() {
+    if (this._flashTimer <= 0) {
+      this._flashMesh.visible = false;
+      return;
+    }
+    _v1.subVectors(this._flashTo, this._flashFrom);
+    const len = _v1.length();
+    if (len < 0.08) {
+      this._flashMesh.visible = false;
+      return;
+    }
+    _v2.addVectors(this._flashFrom, this._flashTo).multiplyScalar(0.5);
+    _v1.divideScalar(len);
+    _quat.setFromUnitVectors(_up, _v1);
+    this._flashMesh.visible = true;
+    this._flashMesh.position.copy(_v2);
+    this._flashMesh.quaternion.copy(_quat);
+    this._flashMesh.scale.set(1, len, 1);
+    this._flashMat.opacity = Math.min(0.95, (this._flashTimer / 0.22) * 0.95);
+  }
+
+  update(dt, spiderPos, grappleSystem = null) {
+    const stepDt = Math.min(dt, 0.05);
+    if (this._flashTimer > 0) {
+      this._flashTimer = Math.max(0, this._flashTimer - stepDt);
+      this._updateFlashMesh();
+    }
+
+    // 1. Update Dynamic Physics Blocks
+    for (let i = 0; i < this.blocks.length; i++) {
+      const b = this.blocks[i];
+      b.vel.y -= BLOCK_GRAVITY * stepDt;
+
+      // Spider lateral push
+      if (spiderPos) {
+        const dy = spiderPos.y + 0.13 - b.pos.y;
+        if (Math.abs(dy) < b.radius + 0.32) {
+          const dx = b.pos.x - spiderPos.x;
+          const dz = b.pos.z - spiderPos.z;
+          const hDist = Math.hypot(dx, dz);
+          const minDist = b.radius + 0.24;
+          if (hDist > 1e-4 && hDist < minDist) {
+            const nx = dx / hDist;
+            const nz = dz / hDist;
+            b.pos.x += nx * (minDist - hDist) * 0.65;
+            b.pos.z += nz * (minDist - hDist) * 0.65;
+            const pushDot = b.vel.x * nx + b.vel.z * nz;
+            if (pushDot < BLOCK_PUSH_SPEED) {
+              b.vel.x += nx * (BLOCK_PUSH_SPEED - pushDot) * Math.min(1, stepDt * 14);
+              b.vel.z += nz * (BLOCK_PUSH_SPEED - pushDot) * Math.min(1, stepDt * 14);
+            }
+          }
+        }
+      }
+
+      // Stretchy silk strand bounce compatibility (dt=0 so SpiderController ticks strand timers once)
+      if (grappleSystem) {
+        const bounce = grappleSystem.checkBounceStrands(b.pos, b.vel, b.radius, 0);
+        if (bounce) {
+          b.vel.copy(bounce.launchVel);
+          b.pos.addScaledVector(bounce.normal, 0.12);
+          b.grounded = false;
+        }
+      }
+
+      // Speed clamp + NaN safety
+      const spdSq = b.vel.lengthSq();
+      if (!Number.isFinite(spdSq)) {
+        b.vel.set(0, 0, 0);
+      } else if (spdSq > 484) {
+        b.vel.multiplyScalar(22 / Math.sqrt(spdSq));
+      }
+      b.pos.addScaledVector(b.vel, stepDt);
+
+      // Ground & sloped walkable silk strand support
+      let supportedY = -Infinity;
+      let onSlope = false;
+      const below = this.collisionWorld.sampleSurfaceBelow(
+        b.pos.x,
+        b.pos.y + 0.15,
+        b.pos.z,
+        b.radius * 0.65,
+      );
+      if (below) supportedY = below.y;
+
+      const strands = grappleSystem && grappleSystem.strands ? grappleSystem.strands : null;
+      if (strands) {
+        for (let s = 0; s < strands.length; s++) {
+          const c = strands[s].collider;
+          if (!c || !c.active) continue;
+          _v1.subVectors(c.end, c.start);
+          const lenSq = _v1.lengthSq();
+          if (lenSq < 1e-4) continue;
+          _v2.subVectors(b.pos, c.start);
+          const t = Math.max(0, Math.min(1, _v2.dot(_v1) / lenSq));
+          _v3.copy(c.start).addScaledVector(_v1, t);
+          const latDist = Math.hypot(b.pos.x - _v3.x, b.pos.z - _v3.z);
+          if (
+            latDist <= BRIDGE_COLLIDER_WIDTH * 0.65 + b.radius * 0.55 &&
+            b.pos.y - b.radius <= _v3.y + 0.14 &&
+            b.pos.y >= _v3.y - 0.35
+          ) {
+            if (_v3.y > supportedY) {
+              supportedY = _v3.y;
+              onSlope = Math.abs(_v1.y) / Math.sqrt(lenSq) > 0.08;
+            }
+          }
+        }
+      }
+
+      if (supportedY > -Infinity && b.pos.y - b.radius <= supportedY + 0.05 && b.vel.y <= 0.8) {
+        b.pos.y = supportedY + b.radius;
+        if (b.vel.y < 0) b.vel.y = 0;
+        b.grounded = true;
+      } else {
+        b.grounded = false;
+      }
+
+      this.collisionWorld.resolveHorizontalCollisions(b.pos, b.radius, b.radius);
+
+      if (b.grounded) {
+        const damp = Math.exp(-(onSlope ? BLOCK_FRICTION * 0.35 : BLOCK_FRICTION) * stepDt);
+        b.vel.x *= damp;
+        b.vel.z *= damp;
+      }
+
+      if (b.pos.y < -15 || !Number.isFinite(b.pos.y)) {
+        b.pos.copy(b.spawnPos);
+        b.vel.set(0, 0, 0);
+        b.grounded = false;
+      }
+      b.mesh.position.copy(b.pos);
+    }
+
+    // 2. Update Weighted Pressure Plates
+    for (let i = 0; i < this.plates.length; i++) {
+      const p = this.plates[i];
+      const half = p.width * 0.55;
+      let weighted = false;
+      if (
+        spiderPos &&
+        Math.abs(spiderPos.x - p.pos.x) <= half &&
+        Math.abs(spiderPos.z - p.pos.z) <= half &&
+        spiderPos.y >= p.pos.y - 0.15 &&
+        spiderPos.y <= p.pos.y + 0.7
+      ) {
+        weighted = true;
+      }
+      if (!weighted) {
+        for (let j = 0; j < this.blocks.length; j++) {
+          const b = this.blocks[j];
+          if (
+            Math.abs(b.pos.x - p.pos.x) <= half + b.radius * 0.35 &&
+            Math.abs(b.pos.z - p.pos.z) <= half + b.radius * 0.35 &&
+            b.pos.y - b.radius >= p.pos.y - 0.15 &&
+            b.pos.y - b.radius <= p.pos.y + 0.45
+          ) {
+            weighted = true;
+            break;
+          }
+        }
+      }
+      p.active = p.mode === 'latch' ? p.active || weighted : weighted;
+      const targetY = p.active ? 0.015 : 0.05;
+      p.mesh.position.y += (targetY - p.mesh.position.y) * Math.min(1, stepDt * 16);
+      p.padMat.color.setHex(p.active ? 0x2ee59d : 0xb87344);
+      p.padMat.emissive.setHex(p.active ? 0x168055 : 0x000000);
+    }
+
+    // 3. Update Silk-Pull Levers
+    for (let i = 0; i < this.levers.length; i++) {
+      const l = this.levers[i];
+      const goal = l.active ? 1 : 0;
+      l.animT += (goal - l.animT) * Math.min(1, stepDt * 14);
+      l.pivot.rotation.x = -0.55 + l.animT * 1.1;
+      l.armMat.color.setHex(l.active ? 0x2ee5d0 : 0xf0b840);
+      l.armMat.emissive.setHex(l.active ? 0x11665e : 0x332200);
+    }
+
+    // 4. Update Linked Moving Gates
+    for (let i = 0; i < this.gates.length; i++) {
+      const g = this.gates[i];
+      let shouldOpen = false;
+      for (let s = 0; s < g.sources.length; s++) {
+        if (g.sources[s].active) {
+          shouldOpen = true;
+          break;
+        }
+      }
+      const goal = shouldOpen ? 1 : 0;
+      const delta = Math.min(1, stepDt * 2.2);
+      g.openT =
+        g.openT < goal
+          ? Math.min(goal, g.openT + delta)
+          : Math.max(goal, g.openT - delta);
+      const curY = g.closedY + g.openT * g.openOffsetY;
+      g.mesh.position.y = curY;
+      g.collider.minY = curY - g.halfH;
+      g.collider.maxY = curY + g.halfH;
+      g.stripMat.color.setHex(shouldOpen ? 0x2ee59d : 0xc8643a);
+    }
+  }
+
+  reset() {
+    this._flashTimer = 0;
+    this._flashMesh.visible = false;
+    for (let i = 0; i < this.blocks.length; i++) {
+      const b = this.blocks[i];
+      b.pos.copy(b.spawnPos);
+      b.vel.set(0, 0, 0);
+      b.grounded = false;
+      b.mesh.position.copy(b.pos);
+    }
+    for (let i = 0; i < this.plates.length; i++) {
+      this.plates[i].active = false;
+    }
+    for (let i = 0; i < this.levers.length; i++) {
+      this.levers[i].active = false;
+      this.levers[i].animT = 0;
+    }
+    for (let i = 0; i < this.gates.length; i++) {
+      const g = this.gates[i];
+      g.openT = 0;
+      g.mesh.position.y = g.closedY;
+      g.collider.minY = g.closedY - g.halfH;
+      g.collider.maxY = g.closedY + g.halfH;
+    }
+  }
+}

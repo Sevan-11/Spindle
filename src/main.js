@@ -33,6 +33,7 @@ import { createDebugHud } from './ui/debugHud.js';
 import { buildClockworkTown } from './world/clockworkTown.js';
 import { buildCollectiblesSystem } from './world/collectibles.js';
 import { buildMechanicsGym } from './world/mechanicsGym.js';
+import { PuzzleSystem } from './world/PuzzleSystem.js';
 
 const ACTIVE_SCENE = 'gym'; // 'gym' | 'town'
 const isGym = ACTIVE_SCENE === 'gym';
@@ -80,7 +81,11 @@ function bootstrap() {
   let u = e.get('graphicsProfile') !== 'smooth';
   const d = createMaterialPalette();
   const f = new CollisionWorld();
-  const g = ACTIVE_SCENE === 'gym' ? buildMechanicsGym(r, f) : buildClockworkTown(r, d, f);
+  const puzzleSystem = new PuzzleSystem(r, f);
+  const g =
+    ACTIVE_SCENE === 'gym'
+      ? buildMechanicsGym(r, f, puzzleSystem)
+      : buildClockworkTown(r, d, f);
   const v = { resetCheckpoints() {}, update() {} };
   const m = { update() {} };
   if (typeof g.setDustDensity == 'function') {
@@ -93,6 +98,7 @@ function bootstrap() {
   const y = new SilkSystem(r, d, f);
   const _ = new GrappleSystem(r, d, f);
   const C = new SpiderController(p, f, S, y, _);
+  C.puzzleSystem = puzzleSystem;
   const E = new AudioEngine();
   E.setMasterVolume(e.get('masterVolume'));
   E.setAmbienceVolume(e.get('ambienceVolume'));
@@ -240,6 +246,7 @@ function bootstrap() {
     grappleSystem: _,
     onReset: () => {
       C.reset();
+      puzzleSystem.reset();
       $.clearInputs();
       b.snapToStart(C.pos, C.surfaceNormal, C.forward);
     },
@@ -295,6 +302,7 @@ function bootstrap() {
   };
   const B = () => {
     C.reset();
+    puzzleSystem.reset();
     v.resetCheckpoints();
     x = 0;
     $.clearInputs();
@@ -513,6 +521,7 @@ function bootstrap() {
       m.update(I);
       D.update(I, C.pos);
       C.update(rawDt, I, $.input, b);
+      puzzleSystem.update(I, C.pos, _);
       R.update(rawDt);
       b.update(rawDt, C, S, $.isOrbiting);
       const O = f.pendulumHazard;
