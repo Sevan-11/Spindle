@@ -438,14 +438,15 @@ export class SpiderController {
     this.isAnchorAiming = false;
     const valid = this.grappleSystem._anchorPreviewValid;
     const endPos = this.grappleSystem._anchorPreviewEnd;
+    const endNormal = this.grappleSystem._anchorPreviewNormal;
     this.grappleSystem.hideAnchorPreview();
-    if (valid && endPos) {
-      const feetPos = _vec26.copy(this.pos);
-      if (this.grappleSystem.createStrand(feetPos, endPos)) {
-        this.silkWovenCount += 1;
-        if (this.onSilkWeave) this.onSilkWeave();
-        return true;
-      }
+    if (valid && endPos && this.pos.distanceTo(endPos) <= MAX_DRAGLINE_LENGTH) {
+      this.draglineAnchor.copy(endPos);
+      this.draglineNormal.copy(endNormal || _vec18).normalize();
+      this.isTethered = true;
+      this._syncSilkButtonLabel();
+      if (this.onSilkWeave) this.onSilkWeave();
+      return true;
     }
     return false;
   }

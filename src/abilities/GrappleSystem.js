@@ -17,6 +17,7 @@ import {
   BRIDGE_COLLIDER_WIDTH,
   MAX_ACTIVE_STRANDS,
   MAX_BRIDGE_LENGTH,
+  MAX_DRAGLINE_LENGTH,
   MIN_BRIDGE_LENGTH,
   STRAND_BOUNCE_MIN_SPEED,
   STRAND_JUMP_IMPULSE,
@@ -621,23 +622,26 @@ export class GrappleSystem {
       camera,
       surfaceNormal,
       MIN_BRIDGE_LENGTH,
-      MAX_BRIDGE_LENGTH,
+      MAX_DRAGLINE_LENGTH,
     );
+    const validCand =
+      cand && cand.pos.distanceTo(feetPos) <= MAX_DRAGLINE_LENGTH - 0.15 ? cand : null;
     const posAttr = this._anchorLine.geometry.getAttribute('position');
     posAttr.setXYZ(0, feetPos.x, feetPos.y + 0.08, feetPos.z);
-    if (cand) {
-      this._anchorPreviewEnd.copy(cand.pos);
-      this._anchorPreviewNormal.copy(cand.normal).normalize();
+    if (validCand) {
+      this._anchorPreviewEnd.copy(validCand.pos);
+      this._anchorPreviewNormal.copy(validCand.normal).normalize();
       this._anchorPreviewValid = true;
-      posAttr.setXYZ(1, cand.pos.x, cand.pos.y, cand.pos.z);
+      posAttr.setXYZ(1, validCand.pos.x, validCand.pos.y, validCand.pos.z);
       this._anchorLineMat.color.setHex(0x2ee59d);
       this._anchorLineMat.opacity = 0.92;
       this.reticleGroup.visible = true;
-      this.reticleGroup.position.copy(cand.pos).addScaledVector(cand.normal, 0.05);
+      this.reticleGroup.position.copy(validCand.pos).addScaledVector(validCand.normal, 0.05);
       this.reticleGroup.scale.setScalar(0.8);
     } else {
       camera.getWorldDirection(_dir).normalize();
       this._anchorPreviewValid = false;
+      this.reticleGroup.visible = false;
       posAttr.setXYZ(
         1,
         feetPos.x + _dir.x * 6,
@@ -653,6 +657,7 @@ export class GrappleSystem {
 
   hideAnchorPreview() {
     if (this._anchorLine) this._anchorLine.visible = false;
+    if (this.reticleGroup) this.reticleGroup.visible = false;
     this._anchorPreviewValid = false;
   }
 
