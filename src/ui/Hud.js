@@ -352,6 +352,10 @@ export class Hud {
       el.addEventListener('touchstart', suppressTouchDefault, { passive: false });
       el.addEventListener('touchmove', suppressTouchDefault, { passive: false });
     }
+    if (this.btnSilk) {
+      const lbl = this.btnSilk.querySelector('.action-btn__label');
+      if (lbl) lbl.textContent = 'ANCHOR';
+    }
     this.btnSilk.addEventListener('pointerdown', (c) => {
       if (!(!this.enabled || this._isPointerClaimed(c.pointerId))) {
         c.preventDefault();
@@ -360,17 +364,20 @@ export class Hud {
         this._silkLastX = c.clientX;
         this._silkLastY = c.clientY;
         this._silkHoldFired = false;
+        const sp = window.__SPINDLE__?.spider;
+        const holdMs = sp && sp.isTethered ? 450 : 250;
         if (this._silkHoldTimer) clearTimeout(this._silkHoldTimer);
         this._silkHoldTimer = setTimeout(() => {
           this._silkHoldTimer = null;
-          if (this._silkPointerId !== null && this.enabled) {
-            const sp = window.__SPINDLE__?.spider;
-            if (sp && !sp.isRappelling && !sp.canRappel) {
+          if (this._silkPointerId !== null && this.enabled && sp) {
+            if (sp.isRappelling || sp.isTethered) {
               this._silkHoldFired = true;
-              sp.beginPadAim();
+              sp.cutDragline();
+            } else if (sp.beginAnchorAim()) {
+              this._silkHoldFired = true;
             }
           }
-        }, 250);
+        }, holdMs);
         try {
           this.btnSilk.setPointerCapture(c.pointerId);
         } catch {}
@@ -384,7 +391,7 @@ export class Hud {
       this._silkLastX = c.clientX;
       this._silkLastY = c.clientY;
       const sp = window.__SPINDLE__?.spider;
-      if (sp && sp.isPadAiming && (Math.abs(dx) > 0 || Math.abs(dy) > 0)) {
+      if (sp && sp.isAnchorAiming && (Math.abs(dx) > 0 || Math.abs(dy) > 0)) {
         this.isOrbiting = true;
         this.onOrbitDelta(-dx * 0.0068, dy * 0.0056);
       }
@@ -401,15 +408,16 @@ export class Hud {
         }
         this.btnSilk.classList.remove('is-active');
         const sp = window.__SPINDLE__?.spider;
+        const cam = window.__SPINDLE__?.camera;
         if (this.enabled) {
-          if (sp && sp.isPadAiming) {
+          if (sp && sp.isAnchorAiming) {
             if (c.type === 'pointerup') {
-              sp.releasePadAim();
+              sp.releaseAnchorAim();
             } else {
-              sp.cancelPadAim();
+              sp.cancelAnchorAim();
             }
           } else if (!this._silkHoldFired && c.type === 'pointerup') {
-            this.onSilkTap();
+            if (sp) sp.onAnchorQuickTap(cam);
           }
         }
         this._silkHoldFired = false;
@@ -579,22 +587,13 @@ export class Hud {
             }
           }
         } else if (l === 'KeyQ' && !c.repeat) {
-          this.onSilkTap();
+          window.__SPINDLE__?.spider?.onAnchorQuickTap(window.__SPINDLE__?.camera);
         } else if (l === 'KeyX' && !c.repeat) {
-          if (this.onSilkHold) this.onSilkHold();
-          window.__SPINDLE__?.grappleSystem?.clearBouncePads();
-        } else if (l === 'KeyF' && !c.repeat) {
-          const sp = window.__SPINDLE__?.spider;
-          const cam = window.__SPINDLE__?.camera;
-          if (sp && cam && sp.beginPadAim()) {
-            sp.grappleSystem.updatePadPreview(sp.pos, cam, sp.surfaceNormal, sp.grounded);
-            sp.releasePadAim();
-          }
+          window.__SPINDLE__?.spider?.cutDragline();
+          window.__SPINDLE__?.grappleSystem?.clearAllStrands();
         } else if ((l === 'KeyR' || l === 'Tab') && !c.repeat) {
           c.preventDefault();
-          if (l === 'KeyR' && window.__SPINDLE__?.spider?.canRappel) {
-            this.onSilkTap();
-          } else if (this.onSenseTap) {
+          if (this.onSenseTap) {
             this.onSenseTap();
           }
         } else if (l === 'ShiftLeft' || l === 'ShiftRight') {

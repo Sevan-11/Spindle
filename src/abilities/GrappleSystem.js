@@ -1,9 +1,11 @@
 import {
-  BoxGeometry,
-  CircleGeometry,
+  BufferGeometry,
   CylinderGeometry,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
+  Line,
+  LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
   OctahedronGeometry,
@@ -12,12 +14,14 @@ import {
   Vector3,
 } from 'three';
 import {
-  BOUNCE_BASE_IMPULSE,
-  BOUNCE_MAX_IMPULSE,
-  BOUNCE_PAD_RADIUS,
-  BOUNCE_RETRIGGER_COOLDOWN,
-  MAX_BOUNCE_PADS,
-  MAX_PAD_RANGE,
+  BRIDGE_COLLIDER_WIDTH,
+  MAX_ACTIVE_STRANDS,
+  MAX_BRIDGE_LENGTH,
+  MIN_BRIDGE_LENGTH,
+  STRAND_BOUNCE_MIN_SPEED,
+  STRAND_JUMP_IMPULSE,
+  STRAND_MAX_BOUNCE_IMPULSE,
+  STRAND_RETRIGGER_COOLDOWN,
 } from '../config/constants.js';
 
 const _dir = new Vector3();
@@ -506,188 +510,296 @@ export class GrappleSystem {
     this.reticleGroup.scale.setScalar(0.7);
   }
 
-  _ensurePadResources() {
-    if (this._padPreviewMesh) return;
-    this.bouncePads = [];
-    this._padPreviewPos = new Vector3();
-    this._padPreviewNormal = new Vector3(0, 1, 0);
-    this._padPreviewValid = false;
-    this._padDiff = new Vector3();
-    this._padLaunchDir = new Vector3();
-    this._padLaunchVel = new Vector3();
-    this._padTangVel = new Vector3();
-    this._padZAxis = new Vector3(0, 0, 1);
+  _ensureStrandResources() {
+    if (this._anchorLine) return;
+    this.strands = [];
+    this._strandSeq = 0;
+    this._anchorPreviewEnd = new Vector3();
+    this._anchorPreviewNormal = new Vector3(0, 1, 0);
+    this._anchorPreviewValid = false;
+    this._strandDiff = new Vector3();
+    this._strandSeg = new Vector3();
+    this._strandNormal = new Vector3();
+    this._strandLaunchVel = new Vector3();
+    this._strandTangVel = new Vector3();
+    this._strandRight = new Vector3();
 
-    this._padOuterGeo = new RingGeometry(BOUNCE_PAD_RADIUS * 0.78, BOUNCE_PAD_RADIUS, 20);
-    this._padInnerGeo = new RingGeometry(BOUNCE_PAD_RADIUS * 0.34, BOUNCE_PAD_RADIUS * 0.52, 16);
-    this._padSpokeGeo = new BoxGeometry(BOUNCE_PAD_RADIUS * 1.9, 0.035, 0.02);
-    this._padMat = new MeshBasicMaterial({
-      color: 0xdffef2,
+    this._anchorLinePts = new Float32Array(6);
+    const lineGeo = new BufferGeometry();
+    lineGeo.setAttribute('position', new Float32BufferAttribute(this._anchorLinePts, 3));
+    this._anchorLineMat = new LineBasicMaterial({ color: 0x2ee59d, transparent: true, opacity: 0.9 });
+    this._anchorLine = new Line(lineGeo, this._anchorLineMat);
+    this._anchorLine.visible = false;
+    this._anchorLine.frustumCulled = false;
+    this.scene.add(this._anchorLine);
+
+    this._strandMat = new MeshBasicMaterial({
+      color: 0xeaf6ff,
       side: DoubleSide,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.86,
     });
-    this._padCoreMat = new MeshBasicMaterial({
-      color: 0x2ee59d,
-      side: DoubleSide,
-      transparent: true,
-      opacity: 0.42,
-    });
-    this._padPreviewMat = new MeshBasicMaterial({
-      color: 0x2ee59d,
-      side: DoubleSide,
-      transparent: true,
-      opacity: 0.45,
-    });
-    this._padPreviewMesh = new Mesh(
-      new CircleGeometry(BOUNCE_PAD_RADIUS, 20),
-      this._padPreviewMat,
+    this._strandKnotGeo = new OctahedronGeometry(0.085, 0);
+    this._strandKnotMat = new MeshBasicMaterial({ color: 0xf2dc9b });
+  }
+
+  updateAnchorPreview(feetPos, camera, surfaceNormal) {
+    this._ensureStrandResources();
+    if (!feetPos || !camera) {
+      this.hideAnchorPreview();
+      return;
+    }
+    const cand = this.findBestGrappleTarget(
+      feetPos,
+      camera,
+      surfaceNormal,
+      MIN_BRIDGE_LENGTH,
+      MAX_BRIDGE_LENGTH,
     );
-    this._padPreviewMesh.visible = false;
-    this.scene.add(this._padPreviewMesh);
-  }
-
-  _orientFlatToNormal(obj, normal) {
-    if (normal.z < -0.999) {
-      obj.quaternion.setFromAxisAngle(_autoRight.set(1, 0, 0), Math.PI);
-    } else {
-      obj.quaternion.setFromUnitVectors(this._padZAxis, normal);
-    }
-  }
-
-  updatePadPreview(spiderPos, camera, surfaceNormal, grounded) {
-    this._ensurePadResources();
-    const cand = this.findBestGrappleTarget(spiderPos, camera, surfaceNormal, 0.5, MAX_PAD_RANGE);
+    const posAttr = this._anchorLine.geometry.getAttribute('position');
+    posAttr.setXYZ(0, feetPos.x, feetPos.y + 0.08, feetPos.z);
     if (cand) {
-      this._padPreviewPos.copy(cand.pos);
-      this._padPreviewNormal.copy(cand.normal).normalize();
-      this._padPreviewValid = true;
-    } else if (grounded && spiderPos) {
-      const n = surfaceNormal || _up;
-      this._padPreviewPos.copy(spiderPos).addScaledVector(n, -0.13);
-      this._padPreviewNormal.copy(n).normalize();
-      this._padPreviewValid = true;
+      this._anchorPreviewEnd.copy(cand.pos);
+      this._anchorPreviewNormal.copy(cand.normal).normalize();
+      this._anchorPreviewValid = true;
+      posAttr.setXYZ(1, cand.pos.x, cand.pos.y, cand.pos.z);
+      this._anchorLineMat.color.setHex(0x2ee59d);
+      this._anchorLineMat.opacity = 0.92;
+      this.reticleGroup.visible = true;
+      this.reticleGroup.position.copy(cand.pos).addScaledVector(cand.normal, 0.05);
+      this.reticleGroup.scale.setScalar(0.8);
     } else {
-      this._padPreviewValid = false;
+      camera.getWorldDirection(_dir).normalize();
+      this._anchorPreviewValid = false;
+      posAttr.setXYZ(
+        1,
+        feetPos.x + _dir.x * 6,
+        feetPos.y + _dir.y * 6,
+        feetPos.z + _dir.z * 6,
+      );
+      this._anchorLineMat.color.setHex(0xc84b4b);
+      this._anchorLineMat.opacity = 0.45;
     }
-    if (this._padPreviewValid) {
-      this._padPreviewMesh.position
-        .copy(this._padPreviewPos)
-        .addScaledVector(this._padPreviewNormal, 0.02);
-      this._orientFlatToNormal(this._padPreviewMesh, this._padPreviewNormal);
-      this._padPreviewMesh.visible = true;
-    } else {
-      this._padPreviewMesh.visible = false;
-    }
+    posAttr.needsUpdate = true;
+    this._anchorLine.visible = true;
   }
 
-  hidePadPreview() {
-    if (this._padPreviewMesh) {
-      this._padPreviewMesh.visible = false;
-    }
-    this._padPreviewValid = false;
+  hideAnchorPreview() {
+    if (this._anchorLine) this._anchorLine.visible = false;
+    this._anchorPreviewValid = false;
   }
 
-  placeBouncePad() {
-    this._ensurePadResources();
-    if (!this._padPreviewValid) {
-      this.hidePadPreview();
-      return false;
+  createStrand(pointA, pointB) {
+    this._ensureStrandResources();
+    const dist = pointA.distanceTo(pointB);
+    if (dist < MIN_BRIDGE_LENGTH || dist > MAX_BRIDGE_LENGTH) return false;
+    while (this.strands.length >= MAX_ACTIVE_STRANDS) {
+      this._removeStrandAt(0);
     }
-    while (this.bouncePads.length >= MAX_BOUNCE_PADS) {
-      const oldest = this.bouncePads.shift();
-      if (oldest && oldest.group) {
-        this.scene.remove(oldest.group);
+
+    const start = pointA.clone();
+    const end = pointB.clone();
+    const dir = new Vector3().subVectors(end, start).divideScalar(dist);
+    const refUp = Math.abs(dir.y) > 0.96 ? new Vector3(1, 0, 0) : _up;
+    const right = new Vector3().crossVectors(refUp, dir).normalize();
+    const perp = new Vector3().crossVectors(dir, right).normalize();
+    if (perp.y < 0) perp.negate();
+
+    // 10-segment ribbon mesh (22 vertices, 20 triangles) for in-place twang animation
+    const segs = 10;
+    const basePositions = new Float32Array((segs + 1) * 2 * 3);
+    const positions = new Float32Array(basePositions.length);
+    const indices = [];
+    const halfW = 0.11;
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const cx = start.x + (end.x - start.x) * u;
+      const cy = start.y + (end.y - start.y) * u;
+      const cz = start.z + (end.z - start.z) * u;
+      const idx = i * 6;
+      basePositions[idx] = cx - right.x * halfW;
+      basePositions[idx + 1] = cy - right.y * halfW;
+      basePositions[idx + 2] = cz - right.z * halfW;
+      basePositions[idx + 3] = cx + right.x * halfW;
+      basePositions[idx + 4] = cy + right.y * halfW;
+      basePositions[idx + 5] = cz + right.z * halfW;
+      if (i < segs) {
+        const a = i * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
       }
     }
-    const pos = this._padPreviewPos.clone();
-    const normal = this._padPreviewNormal.clone().normalize();
-    const group = new Group();
-    group.position.copy(pos).addScaledVector(normal, 0.02);
-    this._orientFlatToNormal(group, normal);
+    positions.set(basePositions);
+    const geo = new BufferGeometry();
+    geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    const mesh = new Mesh(geo, this._strandMat);
+    mesh.frustumCulled = false;
 
-    const outer = new Mesh(this._padOuterGeo, this._padMat);
-    const inner = new Mesh(this._padInnerGeo, this._padCoreMat);
-    group.add(outer, inner);
-    for (let i = 0; i < 3; i++) {
-      const spoke = new Mesh(this._padSpokeGeo, this._padMat);
-      spoke.rotation.z = (i * Math.PI) / 3;
-      group.add(spoke);
-    }
+    const group = new Group();
+    const knotA = new Mesh(this._strandKnotGeo, this._strandKnotMat);
+    knotA.position.copy(start);
+    const knotB = new Mesh(this._strandKnotGeo, this._strandKnotMat);
+    knotB.position.copy(end);
+    group.add(mesh, knotA, knotB);
     this.scene.add(group);
-    this.bouncePads.push({
-      pos,
-      normal,
+
+    const id = `silk_strand_${++this._strandSeq}`;
+    const collider = {
+      id,
+      start,
+      end,
+      sag: 0,
+      width: BRIDGE_COLLIDER_WIDTH,
+      active: true,
+      progress: 1,
+    };
+    this.collisionWorld.silkBridges.push(collider);
+    this.strands.push({
+      id,
+      collider,
       group,
+      mesh,
+      geo,
+      basePositions,
+      perp,
+      segs,
       cooldown: 0.08,
-      wobbleTimer: 0.25,
+      twangTimer: 0,
+      twangAmp: 0,
     });
-    this.hidePadPreview();
     return true;
   }
 
-  clearBouncePads() {
-    if (!this.bouncePads) return;
-    while (this.bouncePads.length > 0) {
-      const pad = this.bouncePads.pop();
-      if (pad && pad.group) this.scene.remove(pad.group);
-    }
-    this.hidePadPreview();
+  _removeStrandAt(idx) {
+    const s = this.strands.splice(idx, 1)[0];
+    if (!s) return;
+    s.collider.active = false;
+    const ci = this.collisionWorld.silkBridges.indexOf(s.collider);
+    if (ci !== -1) this.collisionWorld.silkBridges.splice(ci, 1);
+    this.scene.remove(s.group);
+    s.geo.dispose();
   }
 
-  checkBouncePads(pos, vel, radius, dt) {
-    if (!this.bouncePads || this.bouncePads.length === 0) return null;
+  clearAllStrands() {
+    this.hideAnchorPreview();
+    if (!this.strands) return;
+    while (this.strands.length > 0) {
+      this._removeStrandAt(0);
+    }
+  }
+
+  triggerStrandTwang(collider, strength = 1) {
+    if (!this.strands || !collider) return;
+    for (let i = 0; i < this.strands.length; i++) {
+      if (this.strands[i].collider === collider) {
+        this.strands[i].twangTimer = 0.35;
+        this.strands[i].twangAmp = 0.28 * strength;
+        this.strands[i].cooldown = STRAND_RETRIGGER_COOLDOWN;
+        return;
+      }
+    }
+  }
+
+  getStrandNormalAndMidpoint(collider, pos, outNormal) {
+    let midWeight = 0.5;
+    outNormal.set(0, 1, 0);
+    if (!collider) return midWeight;
+    this._strandSeg.subVectors(collider.end, collider.start);
+    const lenSq = this._strandSeg.lengthSq();
+    if (lenSq > 1e-4) {
+      this._strandDiff.subVectors(pos, collider.start);
+      const t = Math.max(0, Math.min(1, this._strandDiff.dot(this._strandSeg) / lenSq));
+      midWeight = 1 - Math.abs(t * 2 - 1);
+      const invLen = 1 / Math.sqrt(lenSq);
+      this._strandSeg.multiplyScalar(invLen);
+      const refUp = Math.abs(this._strandSeg.y) > 0.96 ? this._strandRight.set(1, 0, 0) : _up;
+      this._strandRight.crossVectors(refUp, this._strandSeg).normalize();
+      outNormal.crossVectors(this._strandSeg, this._strandRight).normalize();
+      if (outNormal.y < 0) outNormal.negate();
+      if (Math.abs(outNormal.y) < 0.35) {
+        outNormal.y += 0.25;
+        outNormal.normalize();
+      }
+    }
+    return midWeight;
+  }
+
+  checkBounceStrands(pos, vel, radius, dt) {
+    if (!this.strands || this.strands.length === 0) return null;
     let triggered = null;
-    for (let i = 0; i < this.bouncePads.length; i++) {
-      const pad = this.bouncePads[i];
-      if (pad.cooldown > 0) {
-        pad.cooldown = Math.max(0, pad.cooldown - dt);
-      }
-      if (pad.wobbleTimer > 0) {
-        pad.wobbleTimer = Math.max(0, pad.wobbleTimer - dt);
-        const p = 1 - pad.wobbleTimer / 0.25;
-        const osc = Math.sin(p * Math.PI * 3) * (1 - p);
-        const xy = 1 + osc * 0.22;
-        pad.group.scale.set(xy, xy, 1 + Math.abs(osc) * 0.6);
-      } else {
-        pad.group.scale.set(1, 1, 1);
-      }
-      if (triggered || pad.cooldown > 0) continue;
+    for (let i = 0; i < this.strands.length; i++) {
+      const s = this.strands[i];
+      if (s.cooldown > 0) s.cooldown = Math.max(0, s.cooldown - dt);
 
-      this._padDiff.subVectors(pos, pad.pos);
-      const normDist = this._padDiff.dot(pad.normal);
-      if (normDist < -0.15 || normDist > 0.35 + (radius || 0)) continue;
-      this._padDiff.addScaledVector(pad.normal, -normDist);
-      if (this._padDiff.lengthSq() > (BOUNCE_PAD_RADIUS + 0.15) * (BOUNCE_PAD_RADIUS + 0.15)) {
-        continue;
+      // In-place 10-segment damped sine twang animation (zero allocations)
+      if (s.twangTimer > 0) {
+        s.twangTimer = Math.max(0, s.twangTimer - dt);
+        const p = 1 - s.twangTimer / 0.35;
+        const osc = Math.sin(p * Math.PI * 5) * (1 - p) * s.twangAmp;
+        const posAttr = s.geo.getAttribute('position');
+        const arr = posAttr.array;
+        const base = s.basePositions;
+        for (let k = 0; k <= s.segs; k++) {
+          const disp = osc * Math.sin((k / s.segs) * Math.PI);
+          const idx = k * 6;
+          arr[idx] = base[idx] + s.perp.x * disp;
+          arr[idx + 1] = base[idx + 1] + s.perp.y * disp;
+          arr[idx + 2] = base[idx + 2] + s.perp.z * disp;
+          arr[idx + 3] = base[idx + 3] + s.perp.x * disp;
+          arr[idx + 4] = base[idx + 4] + s.perp.y * disp;
+          arr[idx + 5] = base[idx + 5] + s.perp.z * disp;
+        }
+        posAttr.needsUpdate = true;
       }
 
-      // Angle-aware launch direction (+0.28 world Y lift on near-vertical walls)
-      this._padLaunchDir.copy(pad.normal);
-      if (Math.abs(pad.normal.y) < 0.35) {
-        this._padLaunchDir.y += 0.28;
-        this._padLaunchDir.normalize();
-      }
-      const impactSpeed = vel ? Math.max(0, -vel.dot(pad.normal)) : 0;
-      const bonus = Math.min(1, impactSpeed / 14);
-      const launchSpeed = BOUNCE_BASE_IMPULSE + (BOUNCE_MAX_IMPULSE - BOUNCE_BASE_IMPULSE) * bonus;
+      if (triggered || s.cooldown > 0 || !vel) continue;
 
-      this._padLaunchVel.copy(this._padLaunchDir).multiplyScalar(launchSpeed);
-      if (vel) {
-        const vn = vel.dot(pad.normal);
-        this._padTangVel.copy(vel).addScaledVector(pad.normal, -vn).multiplyScalar(0.35);
-        this._padLaunchVel.add(this._padTangVel);
+      const c = s.collider;
+      this._strandSeg.subVectors(c.end, c.start);
+      const lenSq = this._strandSeg.lengthSq();
+      if (lenSq < 1e-4) continue;
+      this._strandDiff.subVectors(pos, c.start);
+      const t = Math.max(0, Math.min(1, this._strandDiff.dot(this._strandSeg) / lenSq));
+      this._strandDiff.subVectors(pos, c.start).addScaledVector(this._strandSeg, -t);
+
+      const perpDist = this._strandDiff.dot(s.perp);
+      if (perpDist < -0.25 || perpDist > 0.35 + (radius || 0.13)) continue;
+      this._strandDiff.addScaledVector(s.perp, -perpDist);
+      const latMax = BRIDGE_COLLIDER_WIDTH + (radius || 0.13) + 0.12;
+      if (this._strandDiff.lengthSq() > latMax * latMax) continue;
+
+      // Only rebound on high-speed inward/downward impact (never while crawling/sprinting)
+      const impactSpeed = Math.max(0, -vel.dot(s.perp));
+      if (impactSpeed < STRAND_BOUNCE_MIN_SPEED) continue;
+
+      const midWeight = 1 - Math.abs(t * 2 - 1);
+      const midFactor = 0.75 + 0.35 * midWeight;
+      this._strandNormal.copy(s.perp);
+      if (Math.abs(this._strandNormal.y) < 0.35) {
+        this._strandNormal.y += 0.25;
+        this._strandNormal.normalize();
       }
-      pad.cooldown = BOUNCE_RETRIGGER_COOLDOWN;
-      pad.wobbleTimer = 0.25;
-      triggered = { launchVel: this._padLaunchVel, normal: pad.normal };
+      const bonus = Math.min(1, (impactSpeed - STRAND_BOUNCE_MIN_SPEED) / 10);
+      const speed = Math.min(
+        STRAND_MAX_BOUNCE_IMPULSE,
+        (STRAND_JUMP_IMPULSE + (STRAND_MAX_BOUNCE_IMPULSE - STRAND_JUMP_IMPULSE) * bonus) * midFactor,
+      );
+      this._strandLaunchVel.copy(this._strandNormal).multiplyScalar(speed);
+      const vn = vel.dot(this._strandNormal);
+      this._strandTangVel.copy(vel).addScaledVector(this._strandNormal, -vn).multiplyScalar(0.3);
+      this._strandLaunchVel.add(this._strandTangVel);
+
+      s.cooldown = STRAND_RETRIGGER_COOLDOWN;
+      s.twangTimer = 0.35;
+      s.twangAmp = 0.28 * (0.8 + 0.4 * bonus);
+      triggered = { launchVel: this._strandLaunchVel, normal: this._strandNormal, collider: c };
     }
     return triggered;
   }
 
   reset() {
     this.detach();
-    this.clearBouncePads();
+    this.clearAllStrands();
     this.target = null;
     this.isReady = false;
     this.reticleGroup.visible = false;
