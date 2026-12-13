@@ -462,6 +462,39 @@ export class GrappleSystem {
     this.ropeGlowMesh.scale.set(1, len, 1);
   }
 
+  updateRappelVisual(fromPos, anchorPos) {
+    if (!fromPos || !anchorPos) {
+      this.ropeMesh.visible = false;
+      this.ropeGlowMesh.visible = false;
+      return;
+    }
+    _dir.subVectors(anchorPos, fromPos);
+    const len = _dir.length();
+    if (!Number.isFinite(len) || len < 0.1) {
+      this.ropeMesh.visible = false;
+      this.ropeGlowMesh.visible = false;
+      return;
+    }
+    _mid.addVectors(fromPos, anchorPos).multiplyScalar(0.5);
+    _dir.divideScalar(len);
+    if (_dir.y < -0.9995) {
+      _quat.setFromAxisAngle(_autoRight.set(1, 0, 0), Math.PI);
+    } else {
+      _quat.setFromUnitVectors(_up, _dir);
+    }
+    this.ropeMesh.visible = true;
+    this.ropeMesh.position.copy(_mid);
+    this.ropeMesh.quaternion.copy(_quat);
+    this.ropeMesh.scale.set(1, len, 1);
+    this.ropeGlowMesh.visible = true;
+    this.ropeGlowMesh.position.copy(_mid);
+    this.ropeGlowMesh.quaternion.copy(_quat);
+    this.ropeGlowMesh.scale.set(1, len, 1);
+    this.reticleGroup.visible = true;
+    this.reticleGroup.position.copy(anchorPos);
+    this.reticleGroup.scale.setScalar(0.7);
+  }
+
   reset() {
     this.detach();
     this.target = null;

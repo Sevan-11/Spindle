@@ -332,8 +332,8 @@ export class FollowCamera {
         }
       }
     }
-    _vec55.copy(o ? a : _vec42).normalize();
-    this._updateSurfaceNormalCommitment(t, r, _vec55, o);
+    _vec55.copy(o && !e.isRappelling ? a : _vec42).normalize();
+    this._updateSurfaceNormalCommitment(t, r, _vec55, o && !e.isRappelling);
     const f = this.cameraMode === 'world-horizon' ? _vec42 : this._committedNormal;
     this.getBasisVectors(_vec46, _vec47, _vec48);
     const g = Math.max(-1, Math.min(1, _vec47.dot(f)));

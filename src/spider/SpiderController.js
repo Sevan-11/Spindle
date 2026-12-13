@@ -16,10 +16,16 @@ import {
   CLOCK_FACE_RADIUS,
   GRAVITY,
   MAX_POUNCE_RANGE,
+  MAX_RAPPEL_LENGTH,
   MIN_POUNCE_RANGE,
+  MIN_RAPPEL_LENGTH,
   POUNCE_COOLDOWN,
   POUNCE_MAX_DURATION,
   POUNCE_MIN_DURATION,
+  RAPPEL_MIN_DROP,
+  RAPPEL_REEL_SPEED,
+  RAPPEL_SWAY_ACCEL,
+  RAPPEL_SWAY_DAMPING,
   SPAWN_POSITION,
   SPRINT_MULTIPLIER,
 } from '../config/constants.js';
@@ -121,6 +127,17 @@ export class SpiderController {
     this._pounceLine = null;
     this._pounceRing = null;
     this._pounceArcPts = new Float32Array(17 * 3);
+    this.isRappelling = false;
+    this.canRappel = false;
+    this._rappelMode = 'none';
+    this._rappelAnchor = new Vector3();
+    this._rappelStartPos = new Vector3();
+    this._rappelStartNormal = new Vector3(0, 1, 0);
+    this._rappelFwd = new Vector3(0, 0, -1);
+    this._rappelSwayVel = new Vector3();
+    this._rappelLength = 1;
+    this._rappelReelDir = 0;
+    this._lastSilkBtnMode = '';
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
   }
@@ -170,6 +187,11 @@ export class SpiderController {
     this.pounceState = 'none';
     this.pounceCooldown = 0;
     this.pounceTarget = null;
+    this.isRappelling = false;
+    this.canRappel = false;
+    this._rappelMode = 'none';
+    this._rappelSwayVel.set(0, 0, 0);
+    this._syncSilkButtonLabel();
     this._hidePounceVisuals();
     this.focusPounce.cancel();
     this.grappleSystem.reset();
@@ -186,6 +208,10 @@ export class SpiderController {
   triggerJump() {
     if (this.goalReached || this.respawnPhase !== 'none') {
       return false;
+    }
+    if (this.isRappelling) {
+      this._kickOffRappel();
+      return true;
     }
     if (this.grappleSystem.isSwinging || this.grappleSystem.isZipping) {
       this._releaseGrapple(true);
@@ -323,6 +349,13 @@ export class SpiderController {
     if (this.goalReached || this.respawnPhase !== 'none') {
       return false;
     }
+    if (this.isRappelling) {
+      this._exitRappelToFall();
+      return true;
+    }
+    if (this.canRappel) {
+      return this._beginRappel();
+    }
     const ok = this.silkSystem.triggerSilk(this.pos, this.surfaceNormal, this.grounded);
     if (ok) {
       this.silkWovenCount += 1;
@@ -335,6 +368,12 @@ export class SpiderController {
   beginSwing() {
     if (this.goalReached || this.respawnPhase !== 'none' || this.swingReleaseCooldown > 0) {
       return false;
+    }
+    if (this.isRappelling) {
+      this.isRappelling = false;
+      this.vel.copy(this._rappelSwayVel);
+      this.grappleSystem.detach();
+      this._syncSilkButtonLabel();
     }
     if (this.grappleSystem.isSwinging) {
       return true;
@@ -612,7 +651,9 @@ export class SpiderController {
     if (this.pounceCooldown > 0) {
       this.pounceCooldown = Math.max(0, this.pounceCooldown - t);
     }
-    if (this.grappleSystem.isZipping && this.grappleSystem.activeAnchor) {
+    if (this.isRappelling) {
+      this._stepRappel(e, n, i);
+    } else if (this.grappleSystem.isZipping && this.grappleSystem.activeAnchor) {
       this._stepWebZip(e);
     } else if (this.grappleSystem.isSwinging && this.grappleSystem.activeAnchor) {
       this._stepGrappleSwing(e, r);
@@ -629,6 +670,8 @@ export class SpiderController {
     } else {
       this._stepAirborne(e, r);
     }
+    this._updateCanRappel(i);
+    this._syncSilkButtonLabel();
     this._checkDiegeticCheckpoints();
     if (!this.goalReached) {
       _vec36.copy(this.pos).addScaledVector(this.surfaceNormal, 0.14);
@@ -643,10 +686,18 @@ export class SpiderController {
       return;
     }
     this.silkSystem.update(t, this.pos, i.camera, this.grounded);
-    this.grappleSystem.updateAvailability(t, this.pos, i.camera, this.swingReleaseCooldown > 0, this.surfaceNormal);
+    if (!this.isRappelling) {
+      this.grappleSystem.updateAvailability(t, this.pos, i.camera, this.swingReleaseCooldown > 0, this.surfaceNormal);
+    }
     this._syncRigTransform(1 - Math.exp(-15 * t));
     if (this.rig.bodyGroup) {
-      if (this.impactRollTimer > 0) {
+      if (this.isRappelling) {
+        // Align spider along vertical strand: head-down when descending/idle, head-up when climbing
+        const targetPitch = this._rappelReelDir < -0.1 ? Math.PI * 0.5 : -Math.PI * 0.5;
+        this.rig.bodyGroup.rotation.x += (targetPitch - this.rig.bodyGroup.rotation.x) * (1 - Math.exp(-12 * t));
+        this.rig.bodyGroup.rotation.y = 0;
+        this.rig.bodyGroup.rotation.z = 0;
+      } else if (this.impactRollTimer > 0) {
         const rollPhase = 1 - this.impactRollTimer / IMPACT_ROLL_DURATION;
         this.rig.bodyGroup.rotation.set(-rollPhase * Math.PI * 2, 0, 0);
       } else if (!this.grounded) {
@@ -664,14 +715,17 @@ export class SpiderController {
       }
     }
     this.rig.update(t, {
-      speed: this.groundSpeed,
+      speed: this.isRappelling ? Math.abs(this._rappelReelDir) * RAPPEL_REEL_SPEED : this.groundSpeed,
       grounded: this.grounded,
       isFocusing: this.focusPounce.isActive,
-      isSwinging: this.grappleSystem.isSwinging || this.grappleSystem.isZipping,
+      isSwinging: this.grappleSystem.isSwinging || this.grappleSystem.isZipping || this.isRappelling,
       isSprinting: this.isSprinting,
       velocityY: this.vel.y,
     });
-    if (this.grappleSystem.isSwinging || this.grappleSystem.isZipping) {
+    if (this.isRappelling) {
+      this.rig.getSpinneretWorldPos(_vec32);
+      this.grappleSystem.updateRappelVisual(_vec32, this._rappelAnchor);
+    } else if (this.grappleSystem.isSwinging || this.grappleSystem.isZipping) {
       this.rig.getSpinneretWorldPos(_vec32);
       this.grappleSystem.updateTetherVisual(_vec32);
     } else {
@@ -681,6 +735,191 @@ export class SpiderController {
       ? null
       : this.collisionWorld.sampleSurfaceBelow(this.pos.x, this.pos.y + 0.08, this.pos.z, CONST_5);
     this.rig.updateShadow(this.pos, a, this.grounded, this.surfaceNormal);
+  }
+  _syncSilkButtonLabel() {
+    const mode = this.isRappelling ? 'DROP' : this.canRappel ? 'HANG' : 'SILK';
+    if (mode === this._lastSilkBtnMode) return;
+    this._lastSilkBtnMode = mode;
+    const btn = document.getElementById('btn-silk');
+    if (!btn) return;
+    const lbl = btn.querySelector('.action-btn__label');
+    if (lbl) lbl.textContent = mode;
+    btn.style.borderColor =
+      mode === 'HANG' ? '#2ee59d' : mode === 'DROP' ? '#ffbe3b' : '';
+  }
+  _updateCanRappel(followCam) {
+    this.canRappel = false;
+    this._rappelMode = 'none';
+    if (
+      !this.grounded ||
+      this.isRappelling ||
+      this.isSwinging ||
+      this.pounceState !== 'none' ||
+      this.silkSystem.hasPendingAnchor ||
+      !followCam
+    ) {
+      return;
+    }
+    const ny = this.surfaceNormal.y;
+    const pitch = followCam.pitchAngle || 0;
+    // 1. Ceiling / Overhang: normal.y < -0.35 and >= RAPPEL_MIN_DROP clear below
+    if (ny < -0.35) {
+      _vec34.set(0, -1, 0);
+      const downHit = this.collisionWorld.raycastSurface(this.pos, _vec34, RAPPEL_MIN_DROP + 0.5, 0);
+      if (!downHit || downHit.distance >= RAPPEL_MIN_DROP) {
+        this.canRappel = true;
+        this._rappelMode = 'ceiling';
+      }
+      return;
+    }
+    // 2. Ledge Drop-Off: normal.y > 0.5, pitch < -0.18, probe 0.65m forward drops >= 2.0m
+    if (ny > 0.5 && pitch < -0.18) {
+      followCam.getBasisVectors(_vec33, _vec34, _vec35);
+      _vec35.y = 0;
+      if (_vec35.lengthSq() > 1e-4) {
+        _vec35.normalize();
+        this._rappelFwd.copy(_vec35);
+        _vec36.copy(this.pos).addScaledVector(_vec35, 0.65);
+        _vec36.y += 0.25;
+        _vec34.set(0, -1, 0);
+        const dropHit = this.collisionWorld.raycastSurface(_vec36, _vec34, 2.5, 0);
+        if (!dropHit || dropHit.distance >= 2.25) {
+          this.canRappel = true;
+          this._rappelMode = 'ledge';
+        }
+      }
+      return;
+    }
+    // 3. High Wall: |normal.y| <= 0.35, pitch < -0.25, >= 2.0m clear below
+    if (Math.abs(ny) <= 0.35 && pitch < -0.25) {
+      _vec34.set(0, -1, 0);
+      const downHit = this.collisionWorld.raycastSurface(this.pos, _vec34, 2.2, 0);
+      if (!downHit || downHit.distance >= 2.0) {
+        this.canRappel = true;
+        this._rappelMode = 'wall';
+      }
+    }
+  }
+  _beginRappel() {
+    this._rappelStartPos.copy(this.pos);
+    this._rappelStartNormal.copy(this.surfaceNormal).normalize();
+    this._rappelAnchor.copy(this.pos).addScaledVector(this.surfaceNormal, -CONST_5 * 0.5);
+    if (this._rappelMode === 'ledge') {
+      this._rappelAnchor.addScaledVector(this._rappelFwd, 0.2);
+      this.pos.addScaledVector(this._rappelFwd, 0.35);
+      this.pos.y -= 0.45;
+    } else if (this._rappelMode === 'wall') {
+      this.pos.addScaledVector(this.surfaceNormal, 0.22);
+      this.pos.y -= 0.35;
+    } else {
+      this.pos.y -= 0.45;
+    }
+    this._rappelLength = Math.max(0.5, this.pos.distanceTo(this._rappelAnchor));
+    this._rappelSwayVel.set(0, 0, 0);
+    this._rappelReelDir = 0;
+    this.isRappelling = true;
+    this.canRappel = false;
+    this.grounded = false;
+    this.currentSupport = null;
+    this.ridingGear = null;
+    this.vel.set(0, 0, 0);
+    this.surfaceNormal.copy(_vec18);
+    this._syncSilkButtonLabel();
+    return true;
+  }
+  _exitRappelToFall() {
+    this.isRappelling = false;
+    this.vel.copy(this._rappelSwayVel);
+    this.grappleSystem.detach();
+    this._syncSilkButtonLabel();
+  }
+  _kickOffRappel() {
+    this.isRappelling = false;
+    this.grappleSystem.detach();
+    const hasStick = _vec25.lengthSq() > 0.02;
+    const dirX = hasStick ? _vec25.x : this.forward.x;
+    const dirZ = hasStick ? _vec25.z : this.forward.z;
+    this.vel.set(dirX * 6.5 + this._rappelSwayVel.x * 0.6, 7.2, dirZ * 6.5 + this._rappelSwayVel.z * 0.6);
+    this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
+    this._syncSilkButtonLabel();
+    if (this.onPounceLaunch) this.onPounceLaunch();
+  }
+  _stepRappel(dt, rawInput, followCam) {
+    dt = Math.min(MAX_PHYSICS_DT, Math.max(0.001, dt));
+    const stickX = rawInput ? rawInput.moveX || 0 : 0;
+    const stickY = rawInput ? rawInput.moveZ || 0 : 0;
+    this._rappelReelDir = Math.abs(stickY) > 0.1 ? stickY : 0;
+
+    // Reel up (stickY < 0 / W) or down (stickY > 0 / S)
+    if (Math.abs(stickY) > 0.1) {
+      this._rappelLength = Math.max(
+        MIN_RAPPEL_LENGTH,
+        Math.min(MAX_RAPPEL_LENGTH, this._rappelLength + stickY * RAPPEL_REEL_SPEED * dt),
+      );
+    }
+
+    // Climb back to top exit
+    if (this._rappelLength <= MIN_RAPPEL_LENGTH + 0.02 && stickY < -0.1) {
+      this.isRappelling = false;
+      this.grappleSystem.detach();
+      this.pos.copy(this._rappelStartPos);
+      this.surfaceNormal.copy(this._rappelStartNormal);
+      this._orthogonalizeForward();
+      this.vel.set(0, 0, 0);
+      this.grounded = true;
+      this.airborneTime = 0;
+      this._syncSilkButtonLabel();
+      return;
+    }
+
+    // Gentle damped horizontal pendulum sway
+    if (followCam && Math.abs(stickX) > 0.08) {
+      followCam.getBasisVectors(_vec33, _vec34, _vec35);
+      _vec33.y = 0;
+      if (_vec33.lengthSq() > 1e-4) {
+        _vec33.normalize();
+        this._rappelSwayVel.x += _vec33.x * stickX * RAPPEL_SWAY_ACCEL * dt;
+        this._rappelSwayVel.z += _vec33.z * stickX * RAPPEL_SWAY_ACCEL * dt;
+      }
+    }
+    // Restoring pendulum force toward anchor XZ + damping
+    this._rappelSwayVel.x += (this._rappelAnchor.x - this.pos.x) * 4.5 * dt;
+    this._rappelSwayVel.z += (this._rappelAnchor.z - this.pos.z) * 4.5 * dt;
+    const damp = Math.exp(-RAPPEL_SWAY_DAMPING * dt);
+    this._rappelSwayVel.multiplyScalar(damp);
+
+    this.pos.x += this._rappelSwayVel.x * dt;
+    this.pos.z += this._rappelSwayVel.z * dt;
+    // Constrain to tether sphere below anchor
+    const dx = this.pos.x - this._rappelAnchor.x;
+    const dz = this.pos.z - this._rappelAnchor.z;
+    const maxHoriz = Math.min(this._rappelLength * 0.65, 3.2);
+    const hDist = Math.hypot(dx, dz);
+    if (hDist > maxHoriz && hDist > 1e-4) {
+      this.pos.x = this._rappelAnchor.x + (dx / hDist) * maxHoriz;
+      this.pos.z = this._rappelAnchor.z + (dz / hDist) * maxHoriz;
+    }
+    const vertDrop = Math.sqrt(Math.max(0.04, this._rappelLength * this._rappelLength - Math.min(hDist, maxHoriz) ** 2));
+    this.pos.y = this._rappelAnchor.y - vertDrop;
+
+    // Wall push-out so swaying never clips geometry
+    this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
+
+    // Floor / ledge landing when reeling down onto a surface
+    const below = this.collisionWorld.sampleSurfaceBelow(this.pos.x, this.pos.y + 0.25, this.pos.z, CONST_5);
+    if (below && this.pos.y <= below.y + CONST_5) {
+      this.isRappelling = false;
+      this.grappleSystem.detach();
+      this.pos.y = below.y;
+      this.surfaceNormal.copy(below.normal || _vec18).normalize();
+      this._orthogonalizeForward();
+      this.vel.set(0, 0, 0);
+      this.grounded = true;
+      this.airborneTime = 0;
+      this.currentSupport = below;
+      this._syncSilkButtonLabel();
+      this.rig.triggerLandPulse(0.6);
+    }
   }
   _stepTargetedPounceAim(dt, camera) {
     this.groundSpeed = 0;

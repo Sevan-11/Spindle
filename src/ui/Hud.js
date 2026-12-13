@@ -554,7 +554,9 @@ export class Hud {
           if (this.onSilkHold) this.onSilkHold();
         } else if ((l === 'KeyR' || l === 'Tab') && !c.repeat) {
           c.preventDefault();
-          if (this.onSenseTap) {
+          if (l === 'KeyR' && window.__SPINDLE__?.spider?.canRappel) {
+            this.onSilkTap();
+          } else if (this.onSenseTap) {
             this.onSenseTap();
           }
         } else if (l === 'ShiftLeft' || l === 'ShiftRight') {
