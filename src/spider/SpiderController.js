@@ -463,21 +463,63 @@ export class SpiderController {
       this._syncSilkButtonLabel();
     }
   }
+  _computeDraglineSwingViable(followCam = null) {
+    if (this.grounded || (!this.isTethered && !this.isRappelling)) {
+      return null;
+    }
+    const anchor = this.isRappelling ? this._rappelAnchor : this.draglineAnchor;
+    const dist = this.pos.distanceTo(anchor);
+    if (dist < 0.4 || dist > MAX_DRAGLINE_LENGTH) {
+      return null;
+    }
+    if (!this.isRappelling) {
+      _vec34.set(0, -1, 0);
+      const downHit = this.collisionWorld.raycastSurface(this.pos, _vec34, 2.0, 0);
+      const clearDrop = !downHit || downHit.distance >= 1.1;
+      const floorY = downHit ? downHit.point.y : this.pos.y - 4.0;
+      if (anchor.y < this.pos.y - 1.5 || (!clearDrop && anchor.y <= floorY + 1.5)) {
+        return null;
+      }
+    }
+    return anchor;
+  }
   beginSwing() {
     if (this.goalReached || this.respawnPhase !== 'none' || this.swingReleaseCooldown > 0) {
       return false;
     }
-    if (this.isRappelling || this.isTethered) {
-      this.isRappelling = false;
-      this.isTethered = false;
-      if (this.isRappelling) this.vel.copy(this._rappelSwayVel);
-      this.grappleSystem.detach();
-      this._syncSilkButtonLabel();
-    }
     if (this.grappleSystem.isSwinging) {
       return true;
     }
-    const anchor = this.grappleSystem.attachSwing(this.pos);
+    const wasRappelling = this.isRappelling;
+    const viableAnchor = this._computeDraglineSwingViable();
+    let promotedDragline = false;
+    let anchor = null;
+
+    if (viableAnchor) {
+      if (wasRappelling) {
+        this.vel.copy(this._rappelSwayVel);
+      }
+      this.isRappelling = false;
+      this.isTethered = false;
+      this._syncSilkButtonLabel();
+      anchor = this.grappleSystem.attachDirectSwing(
+        this.pos,
+        viableAnchor,
+        this.draglineNormal,
+        true,
+      );
+      promotedDragline = !!anchor;
+    } else {
+      if (this.isRappelling || this.isTethered) {
+        if (wasRappelling) this.vel.copy(this._rappelSwayVel);
+        this.isRappelling = false;
+        this.isTethered = false;
+        this.grappleSystem.detach();
+        this._syncSilkButtonLabel();
+      }
+      anchor = this.grappleSystem.attachSwing(this.pos);
+    }
+
     if (!anchor) {
       if (!this.grounded) {
         this.swingInputBuffer = SWING_INPUT_BUFFER;
@@ -501,12 +543,24 @@ export class SpiderController {
     this.coyoteTimer = 0;
     this.airborneTime = 0;
     this.postGrappleAirDampTimer = 0;
+    this.hangtimeSlowTimer = 0;
+    this.hangtimeTimeScale = 1;
     this.currentSupport = null;
     this.ridingGear = null;
     this.surfaceNormal.copy(_vec18);
     this._orthogonalizeForward();
 
-    if (wasGrounded) {
+    if (promotedDragline) {
+      const horiz = Math.hypot(this.vel.x, this.vel.z);
+      if (wasRappelling || horiz < 4.5) {
+        const hasStick = _vec25.lengthSq() > 0.02;
+        const dirX = hasStick ? _vec25.x : this.forward.x;
+        const dirZ = hasStick ? _vec25.z : this.forward.z;
+        const kick = Math.max(4.5, horiz);
+        this.vel.x = dirX * kick;
+        this.vel.z = dirZ * kick;
+      }
+    } else if (wasGrounded) {
       const toX = anchor.x - this.pos.x;
       const toZ = anchor.z - this.pos.z;
       const toH = Math.hypot(toX, toZ);
@@ -829,6 +883,11 @@ export class SpiderController {
     }
     if (!this.isRappelling && !this.isAnchorAiming) {
       this.grappleSystem.updateAvailability(t, this.pos, i.camera, this.swingReleaseCooldown > 0, this.surfaceNormal);
+    }
+    if (!this.grounded && (this.isRappelling || this.isTethered) && this._computeDraglineSwingViable(i)) {
+      this.grappleSystem.isReady = true;
+    } else if (this.isRappelling) {
+      this.grappleSystem.isReady = false;
     }
     this._syncRigTransform(1 - Math.exp(-15 * t));
     if (this.rig.bodyGroup) {

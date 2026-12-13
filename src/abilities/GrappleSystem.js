@@ -435,6 +435,25 @@ export class GrappleSystem {
     this.ropeLength = this.reelStartLen + (this.reelTargetLen - this.reelStartLen) * ease;
   }
 
+  attachDirectSwing(spiderPos, anchorPos, anchorNormal = null, keepKnot = true) {
+    if (!anchorPos) return null;
+    this.activeAnchor = anchorPos.clone();
+    this.activeNormal.copy(anchorNormal || _up).normalize();
+    this.isSwinging = true;
+    this.isZipping = false;
+    this.swingElapsed = 0;
+    const dist = spiderPos ? spiderPos.distanceTo(this.activeAnchor) : MIN_WEB_RANGE;
+    this.ropeLength = Math.max(MIN_WEB_RANGE, Math.min(MAX_ROPE_LENGTH, dist));
+    this.reelDuration = 0;
+    this.reelElapsed = 0;
+    this._keepKnotVisible = !!keepKnot;
+    this.reticleGroup.visible = false;
+    if (this._bendRopeMesh) this._bendRopeMesh.visible = false;
+    this.ropeMesh.visible = false;
+    this.ropeGlowMesh.visible = false;
+    return this.activeAnchor;
+  }
+
   attachZip(spiderPos) {
     // Reuse current activeAnchor if transitioning directly from a quick-tap swing start
     const anchorPos = this.activeAnchor ? this.activeAnchor.clone() : this.target ? this.target.pos.clone() : null;
@@ -446,6 +465,7 @@ export class GrappleSystem {
     this.isSwinging = false;
     this.zipElapsed = 0;
     this.ropeLength = spiderPos.distanceTo(this.activeAnchor);
+    this._keepKnotVisible = false;
     this.reticleGroup.visible = false;
     this.ropeMesh.visible = false;
     this.ropeGlowMesh.visible = false;
@@ -456,6 +476,7 @@ export class GrappleSystem {
     this.isSwinging = false;
     this.isZipping = false;
     this.activeAnchor = null;
+    this._keepKnotVisible = false;
     this.ropeMesh.visible = false;
     this.ropeGlowMesh.visible = false;
     if (this._bendRopeMesh) this._bendRopeMesh.visible = false;
@@ -466,6 +487,7 @@ export class GrappleSystem {
     if ((!this.isSwinging && !this.isZipping) || !this.activeAnchor) {
       this.ropeMesh.visible = false;
       this.ropeGlowMesh.visible = false;
+      if (this._silkKnotMesh && !this._keepKnotVisible) this._silkKnotMesh.visible = false;
       return;
     }
     const anchor = this.activeAnchor;
@@ -491,6 +513,11 @@ export class GrappleSystem {
     this.ropeGlowMesh.position.copy(_mid);
     this.ropeGlowMesh.quaternion.copy(_quat);
     this.ropeGlowMesh.scale.set(1, len, 1);
+    if (this._bendRopeMesh) this._bendRopeMesh.visible = false;
+    if (this._silkKnotMesh) {
+      this._silkKnotMesh.visible = !!this._keepKnotVisible;
+      if (this._keepKnotVisible) this._silkKnotMesh.position.copy(anchor);
+    }
   }
 
   updateRappelVisual(fromPos, pivotPos, anchorPos = null) {
