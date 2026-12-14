@@ -238,6 +238,7 @@ export class PuzzleSystem {
     h,
     d,
     openOffsetY = null,
+    openDirection = 1,
     requiredTriggers = null,
     requiredCollectibles = 0,
   }) {
@@ -295,6 +296,7 @@ export class PuzzleSystem {
       closedY: y,
       halfH: h * 0.5,
       openOffsetY: openOffsetY !== null ? openOffsetY : h + 0.25,
+      openDirection: openDirection < 0 ? -1 : 1,
       openT: 0,
       sources: [],
       requiredTriggers: requiredTriggers && requiredTriggers.length > 0 ? requiredTriggers : null,
@@ -484,18 +486,21 @@ export class PuzzleSystem {
       // Spider lateral push
       if (spiderPos) {
         const dy = spiderPos.y + 0.13 - b.pos.y;
-        if (Math.abs(dy) < b.radius + 0.32) {
+        if (Math.abs(dy) < b.radius + 0.45) {
           const dx = b.pos.x - spiderPos.x;
           const dz = b.pos.z - spiderPos.z;
           const hDist = Math.hypot(dx, dz);
-          const minDist = b.radius + 0.24;
+          const minDist = b.radius + 0.34;
           if (hDist > 1e-4 && hDist < minDist) {
             const nx = dx / hDist;
             const nz = dz / hDist;
-            b.pos.x += nx * (minDist - hDist) * 0.65;
-            b.pos.z += nz * (minDist - hDist) * 0.65;
+            b.pos.x += nx * (minDist - hDist);
+            b.pos.z += nz * (minDist - hDist);
             const pushDot = b.vel.x * nx + b.vel.z * nz;
-            if (pushDot < BLOCK_PUSH_SPEED) {
+            if (pushDot < 0) {
+              b.vel.x -= nx * pushDot;
+              b.vel.z -= nz * pushDot;
+            } else if (pushDot < BLOCK_PUSH_SPEED) {
               b.vel.x += nx * (BLOCK_PUSH_SPEED - pushDot) * Math.min(1, stepDt * 14);
               b.vel.z += nz * (BLOCK_PUSH_SPEED - pushDot) * Math.min(1, stepDt * 14);
             }
@@ -599,13 +604,24 @@ export class PuzzleSystem {
       if (!weighted) {
         for (let j = 0; j < this.blocks.length; j++) {
           const b = this.blocks[j];
+          const reach = p.width * 0.5 + b.radius * 0.65;
+          const dy = b.pos.y - b.radius - p.pos.y;
           if (
-            Math.abs(b.pos.x - p.pos.x) <= half + b.radius * 0.35 &&
-            Math.abs(b.pos.z - p.pos.z) <= half + b.radius * 0.35 &&
-            b.pos.y - b.radius >= p.pos.y - 0.15 &&
-            b.pos.y - b.radius <= p.pos.y + 0.45
+            Math.abs(b.pos.x - p.pos.x) <= reach &&
+            Math.abs(b.pos.z - p.pos.z) <= reach &&
+            dy >= -0.25 &&
+            dy <= 1.2
           ) {
             weighted = true;
+            const hSpd = Math.hypot(b.vel.x, b.vel.z);
+            if (hSpd < 3.5) {
+              const settle = Math.min(1, stepDt * 6);
+              b.pos.x += (p.pos.x - b.pos.x) * settle;
+              b.pos.z += (p.pos.z - b.pos.z) * settle;
+              b.vel.x *= Math.exp(-8 * stepDt);
+              b.vel.z *= Math.exp(-8 * stepDt);
+              b.mesh.position.copy(b.pos);
+            }
             break;
           }
         }
@@ -662,7 +678,7 @@ export class PuzzleSystem {
         g.openT < goal
           ? Math.min(goal, g.openT + delta)
           : Math.max(goal, g.openT - delta);
-      const curY = g.closedY + g.openT * g.openOffsetY;
+      const curY = g.closedY + g.openT * g.openOffsetY * g.openDirection;
       g.mesh.position.y = curY;
       g.collider.minY = curY - g.halfH;
       g.collider.maxY = curY + g.halfH;

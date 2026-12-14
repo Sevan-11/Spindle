@@ -403,7 +403,7 @@ export class FollowCamera {
     }
     this._computeDesired(r, a, h, _vec49, _vec50, o);
     const p = o ? a : _vec47;
-    _vec51.copy(r).addScaledVector(p, 0.34);
+    _vec51.copy(r).addScaledVector(p, 0.28);
     _vec52.subVectors(_vec49, _vec51);
     const S = _vec52.length();
     let y = S;
@@ -421,13 +421,13 @@ export class FollowCamera {
         const [N, q] = P[F];
         _vec53.copy(_vec51).addScaledVector(_vec46, N).addScaledVector(_vec47, q);
         this.raycaster.set(_vec53, _vec52);
-        this.raycaster.near = 0.12;
+        this.raycaster.near = 0.08;
         this.raycaster.far = S + 0.35;
         const $ = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
         if ($.length > 0) {
           const U = $[0];
           const dist = U.distance;
-          const Y = Math.max(0.95, dist - 0.22);
+          const Y = Math.max(0.45, dist - 0.25);
           if (Y < y) {
             y = Y;
             if (U.object && (U.object.name === 'gear-body' || U.object.userData?.isGear)) {
@@ -444,7 +444,7 @@ export class FollowCamera {
     } else {
       this.currentDist += (y - this.currentDist) * (1 - Math.exp(-6.2 * t));
     }
-    this.currentDist = Math.max(0.95, this.currentDist);
+    this.currentDist = Math.max(y < S - 0.05 ? 0.45 : 0.95, this.currentDist);
     _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
     if (y < S - 0.35 && (e.isRappelling || o)) {
       const cramp = Math.max(0, Math.min(1, (1.6 - this.currentDist) / 0.65));

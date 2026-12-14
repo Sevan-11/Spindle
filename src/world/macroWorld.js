@@ -1,4 +1,5 @@
 import {
+  AdditiveBlending,
   Box3,
   BoxGeometry,
   CanvasTexture,
@@ -13,6 +14,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   SRGBColorSpace,
+  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
@@ -208,8 +210,9 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
   addBox(0, -1.0, 34, 112, 2.0, 40, 'stone', true, { noEdgeWrap: true });
   // North Clock Tower plaza slab (z: -54 to -6, top y = 2.5)
   addBox(0, 0.25, -30, 112, 4.5, 48, 'stone', true, { noEdgeWrap: true });
-  // Sunken Creek Gorge bed (z: -6 to +14, top y = -4.0)
-  addBox(0, -5.0, 4, 112, 2.0, 20, 'stoneDark', true, { noEdgeWrap: true });
+  // Continuous 140m x 140m valley safety floor / creek bed (top y = -4.0) + sealed Mill bank
+  addBox(0, -5.0, 0, 140, 2.0, 140, 'stoneDark', true, { noEdgeWrap: true });
+  addBox(-26, -2.0, 12, 16, 4.0, 16, 'stoneDark', true, { noEdgeWrap: true });
   // Translucent Creek Water sheet (visual-only at y = -3.2)
   const waterMesh = new Mesh(new BoxGeometry(110, 0.12, 19.6), mats.water);
   waterMesh.position.set(0, -3.2, 4);
@@ -388,9 +391,9 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
     }
     rotatingPivots.push({ pivot: gPivot, axis: 'z', speed });
   }
-  addExteriorGear(-2.6, 15.8, -24.5, 2.6, CLOCK_GEAR_SPEED);
-  addExteriorGear(2.4, 19.8, -24.5, 3.1, -CLOCK_GEAR_SPEED);
-  addExteriorGear(-2.2, 24.8, -24.5, 2.5, CLOCK_GEAR_SPEED);
+  addExteriorGear(-2.6, 15.8, -23.45, 2.5, CLOCK_GEAR_SPEED);
+  addExteriorGear(2.4, 19.8, -23.45, 2.9, -CLOCK_GEAR_SPEED);
+  addExteriorGear(-2.2, 24.8, -23.45, 2.4, CLOCK_GEAR_SPEED);
 
   // Bold brass-rimmed Clock Face (radius ~3.8m) with slowly sweeping walkable hands
   const clockCenter = new Vector3(0, 33.8, -25.15);
@@ -430,7 +433,7 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
 
   if (puzzleSystem) {
     // Zone 1 — Village Square: Collectible 1 (Sightline) + Lever Gate -> Collectible 2
-    puzzleSystem.addCollectible({ x: 0, y: 8.45, z: 30 });
+    puzzleSystem.addCollectible({ x: 0, y: 8.32, z: 30 });
     addBox(-9.9, 1.8, 35, 0.5, 3.6, 3.6, 'stoneDark', true);
     addBox(-8.1, 1.8, 33.4, 3.8, 3.6, 0.5, 'stoneDark', true);
     addBox(-8.1, 1.8, 36.6, 3.8, 3.6, 0.5, 'stoneDark', true);
@@ -443,12 +446,12 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
       facing: new Vector3(1, 0, 0),
       targets: [vGate],
     });
-    puzzleSystem.addCollectible({ x: -8.2, y: 0.85, z: 35 });
+    puzzleSystem.addCollectible({ x: -8.2, y: 0.7, z: 35 });
 
     // Zone 2 — Creek Gorge & Stone Bridge: Collectibles 3 & 4
     puzzleSystem.addCollectible({ x: 0, y: 0.35, z: 7.75 });
     addBox(3.8, -1.8, 4.0, 1.8, 1.0, 2.2, 'stoneDark', true);
-    puzzleSystem.addCollectible({ x: 3.8, y: -0.5, z: 4.0 });
+    puzzleSystem.addCollectible({ x: 3.8, y: -0.6, z: 4.0 });
 
     // Zone 3 — Waterwheel Mill: Block/Plate Puzzle -> Collectible 5 + Flume Collectible 6
     addBox(-26, 0.2, 12.5, 6.0, 0.4, 5.0, 'timber', true);
@@ -460,32 +463,33 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
     const mGate = puzzleSystem.addMovingGate({ x: -26, y: 1.65, z: 15.3, w: 3.0, h: 3.3, d: 0.4 });
     puzzleSystem.addPressurePlate({ x: -31.5, y: 2.5, z: 12.5, width: 1.1, mode: 'latch', targets: [mGate] });
     puzzleSystem.addPhysicsBlock({ x: -24.8, y: 0.7, z: 12.5, size: 0.55 });
-    puzzleSystem.addCollectible({ x: -26, y: 0.85, z: 17.2 });
-    puzzleSystem.addCollectible({ x: -28.0, y: 9.1, z: 4.0 });
+    puzzleSystem.addCollectible({ x: -26, y: 0.7, z: 17.2 });
+    puzzleSystem.addCollectible({ x: -28.0, y: 8.98, z: 4.0 });
 
     // Zone 4 — Hilltop Windmill: 2-Lever Multi-Lock Gate -> Collectible 7 + Overlook Collectible 8
-    addBox(38.6, 9.8, -12, 0.5, 3.6, 3.6, 'stoneDark', true);
-    addBox(36.8, 9.8, -13.8, 3.6, 3.6, 0.5, 'stoneDark', true);
-    addBox(36.8, 9.8, -10.2, 3.6, 3.6, 0.5, 'stoneDark', true);
-    addBox(36.8, 11.6, -12, 3.8, 0.5, 4.0, 'timber', true);
+    // Alcove placed cleanly on SE bluff (x: 34.5..38.0, z: -9.3..-5.7), clear of tower cone
+    addBox(38.0, 9.8, -7.5, 0.5, 3.6, 3.6, 'stoneDark', true);
+    addBox(36.2, 9.8, -9.3, 3.6, 3.6, 0.5, 'stoneDark', true);
+    addBox(36.2, 9.8, -5.7, 3.6, 3.6, 0.5, 'stoneDark', true);
+    addBox(36.2, 11.6, -7.5, 3.8, 0.5, 4.1, 'timber', true);
     const wLever1 = puzzleSystem.addPullLever({ x: 30, y: 9.8, z: -5.2, facing: new Vector3(0, 0, 1) });
     const wLever2 = puzzleSystem.addPullLever({ x: 35.0, y: 15.2, z: -12, facing: new Vector3(1, 0, 0) });
     puzzleSystem.addMovingGate({
-      x: 35.1,
+      x: 34.5,
       y: 9.65,
-      z: -12,
+      z: -7.5,
       w: 0.4,
       h: 3.3,
-      d: 3.0,
+      d: 3.1,
       requiredTriggers: [wLever1, wLever2],
     });
-    puzzleSystem.addCollectible({ x: 36.8, y: 8.85, z: -12 });
+    puzzleSystem.addCollectible({ x: 36.2, y: 8.7, z: -7.5 });
     addBox(36.0, 10.5, -19.5, 1.2, 5.0, 1.2, 'stoneDark', true);
     addBox(36.0, 13.0, -19.5, 2.4, 0.6, 2.4, 'timber', true);
     puzzleSystem.addCollectible({ x: 36.0, y: 14.0, z: -19.5 });
 
     // Zone 5 — Victorian Clock Tower: Mid-Tower Collectible 9 + Grand Belfry Gate (6) + Crown Collectible 10
-    puzzleSystem.addCollectible({ x: 4.6, y: 23.2, z: -24.8 });
+    puzzleSystem.addCollectible({ x: 4.6, y: 23.05, z: -24.8 });
     addBox(-4.4, 40.0, -30, 0.6, 3.6, 7.6, 'stoneDark', true);
     addBox(4.4, 40.0, -30, 0.6, 3.6, 7.6, 'stoneDark', true);
     addBox(0, 40.0, -34.4, 7.6, 3.6, 0.6, 'stoneDark', true);
@@ -496,23 +500,32 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
       w: 7.6,
       h: 3.3,
       d: 0.4,
+      openDirection: -1,
       requiredCollectibles: 6,
     });
     addBox(0, 38.7, -30, 1.4, 0.7, 1.4, 'stoneDark', true);
-    crownItem = puzzleSystem.addCollectible({ x: 0, y: 39.9, z: -30 });
+    crownItem = puzzleSystem.addCollectible({ x: 0, y: 39.75, z: -30 });
 
-    // Spire completion lantern & vertical golden beacon
-    belfryLanternMat = new MeshBasicMaterial({ color: 0xffd56b, transparent: true, opacity: 0.35 });
-    const lantern = new Mesh(new CylinderGeometry(0.45, 0.45, 0.9, 12), belfryLanternMat);
-    lantern.position.set(0, 48.8, -30);
-    belfryBeaconMat = new MeshBasicMaterial({
-      color: 0xffe28a,
+    // Visible summit pedestal lantern orb + additive golden vertical light pillar
+    belfryLanternMat = new MeshBasicMaterial({
+      color: 0xffe488,
       transparent: true,
-      opacity: 0.06,
+      opacity: 0.12,
+      blending: AdditiveBlending,
       depthWrite: false,
     });
-    const beacon = new Mesh(new CylinderGeometry(0.28, 0.75, 22, 12, 1, true), belfryBeaconMat);
-    beacon.position.set(0, 60.0, -30);
+    const lantern = new Mesh(new SphereGeometry(0.65, 16, 12), belfryLanternMat);
+    lantern.position.set(0, 40.35, -30);
+    belfryBeaconMat = new MeshBasicMaterial({
+      color: 0xffd970,
+      transparent: true,
+      opacity: 0.0,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const beacon = new Mesh(new CylinderGeometry(0.45, 1.05, 32, 16, 1, true), belfryBeaconMat);
+    beacon.position.set(0, 55.5, -30);
     root.add(lantern, beacon);
   }
 

@@ -260,12 +260,14 @@ export class FocusSystem {
         this._applyEmissive(item.mesh, hex);
         if (slot.pingTimer > 0) slot.pingTimer = Math.max(0, slot.pingTimer - stepDt);
         const pop = 1 + 0.85 * (slot.pingTimer / 0.25);
+        const spiderDist = spiderPos ? spiderPos.distanceTo(_v1) : 99;
+        const closeFade = Math.max(0, Math.min(1, (spiderDist - 1.8) / 2.7));
         slot.mesh.position.copy(_v1);
         if (camera) slot.mesh.quaternion.copy(camera.quaternion);
-        slot.mesh.scale.setScalar(pop);
+        slot.mesh.scale.setScalar(pop * (0.35 + 0.65 * closeFade));
         slot.mat.color.setHex(hex);
-        slot.mat.opacity = 0.85;
-        slot.mesh.visible = true;
+        slot.mat.opacity = 0.85 * closeFade;
+        slot.mesh.visible = closeFade > 0.02;
       } else {
         slot.mesh.visible = false;
       }
