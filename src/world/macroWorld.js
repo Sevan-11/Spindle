@@ -1,0 +1,352 @@
+import {
+  BoxGeometry,
+  CanvasTexture,
+  CylinderGeometry,
+  DirectionalLight,
+  DoubleSide,
+  Fog,
+  Group,
+  HemisphereLight,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  SRGBColorSpace,
+  TorusGeometry,
+  Vector3,
+} from 'three';
+
+export function buildMacroWorld(scene, collisionWorld) {
+  const root = new Group();
+  root.name = 'MacroWorld';
+  scene.add(root);
+
+  // Golden-hour procedural sky gradient (cerulean zenith -> warm golden-amber horizon)
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = 4;
+  skyCanvas.height = 128;
+  const ctx = skyCanvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0.0, '#2e6db4');
+    grad.addColorStop(0.42, '#6ca4d8');
+    grad.addColorStop(0.76, '#e7b887');
+    grad.addColorStop(1.0, '#f4c88c');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 4, 128);
+  }
+  const skyTex = new CanvasTexture(skyCanvas);
+  skyTex.colorSpace = SRGBColorSpace;
+  scene.background = skyTex;
+  scene.fog = new Fog(0xe8c59e, 65, 190);
+
+  // Warm late-afternoon sun + cool-blue hemisphere fill
+  const hemi = new HemisphereLight(0x9ec5f0, 0x5c4a38, 0.78);
+  const sun = new DirectionalLight(0xffe1b5, 1.35);
+  sun.position.set(42, 54, 34);
+  root.add(hemi, sun);
+
+  // Shared material palette
+  const mats = {
+    stone: new MeshStandardMaterial({ color: 0x8b8e94, roughness: 0.84, metalness: 0.06 }),
+    stoneDark: new MeshStandardMaterial({ color: 0x646a73, roughness: 0.88, metalness: 0.08 }),
+    timber: new MeshStandardMaterial({ color: 0x6b472d, roughness: 0.82, metalness: 0.05 }),
+    plaster: new MeshStandardMaterial({ color: 0xe3d4bc, roughness: 0.86, metalness: 0.02 }),
+    terracotta: new MeshStandardMaterial({ color: 0xb8583c, roughness: 0.78, metalness: 0.04 }),
+    brass: new MeshStandardMaterial({ color: 0xd4a44a, roughness: 0.36, metalness: 0.72 }),
+    iron: new MeshStandardMaterial({ color: 0x333940, roughness: 0.55, metalness: 0.65 }),
+    grass: new MeshStandardMaterial({ color: 0x6d8753, roughness: 0.92, metalness: 0.02 }),
+    awning: new MeshStandardMaterial({ color: 0xc96f3b, roughness: 0.8, metalness: 0.02 }),
+    clockFace: new MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.5, metalness: 0.08 }),
+    water: new MeshStandardMaterial({
+      color: 0x3b8ca8,
+      roughness: 0.18,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.68,
+      side: DoubleSide,
+    }),
+  };
+
+  const walkables = [];
+
+  function addBox(x, y, z, w, h, d, matKey = 'stone', walkable = true, boxOpts = null) {
+    const mesh = new Mesh(new BoxGeometry(w, h, d), mats[matKey] || mats.stone);
+    mesh.position.set(x, y, z);
+    root.add(mesh);
+    if (walkable) {
+      collisionWorld.addBox({
+        minX: x - w * 0.5,
+        maxX: x + w * 0.5,
+        minY: y - h * 0.5,
+        maxY: y + h * 0.5,
+        minZ: z - d * 0.5,
+        maxZ: z + d * 0.5,
+        climbable: true,
+        surfaceMaterial: matKey === 'timber' ? 'wood' : 'stone',
+        ...(boxOpts || {}),
+      });
+      collisionWorld.cameraOccluders.push(mesh);
+      walkables.push(mesh);
+    }
+    return mesh;
+  }
+
+  function addCyl(x, y, z, rTop, rBot, h, matKey = 'stone', walkable = true, segs = 12) {
+    const mesh = new Mesh(new CylinderGeometry(rTop, rBot, h, segs), mats[matKey] || mats.stone);
+    mesh.position.set(x, y, z);
+    root.add(mesh);
+    if (walkable) {
+      const r = Math.max(rTop, rBot) * 0.88;
+      collisionWorld.addBox({
+        minX: x - r,
+        maxX: x + r,
+        minY: y - h * 0.5,
+        maxY: y + h * 0.5,
+        minZ: z - r,
+        maxZ: z + r,
+        climbable: true,
+        surfaceMaterial: matKey === 'timber' ? 'wood' : 'stone',
+      });
+      collisionWorld.cameraOccluders.push(mesh);
+      walkables.push(mesh);
+    }
+    return mesh;
+  }
+
+  function addBeam(x, y, z, w, h, d, matKey = 'timber') {
+    return addBox(x, y, z, w, h, d, matKey, true);
+  }
+
+  // Pitched gable roof with >= 1.2m overhanging eaves for 360-degree crawling
+  function addGableRoof(x, baseY, z, w, d, ridgeH = 2.4, matKey = 'terracotta') {
+    const eaveW = w + 2.6;
+    const eaveD = d + 2.6;
+    // Lower eave slab (solid overhanging soffit)
+    addBox(x, baseY + 0.25, z, eaveW, 0.5, eaveD, matKey, true);
+    // Stepped gable tiers for clean 360 crawling & visual silhouette
+    const steps = 3;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const tw = eaveW * (1 - t * 0.68);
+      const th = ridgeH / steps;
+      addBox(x, baseY + 0.5 + (i - 0.5) * th, z, tw, th, eaveD - 0.15 * i, matKey, true);
+    }
+  }
+
+  function addCottage(x, z, w, h, d, roofMat = 'terracotta') {
+    addBox(x, h * 0.5, z, w, h, d, 'plaster', true);
+    // Timber corner posts & mid-band
+    addBox(x, h * 0.5, z, w + 0.12, 0.28, d + 0.12, 'timber', false);
+    addGableRoof(x, h, z, w, d, 2.2, roofMat);
+  }
+
+  function addLampPost(x, yBase, z, h = 6.8) {
+    addCyl(x, yBase + h * 0.5, z, 0.14, 0.22, h, 'iron', true, 8);
+    addBeam(x, yBase + h - 0.2, z, 1.5, 0.22, 0.22, 'iron');
+    const lamp = new Mesh(
+      new BoxGeometry(0.36, 0.42, 0.36),
+      new MeshBasicMaterial({ color: 0xffe4a0 }),
+    );
+    lamp.position.set(x, yBase + h - 0.52, z);
+    root.add(lamp);
+  }
+
+  // =========================================================================
+  // GROUND TERRAIN, CREEK GORGE & PERIMETER VALLEY CLIFFS (120m x 120m)
+  // =========================================================================
+  // South Village ground slab (z: +14 to +54, top y = 0)
+  addBox(0, -1.0, 34, 112, 2.0, 40, 'stone', true, { noEdgeWrap: true });
+  // North Clock Tower plaza slab (z: -54 to -6, top y = 2.5)
+  addBox(0, 0.25, -30, 112, 4.5, 48, 'stone', true, { noEdgeWrap: true });
+  // Sunken Creek Gorge bed (z: -6 to +14, top y = -4.0)
+  addBox(0, -5.0, 4, 112, 2.0, 20, 'stoneDark', true, { noEdgeWrap: true });
+  // Translucent Creek Water sheet (visual-only at y = -3.2)
+  const waterMesh = new Mesh(new BoxGeometry(110, 0.12, 19.6), mats.water);
+  waterMesh.position.set(0, -3.2, 4);
+  root.add(waterMesh);
+
+  // Perimeter valley cliffs
+  addBox(-56, 7.0, 0, 4, 24, 116, 'stoneDark', true);
+  addBox(56, 7.0, 0, 4, 24, 116, 'stoneDark', true);
+  addBox(0, 7.0, 56, 116, 24, 4, 'stoneDark', true);
+  addBox(0, 7.0, -56, 116, 24, 4, 'stoneDark', true);
+
+  // =========================================================================
+  // SPAWN PERCH: Elevated Village Archway / Balcony at (0, 6.5, 42) facing -Z
+  // =========================================================================
+  addBox(-3.4, 3.0, 42, 1.4, 6.0, 3.0, 'stoneDark', true);
+  addBox(3.4, 3.0, 42, 1.4, 6.0, 3.0, 'stoneDark', true);
+  addBox(0, 6.05, 42, 8.4, 0.6, 3.6, 'timber', true);
+  // Low side balustrades leaving front -Z sightline wide open
+  addBox(-3.9, 6.8, 42, 0.4, 0.9, 3.4, 'timber', true);
+  addBox(3.9, 6.8, 42, 0.4, 0.9, 3.4, 'timber', true);
+  addBox(0, 6.8, 43.6, 8.2, 0.9, 0.4, 'timber', true);
+
+  // =========================================================================
+  // ZONE 1 — VILLAGE SQUARE (z: +16 to +44, x: -24 to +24)
+  // =========================================================================
+  // 6 multi-height cottages flanking the central avenue
+  addCottage(-14, 35, 7.5, 6.0, 6.5, 'terracotta');
+  addCottage(14, 36, 8.0, 7.5, 7.0, 'terracotta');
+  addCottage(-15, 24, 7.0, 9.5, 7.0, 'stoneDark');
+  addCottage(15, 25, 7.5, 5.5, 6.5, 'terracotta');
+  addCottage(-22, 18, 6.5, 7.0, 6.0, 'terracotta');
+  addCottage(22, 19, 7.0, 10.5, 6.5, 'stoneDark');
+
+  // Overhead timber street cross-beams & market stall awnings
+  addBeam(0, 7.4, 30, 21.0, 0.45, 0.45, 'timber');
+  addBeam(0, 8.6, 20, 22.0, 0.45, 0.45, 'timber');
+  addBox(-7.5, 2.8, 30, 3.2, 0.25, 4.4, 'awning', true);
+  addBox(7.5, 2.8, 28, 3.2, 0.25, 4.4, 'awning', true);
+
+  // Street-lamp posts spaced 10m-14m apart for effortless SWING chaining
+  addLampPost(-7.5, 0, 38, 6.8);
+  addLampPost(7.5, 0, 38, 6.8);
+  addLampPost(-8.5, 0, 24, 7.2);
+  addLampPost(8.5, 0, 24, 7.2);
+  addLampPost(-7.0, 0, 15, 7.4);
+  addLampPost(7.0, 0, 15, 7.4);
+
+  // =========================================================================
+  // ZONE 2 — STONE BRIDGE (z: -6 to +14, deck y = 2.5m)
+  // =========================================================================
+  // Bridge deck
+  addBox(0, 2.2, 4, 7.2, 0.6, 20.4, 'stone', true);
+  // Low stone parapets
+  addBox(-3.35, 2.95, 4, 0.5, 0.9, 20.0, 'stoneDark', true);
+  addBox(3.35, 2.95, 4, 0.5, 0.9, 20.0, 'stoneDark', true);
+  // 3 exposed stone arch piers in the creek gorge + underside vault beams
+  addBox(0, -1.0, -3.5, 6.4, 6.0, 2.2, 'stoneDark', true);
+  addBox(0, -1.0, 4.0, 6.4, 6.0, 2.2, 'stoneDark', true);
+  addBox(0, -1.0, 11.5, 6.4, 6.0, 2.2, 'stoneDark', true);
+  addBeam(0, 1.35, 0.25, 6.0, 0.6, 5.4, 'stoneDark');
+  addBeam(0, 1.35, 7.75, 6.0, 0.6, 5.4, 'stoneDark');
+  // South approach stepped ramp from Village Square (y = 0) up to Bridge deck (y = 2.5)
+  for (let i = 0; i < 5; i++) {
+    const hStep = (i + 1) * 0.5;
+    addBox(0, hStep * 0.5, 16.5 - i * 0.65, 6.6, hStep, 0.7, 'stone', true);
+  }
+  // Bridge lantern posts (swing anchors over the gorge)
+  addLampPost(-3.3, 2.5, 4, 6.4);
+  addLampPost(3.3, 2.5, 4, 6.4);
+
+  // =========================================================================
+  // ZONE 3 — WATERWHEEL MILL (x: -26, z: +4)
+  // =========================================================================
+  // Multi-tiered mill house set into west creek bank
+  addBox(-26, 2.0, 4, 9.0, 12.0, 10.0, 'stone', true);
+  addBox(-26.5, 9.5, 4, 7.6, 3.6, 8.4, 'plaster', true);
+  addGableRoof(-26.5, 11.3, 4, 7.6, 8.4, 2.4, 'terracotta');
+  // Large static framed waterwheel (radius ~5.5m) centered at (-20.2, 2.2, 4)
+  const wheelHub = new Vector3(-20.2, 2.2, 4);
+  addCyl(wheelHub.x, wheelHub.y, wheelHub.z, 0.9, 0.9, 2.2, 'iron', true, 10);
+  const wheelRim = new Mesh(new TorusGeometry(5.2, 0.22, 8, 24), mats.timber);
+  wheelRim.position.copy(wheelHub);
+  wheelRim.rotation.y = Math.PI * 0.5;
+  root.add(wheelRim);
+  // 8 walkable paddles around the wheel
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    const py = wheelHub.y + Math.sin(ang) * 5.2;
+    const pz = wheelHub.z + Math.cos(ang) * 5.2;
+    addBox(wheelHub.x, py, pz, 2.0, 0.35, 1.35, 'timber', true);
+  }
+  // Elevated wooden flume / trough from western ridge into the mill wheel
+  addBeam(-31.5, 8.0, 4, 22.0, 0.55, 1.8, 'timber');
+  addBox(-39, 4.0, 4, 1.2, 8.0, 1.2, 'timber', true);
+  addBox(-32, 4.0, 4, 1.2, 8.0, 1.2, 'timber', true);
+
+  // =========================================================================
+  // ZONE 4 — HILLTOP WINDMILL (x: +30, z: -12, bluff y = +8m)
+  // =========================================================================
+  // Terraced grassy/stone ridge bluff
+  addBox(30, 3.5, -12, 26, 7.0, 24, 'grass', true);
+  addBox(30, 7.5, -12, 18, 1.0, 16, 'grass', true);
+  // Approach terrace steps from north plaza (y = 2.5 -> 8.0)
+  addBox(16, 4.0, -12, 4.5, 3.0, 8.0, 'stone', true);
+  addBox(19.5, 5.25, -12, 3.8, 5.5, 7.5, 'stone', true);
+  // Tapered cylindrical stone Windmill tower (height 16m above bluff: y = 8..24)
+  addCyl(30, 16.0, -12, 3.0, 4.6, 16.0, 'stone', true, 16);
+  // Wrap-around wooden balcony at y = 14.5
+  addBox(30, 14.5, -12, 10.2, 0.5, 10.2, 'timber', true);
+  // Conical roof cap
+  addCyl(30, 25.5, -12, 0.4, 3.5, 3.2, 'terracotta', true, 12);
+  // Bold 4-blade static sail lattice facing -X/-Z toward valley
+  const sailHub = new Vector3(26.4, 21.5, -12);
+  addBox(sailHub.x, sailHub.y, sailHub.z, 1.2, 1.2, 1.2, 'iron', true);
+  addBox(sailHub.x - 0.4, sailHub.y, sailHub.z, 0.35, 13.5, 1.3, 'timber', true);
+  addBox(sailHub.x - 0.4, sailHub.y, sailHub.z, 0.35, 1.3, 13.5, 'timber', true);
+
+  // =========================================================================
+  // ZONE 5 — VICTORIAN CLOCK TOWER (x: 0, z: -30, plaza y = 2.5m, crown y = 38m)
+  // =========================================================================
+  // Flared stone base & arched entry vestibule
+  addBox(0, 6.0, -30, 12.4, 7.0, 12.4, 'stoneDark', true);
+  addBox(-3.6, 4.5, -23.2, 2.2, 4.0, 2.4, 'stoneDark', true);
+  addBox(3.6, 4.5, -23.2, 2.2, 4.0, 2.4, 'stoneDark', true);
+  addBox(0, 6.9, -23.2, 9.6, 1.2, 2.6, 'stone', true);
+
+  // Main tower shaft (y = 9.5 to 38.0)
+  addBox(0, 23.75, -30, 9.4, 28.5, 9.4, 'stone', true);
+
+  // 4 exterior stone buttresses
+  addBox(-5.1, 18.0, -25.0, 1.6, 22.0, 1.6, 'stoneDark', true);
+  addBox(5.1, 18.0, -25.0, 1.6, 22.0, 1.6, 'stoneDark', true);
+  addBox(-5.1, 18.0, -35.0, 1.6, 22.0, 1.6, 'stoneDark', true);
+  addBox(5.1, 18.0, -35.0, 1.6, 22.0, 1.6, 'stoneDark', true);
+
+  // Recessed mid-level ledges (y = 12m, 22m, 30m) for rappelling & pouncing
+  addBox(0, 12.0, -30, 11.4, 0.7, 11.4, 'stoneDark', true);
+  addBox(0, 22.0, -30, 11.2, 0.7, 11.2, 'stoneDark', true);
+  addBox(0, 30.0, -30, 11.0, 0.7, 11.0, 'stoneDark', true);
+
+  // Protruding iron/timber swing cross-beams around the tower & plaza approach
+  addBeam(0, 16.5, -23.5, 13.5, 0.45, 0.45, 'iron');
+  addBeam(0, 26.5, -23.5, 13.0, 0.45, 0.45, 'iron');
+  addBeam(-7.2, 19.0, -30, 4.8, 0.45, 0.45, 'timber');
+  addBeam(7.2, 19.0, -30, 4.8, 0.45, 0.45, 'timber');
+  addLampPost(-10.0, 2.5, -16, 7.6);
+  addLampPost(10.0, 2.5, -16, 7.6);
+
+  // Bold brass-rimmed Clock Face (radius ~3.8m) on south face (+Z toward spawn)
+  const clockCenter = new Vector3(0, 33.8, -25.15);
+  const faceMesh = new Mesh(new CylinderGeometry(3.8, 3.8, 0.25, 24), mats.clockFace);
+  faceMesh.rotation.x = Math.PI * 0.5;
+  faceMesh.position.copy(clockCenter);
+  const rimMesh = new Mesh(new TorusGeometry(3.85, 0.26, 10, 28), mats.brass);
+  rimMesh.position.set(clockCenter.x, clockCenter.y, clockCenter.z + 0.14);
+  const hourHand = new Mesh(new BoxGeometry(0.28, 2.1, 0.16), mats.iron);
+  hourHand.position.set(clockCenter.x - 0.4, clockCenter.y + 0.7, clockCenter.z + 0.22);
+  hourHand.rotation.z = 0.55;
+  const minHand = new Mesh(new BoxGeometry(0.2, 3.0, 0.16), mats.iron);
+  minHand.position.set(clockCenter.x + 0.8, clockCenter.y + 0.9, clockCenter.z + 0.26);
+  minHand.rotation.z = -0.68;
+  root.add(faceMesh, rimMesh, hourHand, minHand);
+
+  // Open belfry crown platform at summit (y = 38m) + corner pillars + spire cap
+  addBox(0, 38.0, -30, 11.4, 0.7, 11.4, 'stoneDark', true);
+  addBox(-4.4, 41.2, -25.6, 1.2, 5.8, 1.2, 'stoneDark', true);
+  addBox(4.4, 41.2, -25.6, 1.2, 5.8, 1.2, 'stoneDark', true);
+  addBox(-4.4, 41.2, -34.4, 1.2, 5.8, 1.2, 'stoneDark', true);
+  addBox(4.4, 41.2, -34.4, 1.2, 5.8, 1.2, 'stoneDark', true);
+  addCyl(0, 46.2, -30, 0.35, 6.2, 4.4, 'terracotta', true, 4);
+
+  const spawnPoint = new Vector3(0, 6.5, 42);
+  const spawnNormal = new Vector3(0, 1, 0);
+
+  return {
+    root,
+    walkables,
+    spawnPoint,
+    spawnNormal,
+    landmarks: {
+      villageSquare: new Vector3(0, 0, 30),
+      stoneBridge: new Vector3(0, 2.5, 4),
+      waterwheelMill: new Vector3(-26, 2.0, 4),
+      hilltopWindmill: new Vector3(30, 8.0, -12),
+      clockTower: new Vector3(0, 2.5, -30),
+    },
+    update() {},
+    setDustDensity() {},
+  };
+}

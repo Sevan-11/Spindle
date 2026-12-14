@@ -20,7 +20,7 @@ import { GrappleSystem } from './abilities/GrappleSystem.js';
 import { SilkSystem } from './abilities/SilkSystem.js';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { FollowCamera } from './camera/FollowCamera.js';
-import { GOAL_ELEVATION } from './config/constants.js';
+import { GOAL_ELEVATION, SPAWN_POSITION } from './config/constants.js';
 import { ImpactParticles } from './fx/ImpactParticles.js';
 import { CollisionWorld } from './physics/CollisionWorld.js';
 import { createMaterialPalette } from './render/materials.js';
@@ -33,11 +33,13 @@ import { Hud } from './ui/Hud.js';
 import { createDebugHud } from './ui/debugHud.js';
 import { buildClockworkTown } from './world/clockworkTown.js';
 import { buildCollectiblesSystem } from './world/collectibles.js';
+import { buildMacroWorld } from './world/macroWorld.js';
 import { buildMechanicsGym } from './world/mechanicsGym.js';
 import { PuzzleSystem } from './world/PuzzleSystem.js';
 
-const ACTIVE_SCENE = 'gym'; // 'gym' | 'town'
-const isGym = ACTIVE_SCENE === 'gym';
+const _params = new URLSearchParams(window.location.search);
+const ACTIVE_SCENE = _params.get('gym') === '1' ? 'gym' : 'macro'; // 'macro' | 'gym' | 'town'
+const isGym = ACTIVE_SCENE === 'gym' || ACTIVE_SCENE === 'macro';
 function bootstrap() {
   document.body.classList.toggle('scene-gym', isGym);
   const s = document.getElementById('game-canvas');
@@ -86,7 +88,12 @@ function bootstrap() {
   const g =
     ACTIVE_SCENE === 'gym'
       ? buildMechanicsGym(r, f, puzzleSystem)
-      : buildClockworkTown(r, d, f);
+      : ACTIVE_SCENE === 'macro'
+        ? buildMacroWorld(r, f, puzzleSystem)
+        : buildClockworkTown(r, d, f);
+  if (g && g.spawnPoint) {
+    SPAWN_POSITION.copy(g.spawnPoint);
+  }
   const v = { resetCheckpoints() {}, update() {} };
   const m = { update() {} };
   if (typeof g.setDustDensity == 'function') {
@@ -202,10 +209,10 @@ function bootstrap() {
   let N = false;
   let q = null;
   collectibles =
-    ACTIVE_SCENE === 'gym'
+    isGym
       ? {
           getCounts: () => ({ clocksRestored: 0, totalClocks: 4, sparksCollected: 0, totalSparks: 24 }),
-          getDistrictAt: () => 'Mechanics Gym',
+          getDistrictAt: () => (ACTIVE_SCENE === 'macro' ? 'Spindle Valley' : 'Mechanics Gym'),
           showIntroBeacon: () => null,
           hideIntroBeacon() {},
           triggerSense: () => null,
