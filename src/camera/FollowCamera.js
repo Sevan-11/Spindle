@@ -427,7 +427,7 @@ export class FollowCamera {
         if ($.length > 0) {
           const U = $[0];
           const dist = U.distance;
-          const Y = Math.max(0.45, dist - 0.25);
+          const Y = Math.max(0.18, dist - 0.25);
           if (Y < y) {
             y = Y;
             if (U.object && (U.object.name === 'gear-body' || U.object.userData?.isGear)) {
@@ -444,16 +444,12 @@ export class FollowCamera {
     } else {
       this.currentDist += (y - this.currentDist) * (1 - Math.exp(-6.2 * t));
     }
-    this.currentDist = Math.max(y < S - 0.05 ? 0.45 : 0.95, this.currentDist);
+    this.currentDist = Math.max(y < S - 0.05 ? 0.18 : 0.95, this.currentDist);
     _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
-    if (y < S - 0.35 && (e.isRappelling || o)) {
-      const cramp = Math.max(0, Math.min(1, (1.6 - this.currentDist) / 0.65));
-      _vec54.addScaledVector(_vec46, 0.28 * cramp).addScaledVector(_vec47, 0.22 * cramp);
-    }
     const R = c || r.y >= 13;
     this._clampToShaft(_vec54, r, R);
-    if (!o || c || i) {
-      // Lock pivot tightly during swings, airtime, and manual orbiting so framing never drifts
+    if (!o || c || i || y < S - 0.08) {
+      // Lock pivot tightly during swings, airtime, manual orbiting, and wall occlusion so camera never lags inside walls
       this.currentPos.copy(_vec54);
       this.currentLookAt.copy(_vec50);
     } else {

@@ -491,9 +491,9 @@ export class PuzzleSystem {
           const dz = b.pos.z - spiderPos.z;
           const hDist = Math.hypot(dx, dz);
           const minDist = b.radius + 0.34;
-          if (hDist > 1e-4 && hDist < minDist) {
-            const nx = dx / hDist;
-            const nz = dz / hDist;
+          if (hDist < minDist) {
+            const nx = hDist > 1e-4 ? dx / hDist : 1;
+            const nz = hDist > 1e-4 ? dz / hDist : 0;
             b.pos.x += nx * (minDist - hDist);
             b.pos.z += nz * (minDist - hDist);
             const pushDot = b.vel.x * nx + b.vel.z * nz;

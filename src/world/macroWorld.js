@@ -210,9 +210,9 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
   addBox(0, -1.0, 34, 112, 2.0, 40, 'stone', true, { noEdgeWrap: true });
   // North Clock Tower plaza slab (z: -54 to -6, top y = 2.5)
   addBox(0, 0.25, -30, 112, 4.5, 48, 'stone', true, { noEdgeWrap: true });
-  // Continuous 140m x 140m valley safety floor / creek bed (top y = -4.0) + sealed Mill bank
+  // Continuous 140m x 140m valley safety floor / creek bed (top y = -4.0) + sealed Mill bank (clear of wheel pit)
   addBox(0, -5.0, 0, 140, 2.0, 140, 'stoneDark', true, { noEdgeWrap: true });
-  addBox(-26, -2.0, 12, 16, 4.0, 16, 'stoneDark', true, { noEdgeWrap: true });
+  addBox(-28, -2.0, 14.5, 12, 4.0, 11, 'stoneDark', true, { noEdgeWrap: true });
   // Translucent Creek Water sheet (visual-only at y = -3.2)
   const waterMesh = new Mesh(new BoxGeometry(110, 0.12, 19.6), mats.water);
   waterMesh.position.set(0, -3.2, 4);
@@ -305,10 +305,10 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
     pad.rotation.x = -ang;
   }
   rotatingPivots.push({ pivot: wheelPivot, axis: 'x', speed: WATERWHEEL_SPEED });
-  // Elevated wooden flume / trough from western ridge into the mill wheel
-  addBeam(-31.5, 8.0, 4, 22.0, 0.55, 1.8, 'timber');
-  addBox(-39, 4.0, 4, 1.2, 8.0, 1.2, 'timber', true);
-  addBox(-32, 4.0, 4, 1.2, 8.0, 1.2, 'timber', true);
+  // Elevated wooden flume / trough from western ridge into the mill wheel (cleanly above top paddle)
+  addBeam(-32.2, 8.45, 4, 20.6, 0.55, 1.8, 'timber');
+  addBox(-39, 4.2, 4, 1.2, 8.0, 1.2, 'timber', true);
+  addBox(-32, 4.2, 4, 1.2, 8.0, 1.2, 'timber', true);
 
   // =========================================================================
   // ZONE 4 — HILLTOP WINDMILL (x: +30, z: -12, bluff y = +8m)
@@ -320,23 +320,23 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
   addCyl(30, 16.0, -12, 3.0, 4.6, 16.0, 'stone', true, 20);
   addBox(30, 14.5, -12, 10.2, 0.5, 10.2, 'timber', true);
   addCyl(30, 25.5, -12, 0.4, 3.5, 3.2, 'terracotta', true, 16);
-  // Axle shaft connecting tower to sail hub with ~1.0m+ blade-to-cone clearance
-  addBox(26.3, 21.5, -12, 1.8, 0.7, 0.7, 'iron', true);
-  // Rotating 4-blade Windmill Sail Assembly around X axle at (25.3, 21.5, -12)
+  // Axle shaft connecting tower to sail hub cleanly clear of cone & balcony
+  addBox(25.8, 21.5, -12, 2.6, 0.7, 0.7, 'iron', true);
+  // Rotating 4-blade Windmill Sail Assembly around X axle at (24.2, 21.5, -12)
   const windmillPivot = new Group();
-  windmillPivot.position.set(25.3, 21.5, -12);
+  windmillPivot.position.set(24.2, 21.5, -12);
   root.add(windmillPivot);
-  addMovingBox(windmillPivot, 0, 0, 0, 1.2, 1.2, 1.2, 'iron');
+  addMovingBox(windmillPivot, 0, 0, 0, 1.1, 1.1, 1.1, 'iron');
   for (let i = 0; i < 4; i++) {
     const ang = (i / 4) * Math.PI * 2;
     const arm = new Group();
     arm.rotation.x = ang;
     windmillPivot.add(arm);
-    // 4 solid walkable segments per blade so rotated AABBs stay tight to the sail
+    // 4 solid walkable segments per blade (max radius ~6.2m, clear of y=14.75 balcony)
     for (let s = 0; s < 4; s++) {
-      const ly = 1.45 + s * 1.6;
-      const wZ = s >= 1 ? 1.55 : 0.85;
-      addMovingBox(arm, -0.35, ly, 0, 0.42, 1.55, wZ, 'timber');
+      const ly = 1.3 + s * 1.42;
+      const wZ = s >= 1 ? 1.5 : 0.85;
+      addMovingBox(arm, -0.35, ly, 0, 0.42, 1.38, wZ, 'timber');
     }
   }
   rotatingPivots.push({ pivot: windmillPivot, axis: 'x', speed: WINDMILL_SPEED });
@@ -360,8 +360,8 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
   addBox(0, 22.0, -30, 11.2, 0.7, 11.2, 'stoneDark', true);
   addBox(0, 30.0, -30, 11.0, 0.7, 11.0, 'stoneDark', true);
 
-  addBeam(0, 16.5, -23.5, 13.5, 0.45, 0.45, 'iron');
-  addBeam(0, 26.5, -23.5, 13.0, 0.45, 0.45, 'iron');
+  addBeam(0, 16.5, -21.8, 13.5, 0.45, 0.45, 'iron');
+  addBeam(0, 26.5, -21.8, 13.0, 0.45, 0.45, 'iron');
   addBeam(-7.2, 19.0, -30, 4.8, 0.45, 0.45, 'timber');
   addBeam(7.2, 19.0, -30, 4.8, 0.45, 0.45, 'timber');
   addLampPost(-10.0, 2.5, -16, 7.6);
@@ -438,7 +438,7 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
     addBox(-8.1, 1.8, 33.4, 3.8, 3.6, 0.5, 'stoneDark', true);
     addBox(-8.1, 1.8, 36.6, 3.8, 3.6, 0.5, 'stoneDark', true);
     addBox(-8.1, 3.6, 35, 3.8, 0.5, 3.7, 'timber', true);
-    const vGate = puzzleSystem.addMovingGate({ x: -6.4, y: 1.65, z: 35, w: 0.4, h: 3.3, d: 2.8 });
+    const vGate = puzzleSystem.addMovingGate({ x: -6.4, y: 1.65, z: 35, w: 0.4, h: 3.3, d: 2.8, openDirection: -1 });
     puzzleSystem.addPullLever({
       x: -10.15,
       y: 5.2,
@@ -460,11 +460,11 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
     addBox(-27.8, 1.8, 17.0, 0.5, 3.6, 3.6, 'stoneDark', true);
     addBox(-24.2, 1.8, 17.0, 0.5, 3.6, 3.6, 'stoneDark', true);
     addBox(-26, 3.6, 17.0, 4.2, 0.5, 3.8, 'timber', true);
-    const mGate = puzzleSystem.addMovingGate({ x: -26, y: 1.65, z: 15.3, w: 3.0, h: 3.3, d: 0.4 });
+    const mGate = puzzleSystem.addMovingGate({ x: -26, y: 1.65, z: 15.3, w: 3.0, h: 3.3, d: 0.4, openDirection: -1 });
     puzzleSystem.addPressurePlate({ x: -31.5, y: 2.5, z: 12.5, width: 1.1, mode: 'latch', targets: [mGate] });
     puzzleSystem.addPhysicsBlock({ x: -24.8, y: 0.7, z: 12.5, size: 0.55 });
     puzzleSystem.addCollectible({ x: -26, y: 0.7, z: 17.2 });
-    puzzleSystem.addCollectible({ x: -28.0, y: 8.98, z: 4.0 });
+    puzzleSystem.addCollectible({ x: -33.5, y: 9.42, z: 4.0 });
 
     // Zone 4 — Hilltop Windmill: 2-Lever Multi-Lock Gate -> Collectible 7 + Overlook Collectible 8
     // Alcove placed cleanly on SE bluff (x: 34.5..38.0, z: -9.3..-5.7), clear of tower cone
@@ -481,6 +481,7 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
       w: 0.4,
       h: 3.3,
       d: 3.1,
+      openDirection: -1,
       requiredTriggers: [wLever1, wLever2],
     });
     puzzleSystem.addCollectible({ x: 36.2, y: 8.7, z: -7.5 });
@@ -489,7 +490,7 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
     puzzleSystem.addCollectible({ x: 36.0, y: 14.0, z: -19.5 });
 
     // Zone 5 — Victorian Clock Tower: Mid-Tower Collectible 9 + Grand Belfry Gate (6) + Crown Collectible 10
-    puzzleSystem.addCollectible({ x: 4.6, y: 23.05, z: -24.8 });
+    puzzleSystem.addCollectible({ x: 0.0, y: 23.05, z: -24.7 });
     addBox(-4.4, 40.0, -30, 0.6, 3.6, 7.6, 'stoneDark', true);
     addBox(4.4, 40.0, -30, 0.6, 3.6, 7.6, 'stoneDark', true);
     addBox(0, 40.0, -34.4, 7.6, 3.6, 0.6, 'stoneDark', true);
