@@ -24,7 +24,7 @@ import {
 
 const _tmpBox3 = new Box3();
 
-export function buildMacroWorld(scene, collisionWorld) {
+export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
   const root = new Group();
   root.name = 'MacroWorld';
   scene.add(root);
@@ -421,6 +421,101 @@ export function buildMacroWorld(scene, collisionWorld) {
   addBox(4.4, 41.2, -34.4, 1.2, 5.8, 1.2, 'stoneDark', true);
   addCyl(0, 46.2, -30, 0.35, 6.2, 4.4, 'terracotta', true, 4);
 
+  // =========================================================================
+  // PHASE 4.3 — WORLD PUZZLES, 10 COLLECTIBLES & BELFRY PROGRESSION
+  // =========================================================================
+  let crownItem = null;
+  let belfryBeaconMat = null;
+  let belfryLanternMat = null;
+
+  if (puzzleSystem) {
+    // Zone 1 — Village Square: Collectible 1 (Sightline) + Lever Gate -> Collectible 2
+    puzzleSystem.addCollectible({ x: 0, y: 8.45, z: 30 });
+    addBox(-9.9, 1.8, 35, 0.5, 3.6, 3.6, 'stoneDark', true);
+    addBox(-8.1, 1.8, 33.4, 3.8, 3.6, 0.5, 'stoneDark', true);
+    addBox(-8.1, 1.8, 36.6, 3.8, 3.6, 0.5, 'stoneDark', true);
+    addBox(-8.1, 3.6, 35, 3.8, 0.5, 3.7, 'timber', true);
+    const vGate = puzzleSystem.addMovingGate({ x: -6.4, y: 1.65, z: 35, w: 0.4, h: 3.3, d: 2.8 });
+    puzzleSystem.addPullLever({
+      x: -10.15,
+      y: 5.2,
+      z: 35,
+      facing: new Vector3(1, 0, 0),
+      targets: [vGate],
+    });
+    puzzleSystem.addCollectible({ x: -8.2, y: 0.85, z: 35 });
+
+    // Zone 2 — Creek Gorge & Stone Bridge: Collectibles 3 & 4
+    puzzleSystem.addCollectible({ x: 0, y: 0.35, z: 7.75 });
+    addBox(3.8, -1.8, 4.0, 1.8, 1.0, 2.2, 'stoneDark', true);
+    puzzleSystem.addCollectible({ x: 3.8, y: -0.5, z: 4.0 });
+
+    // Zone 3 — Waterwheel Mill: Block/Plate Puzzle -> Collectible 5 + Flume Collectible 6
+    addBox(-26, 0.2, 12.5, 6.0, 0.4, 5.0, 'timber', true);
+    addBox(-31.5, 1.25, 12.5, 4.4, 2.5, 4.4, 'stoneDark', true);
+    addBox(-26, 1.8, 18.8, 4.2, 3.6, 0.5, 'stoneDark', true);
+    addBox(-27.8, 1.8, 17.0, 0.5, 3.6, 3.6, 'stoneDark', true);
+    addBox(-24.2, 1.8, 17.0, 0.5, 3.6, 3.6, 'stoneDark', true);
+    addBox(-26, 3.6, 17.0, 4.2, 0.5, 3.8, 'timber', true);
+    const mGate = puzzleSystem.addMovingGate({ x: -26, y: 1.65, z: 15.3, w: 3.0, h: 3.3, d: 0.4 });
+    puzzleSystem.addPressurePlate({ x: -31.5, y: 2.5, z: 12.5, width: 1.1, mode: 'latch', targets: [mGate] });
+    puzzleSystem.addPhysicsBlock({ x: -24.8, y: 0.7, z: 12.5, size: 0.55 });
+    puzzleSystem.addCollectible({ x: -26, y: 0.85, z: 17.2 });
+    puzzleSystem.addCollectible({ x: -28.0, y: 9.1, z: 4.0 });
+
+    // Zone 4 — Hilltop Windmill: 2-Lever Multi-Lock Gate -> Collectible 7 + Overlook Collectible 8
+    addBox(38.6, 9.8, -12, 0.5, 3.6, 3.6, 'stoneDark', true);
+    addBox(36.8, 9.8, -13.8, 3.6, 3.6, 0.5, 'stoneDark', true);
+    addBox(36.8, 9.8, -10.2, 3.6, 3.6, 0.5, 'stoneDark', true);
+    addBox(36.8, 11.6, -12, 3.8, 0.5, 4.0, 'timber', true);
+    const wLever1 = puzzleSystem.addPullLever({ x: 30, y: 9.8, z: -5.2, facing: new Vector3(0, 0, 1) });
+    const wLever2 = puzzleSystem.addPullLever({ x: 35.0, y: 15.2, z: -12, facing: new Vector3(1, 0, 0) });
+    puzzleSystem.addMovingGate({
+      x: 35.1,
+      y: 9.65,
+      z: -12,
+      w: 0.4,
+      h: 3.3,
+      d: 3.0,
+      requiredTriggers: [wLever1, wLever2],
+    });
+    puzzleSystem.addCollectible({ x: 36.8, y: 8.85, z: -12 });
+    addBox(36.0, 10.5, -19.5, 1.2, 5.0, 1.2, 'stoneDark', true);
+    addBox(36.0, 13.0, -19.5, 2.4, 0.6, 2.4, 'timber', true);
+    puzzleSystem.addCollectible({ x: 36.0, y: 14.0, z: -19.5 });
+
+    // Zone 5 — Victorian Clock Tower: Mid-Tower Collectible 9 + Grand Belfry Gate (6) + Crown Collectible 10
+    puzzleSystem.addCollectible({ x: 4.6, y: 23.2, z: -24.8 });
+    addBox(-4.4, 40.0, -30, 0.6, 3.6, 7.6, 'stoneDark', true);
+    addBox(4.4, 40.0, -30, 0.6, 3.6, 7.6, 'stoneDark', true);
+    addBox(0, 40.0, -34.4, 7.6, 3.6, 0.6, 'stoneDark', true);
+    puzzleSystem.addMovingGate({
+      x: 0,
+      y: 40.0,
+      z: -25.6,
+      w: 7.6,
+      h: 3.3,
+      d: 0.4,
+      requiredCollectibles: 6,
+    });
+    addBox(0, 38.7, -30, 1.4, 0.7, 1.4, 'stoneDark', true);
+    crownItem = puzzleSystem.addCollectible({ x: 0, y: 39.9, z: -30 });
+
+    // Spire completion lantern & vertical golden beacon
+    belfryLanternMat = new MeshBasicMaterial({ color: 0xffd56b, transparent: true, opacity: 0.35 });
+    const lantern = new Mesh(new CylinderGeometry(0.45, 0.45, 0.9, 12), belfryLanternMat);
+    lantern.position.set(0, 48.8, -30);
+    belfryBeaconMat = new MeshBasicMaterial({
+      color: 0xffe28a,
+      transparent: true,
+      opacity: 0.06,
+      depthWrite: false,
+    });
+    const beacon = new Mesh(new CylinderGeometry(0.28, 0.75, 22, 12, 1, true), belfryBeaconMat);
+    beacon.position.set(0, 60.0, -30);
+    root.add(lantern, beacon);
+  }
+
   const spawnPoint = new Vector3(0, 6.5, 42);
   const spawnNormal = new Vector3(0, 1, 0);
 
@@ -456,6 +551,12 @@ export function buildMacroWorld(scene, collisionWorld) {
         mp.colBox.maxY = _tmpBox3.max.y;
         mp.colBox.minZ = _tmpBox3.min.z;
         mp.colBox.maxZ = _tmpBox3.max.z;
+      }
+      if (crownItem && belfryBeaconMat && belfryLanternMat) {
+        const targetBeam = crownItem.collected ? 0.42 : 0.06;
+        const targetLantern = crownItem.collected ? 0.95 : 0.35;
+        belfryBeaconMat.opacity += (targetBeam - belfryBeaconMat.opacity) * Math.min(1, stepDt * 4);
+        belfryLanternMat.opacity += (targetLantern - belfryLanternMat.opacity) * Math.min(1, stepDt * 4);
       }
     },
     setDustDensity() {},
