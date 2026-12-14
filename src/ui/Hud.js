@@ -16,6 +16,7 @@ export class Hud {
     onSwingUp: su,
     onWebZip: wz,
     onSenseTap: st,
+    onFocusToggle: ft,
     onOrbitDelta: o,
     onToggleMute: c,
     onPauseTap: l,
@@ -34,6 +35,7 @@ export class Hud {
     this.onSwingUp = su || null;
     this.onWebZip = wz || null;
     this.onSenseTap = st || null;
+    this.onFocusToggle = ft || null;
     this.onOrbitDelta = o;
     this.onToggleMute = c;
     this.onPauseTap = l;
@@ -80,6 +82,27 @@ export class Hud {
     this._collectiblePillEl.textContent = '✦ 0 / 5';
     document.body.appendChild(this._collectiblePillEl);
     this._collectiblePopTimer = null;
+
+    this._focusOverlayEl = document.createElement('div');
+    this._focusOverlayEl.id = 'hunters-focus-vignette';
+    this._focusOverlayEl.style.cssText =
+      'position:fixed;inset:0;pointer-events:none;z-index:9;opacity:0;transition:opacity 0.25s ease;background:radial-gradient(circle at center,rgba(14,20,48,0) 40%,rgba(10,14,38,0.82) 100%);';
+    document.body.appendChild(this._focusOverlayEl);
+
+    this.btnFocus = document.createElement('button');
+    this.btnFocus.id = 'btn-focus';
+    this.btnFocus.type = 'button';
+    this.btnFocus.textContent = 'FOCUS';
+    this.btnFocus.style.cssText =
+      'position:fixed;left:max(18px,env(safe-area-inset-left));top:108px;width:48px;height:48px;border-radius:50%;z-index:16;background:rgba(12,16,24,0.72);border:1.5px solid rgba(92,232,255,0.42);color:#cfefff;font-size:10px;font-weight:700;letter-spacing:0.04em;display:flex;align-items:center;justify-content:center;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;opacity:0;pointer-events:none;transition:opacity 0.18s ease,border-color 0.15s ease,box-shadow 0.15s ease,background 0.15s ease;';
+    this.btnFocus.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    this.btnFocus.addEventListener('pointerdown', (ev) => {
+      if (!this.enabled) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (this.onFocusToggle) this.onFocusToggle();
+    });
+    document.body.appendChild(this.btnFocus);
     this._detectTouchDevice();
     this._stickPointerId = null;
     this._stickCenterX = 0;
@@ -149,6 +172,10 @@ export class Hud {
     }
     if (this._collectiblePillEl) {
       this._collectiblePillEl.style.opacity = t ? '1' : '0';
+    }
+    if (this.btnFocus) {
+      this.btnFocus.style.opacity = t ? '1' : '0';
+      this.btnFocus.style.pointerEvents = t ? 'auto' : 'none';
     }
     if (e) {
       if (this.focusVignetteEl) {
@@ -597,7 +624,8 @@ export class Hud {
             }
           }
         } else if (l === 'KeyQ' && !c.repeat) {
-          window.__SPINDLE__?.spider?.onAnchorQuickTap(window.__SPINDLE__?.camera);
+          c.preventDefault();
+          if (this.onFocusToggle) this.onFocusToggle();
         } else if (l === 'KeyX' && !c.repeat) {
           window.__SPINDLE__?.spider?.cutDragline();
           window.__SPINDLE__?.grappleSystem?.clearAllStrands();
@@ -924,6 +952,17 @@ export class Hud {
         }
         this._collectiblePopTimer = null;
       }, 200);
+    }
+  }
+  setFocusActive(active) {
+    if (this._focusOverlayEl) {
+      this._focusOverlayEl.style.opacity = active ? '0.45' : '0';
+    }
+    if (this.btnFocus) {
+      this.btnFocus.style.borderColor = active ? '#38e8ff' : 'rgba(92,232,255,0.42)';
+      this.btnFocus.style.background = active ? 'rgba(18,52,72,0.88)' : 'rgba(12,16,24,0.72)';
+      this.btnFocus.style.boxShadow = active ? '0 0 12px rgba(56,232,255,0.65)' : 'none';
+      this.btnFocus.style.color = active ? '#ffffff' : '#cfefff';
     }
   }
 }

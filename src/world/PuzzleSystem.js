@@ -61,6 +61,7 @@ export class PuzzleSystem {
     this._pullMeshes = [];
     this._baseInteractables = [];
     this._interactables = [];
+    this._links = [];
 
     // Shared geometries/materials
     this._blockMat = new MeshStandardMaterial({
@@ -119,12 +120,13 @@ export class PuzzleSystem {
       pos: new Vector3(x, y, z),
       vel: new Vector3(),
       grounded: false,
+      interactable: { mesh, type: 'block', isActive: false },
     };
     mesh.userData.puzzleType = 'block';
     mesh.userData.puzzleRef = block;
     this.blocks.push(block);
     this._pullMeshes.push(mesh);
-    this._baseInteractables.push({ mesh, type: 'block' });
+    this._baseInteractables.push(block.interactable);
     return block;
   }
 
@@ -157,9 +159,10 @@ export class PuzzleSystem {
       mode,
       active: false,
       targets: [],
+      interactable: { mesh: pad, type: 'plate', isActive: false },
     };
     this.plates.push(plate);
-    this._baseInteractables.push({ mesh: pad, type: 'plate' });
+    this._baseInteractables.push(plate.interactable);
     for (let i = 0; i < targets.length; i++) {
       this.link(plate, targets[i]);
     }
@@ -214,12 +217,13 @@ export class PuzzleSystem {
       active: false,
       animT: 0,
       targets: [],
+      interactable: { mesh: ring, type: 'lever', isActive: false },
     };
     hitMesh.userData.puzzleType = 'lever';
     hitMesh.userData.puzzleRef = lever;
     this.levers.push(lever);
     this._pullMeshes.push(hitMesh);
-    this._baseInteractables.push({ mesh: ring, type: 'lever' });
+    this._baseInteractables.push(lever.interactable);
     for (let i = 0; i < targets.length; i++) {
       this.link(lever, targets[i]);
     }
@@ -296,6 +300,7 @@ export class PuzzleSystem {
       requiredTriggers: requiredTriggers && requiredTriggers.length > 0 ? requiredTriggers : null,
       requiredCollectibles: requiredCollectibles > 0 ? requiredCollectibles : 0,
       pips,
+      interactable: { mesh, type: 'gate', isActive: false },
     };
     if (gate.requiredTriggers) {
       for (let i = 0; i < gate.requiredTriggers.length; i++) {
@@ -303,7 +308,7 @@ export class PuzzleSystem {
       }
     }
     this.gates.push(gate);
-    this._baseInteractables.push({ mesh, type: 'gate' });
+    this._baseInteractables.push(gate.interactable);
     return gate;
   }
 
@@ -340,7 +345,7 @@ export class PuzzleSystem {
       collected: false,
       popTimer: 0,
       phase: this.collectibles.length * 1.1,
-      interactable: { mesh: orb, type: 'collectible' },
+      interactable: { mesh: orb, type: 'collectible', isActive: false },
     };
     this.collectibles.push(item);
     return item;
@@ -352,6 +357,25 @@ export class PuzzleSystem {
     if (target.sources && !target.sources.includes(trigger)) {
       target.sources.push(trigger);
     }
+    if (target.type === 'gate' && trigger.mesh && target.mesh) {
+      for (let i = 0; i < this._links.length; i++) {
+        if (this._links[i].trigger === trigger && this._links[i].gate === target) return;
+      }
+      this._links.push({
+        trigger,
+        gate: target,
+        fromMesh: trigger.mesh,
+        toMesh: target.mesh,
+        isActive: !!trigger.active,
+      });
+    }
+  }
+
+  getLinks() {
+    for (let i = 0; i < this._links.length; i++) {
+      this._links[i].isActive = !!this._links[i].trigger.active;
+    }
+    return this._links;
   }
 
   getInteractables() {
@@ -587,6 +611,7 @@ export class PuzzleSystem {
         }
       }
       p.active = p.mode === 'latch' ? p.active || weighted : weighted;
+      p.interactable.isActive = p.active;
       const targetY = p.active ? 0.015 : 0.05;
       p.mesh.position.y += (targetY - p.mesh.position.y) * Math.min(1, stepDt * 16);
       p.padMat.color.setHex(p.active ? 0x2ee59d : 0xb87344);
@@ -596,6 +621,7 @@ export class PuzzleSystem {
     // 3. Update Silk-Pull Levers
     for (let i = 0; i < this.levers.length; i++) {
       const l = this.levers[i];
+      l.interactable.isActive = l.active;
       const goal = l.active ? 1 : 0;
       l.animT += (goal - l.animT) * Math.min(1, stepDt * 14);
       l.pivot.rotation.x = -0.55 + l.animT * 1.1;
@@ -629,6 +655,7 @@ export class PuzzleSystem {
           }
         }
       }
+      g.interactable.isActive = shouldOpen;
       const goal = shouldOpen ? 1 : 0;
       const delta = Math.min(1, stepDt * 2.2);
       g.openT =

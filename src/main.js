@@ -15,6 +15,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { FocusSystem } from './abilities/FocusSystem.js';
 import { GrappleSystem } from './abilities/GrappleSystem.js';
 import { SilkSystem } from './abilities/SilkSystem.js';
 import { AudioEngine } from './audio/AudioEngine.js';
@@ -97,6 +98,7 @@ function bootstrap() {
   const S = new FocusPounce(r, f);
   const y = new SilkSystem(r, d, f);
   const _ = new GrappleSystem(r, d, f);
+  const focusSystem = new FocusSystem(r);
   const C = new SpiderController(p, f, S, y, _);
   C.puzzleSystem = puzzleSystem;
   const E = new AudioEngine();
@@ -247,6 +249,8 @@ function bootstrap() {
     onReset: () => {
       C.reset();
       puzzleSystem.reset();
+      focusSystem.reset();
+      $.setFocusActive(false);
       $.clearInputs();
       b.snapToStart(C.pos, C.surfaceNormal, C.forward);
     },
@@ -266,6 +270,10 @@ function bootstrap() {
     onSwingDown: () => C.beginSwing(),
     onSwingUp: () => C.endSwing(),
     onWebZip: () => C.triggerWebZip(),
+    onFocusToggle: () => {
+      const on = focusSystem.toggle(C.pos);
+      $.setFocusActive(on);
+    },
     onSenseTap: () => {
       if (isGym) return;
       wanderIdleSec = 0;
@@ -307,6 +315,8 @@ function bootstrap() {
   const B = () => {
     C.reset();
     puzzleSystem.reset();
+    focusSystem.reset();
+    $.setFocusActive(false);
     v.resetCheckpoints();
     x = 0;
     $.clearInputs();
@@ -526,6 +536,7 @@ function bootstrap() {
       D.update(I, C.pos);
       C.update(rawDt, I, $.input, b);
       puzzleSystem.update(I, C.pos, _);
+      focusSystem.update(I, C.pos, puzzleSystem, o);
       R.update(rawDt);
       b.update(rawDt, C, S, $.isOrbiting);
       const O = f.pendulumHazard;
