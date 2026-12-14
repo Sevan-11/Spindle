@@ -289,6 +289,10 @@ function bootstrap() {
   $.setTouchLayout(e.get('touchLayout'));
   $.setGameplayVisible(false);
   $.setEnabled(false);
+  $.setCollectibleCount(puzzleSystem.collectedCount, puzzleSystem.collectibles.length, false);
+  puzzleSystem.onCollect = (collected, total) => {
+    $.setCollectibleCount(collected, total, collected > 0);
+  };
   E._onMuteSync = (X) => $.setMutedState(X);
   const U = document.getElementById('game-root');
   const Y = () => {

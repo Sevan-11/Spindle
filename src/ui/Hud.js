@@ -73,6 +73,13 @@ export class Hud {
     this.btnSilk = document.getElementById('btn-silk');
     this.btnSwing = document.getElementById('btn-swing');
     this.silkDots = Array.from(document.querySelectorAll('#silk-dots .silk-dot'));
+    this._collectiblePillEl = document.createElement('div');
+    this._collectiblePillEl.id = 'hud-collectible-pill';
+    this._collectiblePillEl.style.cssText =
+      'position:fixed;top:max(58px,calc(env(safe-area-inset-top) + 52px));left:50%;transform:translateX(-50%) scale(1);z-index:12;pointer-events:none;background:rgba(12,16,24,0.72);border:1px solid rgba(255,214,120,0.38);border-radius:999px;padding:4px 12px;font-size:13px;font-weight:700;color:#ffe28a;letter-spacing:0.04em;transition:transform 0.2s ease,opacity 0.18s ease;opacity:0;';
+    this._collectiblePillEl.textContent = '✦ 0 / 5';
+    document.body.appendChild(this._collectiblePillEl);
+    this._collectiblePopTimer = null;
     this._detectTouchDevice();
     this._stickPointerId = null;
     this._stickCenterX = 0;
@@ -139,6 +146,9 @@ export class Hud {
     }
     if (this.desktopHintsEl) {
       this.desktopHintsEl.classList.toggle('is-hidden', e);
+    }
+    if (this._collectiblePillEl) {
+      this._collectiblePillEl.style.opacity = t ? '1' : '0';
     }
     if (e) {
       if (this.focusVignetteEl) {
@@ -900,6 +910,20 @@ export class Hud {
     this.setRollComfort(o);
     for (let d = 0; d < this.silkDots.length; d++) {
       this.silkDots[d].classList.toggle('is-filled', d < n);
+    }
+  }
+  setCollectibleCount(collected, total, animate = false) {
+    if (!this._collectiblePillEl) return;
+    this._collectiblePillEl.textContent = `✦ ${collected} / ${total}`;
+    if (animate) {
+      this._collectiblePillEl.style.transform = 'translateX(-50%) scale(1.22)';
+      if (this._collectiblePopTimer) clearTimeout(this._collectiblePopTimer);
+      this._collectiblePopTimer = setTimeout(() => {
+        if (this._collectiblePillEl) {
+          this._collectiblePillEl.style.transform = 'translateX(-50%) scale(1)';
+        }
+        this._collectiblePopTimer = null;
+      }, 200);
     }
   }
 }

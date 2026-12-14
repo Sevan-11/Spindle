@@ -5,6 +5,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  OctahedronGeometry,
   Quaternion,
   Raycaster,
   SphereGeometry,
@@ -19,6 +20,10 @@ import {
   BLOCK_PULL_UP_LIFT,
   BLOCK_PUSH_SPEED,
   BRIDGE_COLLIDER_WIDTH,
+  COLLECTIBLE_BOB_AMP,
+  COLLECTIBLE_BOB_SPEED,
+  COLLECTIBLE_RADIUS,
+  COLLECTIBLE_SPIN_SPEED,
   PUZZLE_PULL_RANGE,
 } from '../config/constants.js';
 
@@ -49,7 +54,12 @@ export class PuzzleSystem {
     this.plates = [];
     this.levers = [];
     this.gates = [];
+    this.collectibles = [];
+    this.collectedCount = 0;
+    this.onCollect = null;
+    this._time = 0;
     this._pullMeshes = [];
+    this._baseInteractables = [];
     this._interactables = [];
 
     // Shared geometries/materials
@@ -73,6 +83,11 @@ export class PuzzleSystem {
       roughness: 0.58,
       metalness: 0.42,
     });
+    this._collectibleOrbGeo = new SphereGeometry(0.22, 12, 10);
+    this._collectibleHaloGeo = new TorusGeometry(0.32, 0.025, 6, 18);
+    this._pipGeo = new OctahedronGeometry(0.11, 0);
+    this._pipDimMat = new MeshBasicMaterial({ color: 0xb87344 });
+    this._pipLitMat = new MeshBasicMaterial({ color: 0x2ee59d });
 
     // Temporary pull silk flash thread (~0.22s, delicate 0.022m diameter)
     const flashGeo = new CylinderGeometry(0.011, 0.011, 1, 6, 1, true);
@@ -109,7 +124,7 @@ export class PuzzleSystem {
     mesh.userData.puzzleRef = block;
     this.blocks.push(block);
     this._pullMeshes.push(mesh);
-    this._interactables.push({ mesh, type: 'block' });
+    this._baseInteractables.push({ mesh, type: 'block' });
     return block;
   }
 
@@ -144,7 +159,7 @@ export class PuzzleSystem {
       targets: [],
     };
     this.plates.push(plate);
-    this._interactables.push({ mesh: pad, type: 'plate' });
+    this._baseInteractables.push({ mesh: pad, type: 'plate' });
     for (let i = 0; i < targets.length; i++) {
       this.link(plate, targets[i]);
     }
@@ -204,14 +219,24 @@ export class PuzzleSystem {
     hitMesh.userData.puzzleRef = lever;
     this.levers.push(lever);
     this._pullMeshes.push(hitMesh);
-    this._interactables.push({ mesh: ring, type: 'lever' });
+    this._baseInteractables.push({ mesh: ring, type: 'lever' });
     for (let i = 0; i < targets.length; i++) {
       this.link(lever, targets[i]);
     }
     return lever;
   }
 
-  addMovingGate({ x, y, z, w, h, d, openOffsetY = null }) {
+  addMovingGate({
+    x,
+    y,
+    z,
+    w,
+    h,
+    d,
+    openOffsetY = null,
+    requiredTriggers = null,
+    requiredCollectibles = 0,
+  }) {
     const mesh = new Mesh(new BoxGeometry(w, h, d), this._gateMat);
     mesh.position.set(x, y, z);
 
@@ -234,6 +259,30 @@ export class PuzzleSystem {
     const collider = this.collisionWorld.addBox(boxObj) || boxObj;
     this.collisionWorld.cameraOccluders.push(mesh);
 
+    const pips = [];
+    const pipCount =
+      requiredTriggers && requiredTriggers.length > 1
+        ? requiredTriggers.length
+        : requiredCollectibles > 0
+          ? requiredCollectibles
+          : 0;
+    if (pipCount > 0) {
+      const alongX = w >= d;
+      const span = Math.min((alongX ? w : d) * 0.72, pipCount * 0.52);
+      const frameY = y + h * 0.5 + 0.18;
+      for (let i = 0; i < pipCount; i++) {
+        const t = pipCount === 1 ? 0 : i / (pipCount - 1) - 0.5;
+        const pip = new Mesh(this._pipGeo, this._pipDimMat);
+        pip.position.set(
+          x + (alongX ? t * span : 0),
+          frameY,
+          z + (alongX ? 0 : t * span),
+        );
+        this.root.add(pip);
+        pips.push(pip);
+      }
+    }
+
     const gate = {
       type: 'gate',
       mesh,
@@ -244,10 +293,57 @@ export class PuzzleSystem {
       openOffsetY: openOffsetY !== null ? openOffsetY : h + 0.25,
       openT: 0,
       sources: [],
+      requiredTriggers: requiredTriggers && requiredTriggers.length > 0 ? requiredTriggers : null,
+      requiredCollectibles: requiredCollectibles > 0 ? requiredCollectibles : 0,
+      pips,
     };
+    if (gate.requiredTriggers) {
+      for (let i = 0; i < gate.requiredTriggers.length; i++) {
+        this.link(gate.requiredTriggers[i], gate);
+      }
+    }
     this.gates.push(gate);
-    this._interactables.push({ mesh, type: 'gate' });
+    this._baseInteractables.push({ mesh, type: 'gate' });
     return gate;
+  }
+
+  addCollectible({ x, y, z }) {
+    const group = new Group();
+    group.position.set(x, y, z);
+    const orbMat = new MeshStandardMaterial({
+      color: 0xf7b93e,
+      emissive: 0x995a00,
+      roughness: 0.25,
+      metalness: 0.35,
+      transparent: true,
+      opacity: 1,
+    });
+    const orb = new Mesh(this._collectibleOrbGeo, orbMat);
+    const haloMat = new MeshBasicMaterial({
+      color: 0xffe28a,
+      transparent: true,
+      opacity: 0.55,
+    });
+    const halo = new Mesh(this._collectibleHaloGeo, haloMat);
+    halo.rotation.x = Math.PI * 0.35;
+    group.add(orb, halo);
+    this.root.add(group);
+
+    const item = {
+      type: 'collectible',
+      group,
+      orb,
+      halo,
+      orbMat,
+      haloMat,
+      basePos: new Vector3(x, y, z),
+      collected: false,
+      popTimer: 0,
+      phase: this.collectibles.length * 1.1,
+      interactable: { mesh: orb, type: 'collectible' },
+    };
+    this.collectibles.push(item);
+    return item;
   }
 
   link(trigger, target) {
@@ -259,6 +355,15 @@ export class PuzzleSystem {
   }
 
   getInteractables() {
+    this._interactables.length = 0;
+    for (let i = 0; i < this._baseInteractables.length; i++) {
+      this._interactables.push(this._baseInteractables[i]);
+    }
+    for (let i = 0; i < this.collectibles.length; i++) {
+      if (!this.collectibles[i].collected) {
+        this._interactables.push(this.collectibles[i].interactable);
+      }
+    }
     return this._interactables;
   }
 
@@ -502,10 +607,26 @@ export class PuzzleSystem {
     for (let i = 0; i < this.gates.length; i++) {
       const g = this.gates[i];
       let shouldOpen = false;
-      for (let s = 0; s < g.sources.length; s++) {
-        if (g.sources[s].active) {
-          shouldOpen = true;
-          break;
+      if (g.requiredCollectibles > 0) {
+        shouldOpen = this.collectedCount >= g.requiredCollectibles;
+        for (let k = 0; k < g.pips.length; k++) {
+          g.pips[k].material = k < this.collectedCount ? this._pipLitMat : this._pipDimMat;
+        }
+      } else if (g.requiredTriggers) {
+        shouldOpen = true;
+        for (let k = 0; k < g.requiredTriggers.length; k++) {
+          const ok = !!g.requiredTriggers[k].active;
+          if (!ok) shouldOpen = false;
+          if (g.pips[k]) {
+            g.pips[k].material = ok ? this._pipLitMat : this._pipDimMat;
+          }
+        }
+      } else {
+        for (let s = 0; s < g.sources.length; s++) {
+          if (g.sources[s].active) {
+            shouldOpen = true;
+            break;
+          }
         }
       }
       const goal = shouldOpen ? 1 : 0;
@@ -520,11 +641,41 @@ export class PuzzleSystem {
       g.collider.maxY = curY + g.halfH;
       g.stripMat.color.setHex(shouldOpen ? 0x2ee59d : 0xc8643a);
     }
+
+    // 5. Update Collectibles
+    this._time += stepDt;
+    for (let i = 0; i < this.collectibles.length; i++) {
+      const c = this.collectibles[i];
+      if (!c.collected) {
+        c.group.position.y =
+          c.basePos.y + Math.sin(this._time * COLLECTIBLE_BOB_SPEED + c.phase) * COLLECTIBLE_BOB_AMP;
+        c.orb.rotation.y += COLLECTIBLE_SPIN_SPEED * stepDt;
+        c.halo.rotation.z += COLLECTIBLE_SPIN_SPEED * 0.8 * stepDt;
+        if (spiderPos && spiderPos.distanceTo(c.basePos) <= COLLECTIBLE_RADIUS) {
+          c.collected = true;
+          c.popTimer = 0.25;
+          this.collectedCount += 1;
+          if (this.onCollect) {
+            this.onCollect(this.collectedCount, this.collectibles.length);
+          }
+        }
+      } else if (c.popTimer > 0) {
+        c.popTimer = Math.max(0, c.popTimer - stepDt);
+        const p = 1 - c.popTimer / 0.25;
+        c.group.scale.setScalar(1 + p * 0.9);
+        c.orbMat.opacity = 1 - p;
+        c.haloMat.opacity = 0.55 * (1 - p);
+        if (c.popTimer === 0) {
+          c.group.visible = false;
+        }
+      }
+    }
   }
 
   reset() {
     this._flashTimer = 0;
     this._flashMesh.visible = false;
+    this.collectedCount = 0;
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i];
       b.pos.copy(b.spawnPos);
@@ -545,6 +696,22 @@ export class PuzzleSystem {
       g.mesh.position.y = g.closedY;
       g.collider.minY = g.closedY - g.halfH;
       g.collider.maxY = g.closedY + g.halfH;
+      for (let k = 0; k < g.pips.length; k++) {
+        g.pips[k].material = this._pipDimMat;
+      }
+    }
+    for (let i = 0; i < this.collectibles.length; i++) {
+      const c = this.collectibles[i];
+      c.collected = false;
+      c.popTimer = 0;
+      c.group.visible = true;
+      c.group.scale.setScalar(1);
+      c.group.position.copy(c.basePos);
+      c.orbMat.opacity = 1;
+      c.haloMat.opacity = 0.55;
+    }
+    if (this.onCollect) {
+      this.onCollect(0, this.collectibles.length);
     }
   }
 }

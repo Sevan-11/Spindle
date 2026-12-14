@@ -35,3 +35,7 @@ export const BLOCK_PULL_UP_LIFT = 3.2;
 export const BLOCK_PUSH_SPEED = 3.2;
 export const BLOCK_GRAVITY = 22;
 export const BLOCK_FRICTION = 7.5;
+export const COLLECTIBLE_RADIUS = 0.85;
+export const COLLECTIBLE_BOB_SPEED = 2.4;
+export const COLLECTIBLE_BOB_AMP = 0.14;
+export const COLLECTIBLE_SPIN_SPEED = 1.6;

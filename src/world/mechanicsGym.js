@@ -156,6 +156,29 @@ export function buildMechanicsGym(scene, collisionWorld, puzzleSystem = null) {
       facing: new Vector3(1, 0, 0),
       targets: [gate2],
     });
+
+    // Gate 3: Progression Gate (requires 3 collectibles) + victory alcove & pedestal
+    addBlock(-13.3, 1.8, 25.2, 0.6, 3.6, 3.4, 0x66778a);
+    addBlock(-9.7, 1.8, 25.2, 0.6, 3.6, 3.4, 0x66778a);
+    addBlock(-11.5, 1.8, 26.9, 4.2, 3.6, 0.5, 0x66778a);
+    addBlock(-11.5, 3.6, 25.2, 4.2, 0.5, 3.8, 0x5c6d80);
+    addBlock(-11.5, 0.35, 25.4, 1.2, 0.7, 1.2, 0xf1c40f);
+    puzzleSystem.addMovingGate({
+      x: -11.5,
+      y: 1.65,
+      z: 23.6,
+      w: 3.0,
+      h: 3.3,
+      d: 0.4,
+      requiredCollectibles: 3,
+    });
+
+    // 5 Collectibles across Stations A-D
+    puzzleSystem.addCollectible({ x: -22.2, y: 0.85, z: 14.0 }); // 1. Gate 1 alcove
+    puzzleSystem.addCollectible({ x: -18.5, y: 0.85, z: 19.6 }); // 2. Gate 2 alcove
+    puzzleSystem.addCollectible({ x: 25.0, y: 11.85, z: 16.0 }); // 3. Station B high beam
+    puzzleSystem.addCollectible({ x: 0.0, y: 7.35, z: 32.1 });   // 4. Station C recessed ledge
+    puzzleSystem.addCollectible({ x: 0.0, y: 3.35, z: -4.0 });   // 5. Station A ceiling overhang
   }
 
   // Station E (Northwest): 3 untagged placeholder meshes (gold sphere, cyan doorframe, red pad)
