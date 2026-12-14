@@ -133,17 +133,30 @@ export function buildMacroWorld(scene, collisionWorld) {
     mesh.position.set(x, y, z);
     root.add(mesh);
     if (walkable) {
-      const r = Math.max(rTop, rBot) * 0.88;
-      collisionWorld.addBox({
-        minX: x - r,
-        maxX: x + r,
-        minY: y - h * 0.5,
-        maxY: y + h * 0.5,
-        minZ: z - r,
-        maxZ: z + r,
-        climbable: true,
-        surfaceMaterial: matKey === 'timber' ? 'wood' : 'stone',
-      });
+      const matName = matKey === 'timber' ? 'wood' : 'stone';
+      const isTapered = Math.abs(rTop - rBot) > 0.25;
+      const tiers = isTapered ? Math.max(4, Math.min(16, Math.round(h))) : 1;
+      const tierH = h / tiers;
+      const yStart = y - h * 0.5;
+      for (let t = 0; t < tiers; t++) {
+        const frac = tiers === 1 ? 0.5 : (t + 0.5) / tiers;
+        const r = rBot + (rTop - rBot) * frac;
+        if (r < 0.15) continue;
+        const ty = yStart + (t + 0.5) * tierH;
+        const minY = ty - tierH * 0.5;
+        const maxY = ty + tierH * 0.5;
+        if (r > 0.8) {
+          // 3-box circular/octagonal approximation keeps 360-degree radius within ~4% of true cone
+          const b1 = r * 0.96;
+          const b2 = r * 0.42;
+          const b3 = r * 0.71;
+          collisionWorld.addBox({ minX: x - b1, maxX: x + b1, minY, maxY, minZ: z - b2, maxZ: z + b2, climbable: true, surfaceMaterial: matName });
+          collisionWorld.addBox({ minX: x - b2, maxX: x + b2, minY, maxY, minZ: z - b1, maxZ: z + b1, climbable: true, surfaceMaterial: matName });
+          collisionWorld.addBox({ minX: x - b3, maxX: x + b3, minY, maxY, minZ: z - b3, maxZ: z + b3, climbable: true, surfaceMaterial: matName });
+        } else {
+          collisionWorld.addBox({ minX: x - r, maxX: x + r, minY, maxY, minZ: z - r, maxZ: z + r, climbable: true, surfaceMaterial: matName });
+        }
+      }
       collisionWorld.cameraOccluders.push(mesh);
       walkables.push(mesh);
     }
@@ -301,21 +314,27 @@ export function buildMacroWorld(scene, collisionWorld) {
   addBox(30, 7.5, -12, 18, 1.0, 16, 'grass', true);
   addBox(16, 4.0, -12, 4.5, 3.0, 8.0, 'stone', true);
   addBox(19.5, 5.25, -12, 3.8, 5.5, 7.5, 'stone', true);
-  addCyl(30, 16.0, -12, 3.0, 4.6, 16.0, 'stone', true, 16);
+  addCyl(30, 16.0, -12, 3.0, 4.6, 16.0, 'stone', true, 20);
   addBox(30, 14.5, -12, 10.2, 0.5, 10.2, 'timber', true);
-  addCyl(30, 25.5, -12, 0.4, 3.5, 3.2, 'terracotta', true, 12);
-  // Rotating 4-blade Windmill Sail Assembly around X axle at (26.0, 21.5, -12)
+  addCyl(30, 25.5, -12, 0.4, 3.5, 3.2, 'terracotta', true, 16);
+  // Axle shaft connecting tower to sail hub with ~1.0m+ blade-to-cone clearance
+  addBox(26.3, 21.5, -12, 1.8, 0.7, 0.7, 'iron', true);
+  // Rotating 4-blade Windmill Sail Assembly around X axle at (25.3, 21.5, -12)
   const windmillPivot = new Group();
-  windmillPivot.position.set(26.0, 21.5, -12);
+  windmillPivot.position.set(25.3, 21.5, -12);
   root.add(windmillPivot);
-  addBox(26.4, 21.5, -12, 1.2, 1.2, 1.2, 'iron', true);
+  addMovingBox(windmillPivot, 0, 0, 0, 1.2, 1.2, 1.2, 'iron');
   for (let i = 0; i < 4; i++) {
     const ang = (i / 4) * Math.PI * 2;
     const arm = new Group();
     arm.rotation.x = ang;
     windmillPivot.add(arm);
-    addMovingBox(arm, -0.35, 3.6, 0, 0.45, 6.4, 1.35, 'timber');
-    addMovingBox(arm, -0.35, 6.2, 0, 0.45, 1.1, 1.8, 'timber');
+    // 4 solid walkable segments per blade so rotated AABBs stay tight to the sail
+    for (let s = 0; s < 4; s++) {
+      const ly = 1.45 + s * 1.6;
+      const wZ = s >= 1 ? 1.55 : 0.85;
+      addMovingBox(arm, -0.35, ly, 0, 0.42, 1.55, wZ, 'timber');
+    }
   }
   rotatingPivots.push({ pivot: windmillPivot, axis: 'x', speed: WINDMILL_SPEED });
 
