@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   CanvasTexture,
   CylinderGeometry,
@@ -7,6 +8,7 @@ import {
   Fog,
   Group,
   HemisphereLight,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -14,6 +16,13 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
+import {
+  CLOCK_GEAR_SPEED,
+  WATERWHEEL_SPEED,
+  WINDMILL_SPEED,
+} from '../config/constants.js';
+
+const _tmpBox3 = new Box3();
 
 export function buildMacroWorld(scene, collisionWorld) {
   const root = new Group();
@@ -68,6 +77,34 @@ export function buildMacroWorld(scene, collisionWorld) {
   };
 
   const walkables = [];
+  const movingParts = [];
+  const rotatingPivots = [];
+
+  function addMovingBox(parent, lx, ly, lz, w, h, d, matKey = 'timber') {
+    const mesh = new Mesh(new BoxGeometry(w, h, d), mats[matKey] || mats.timber);
+    mesh.position.set(lx, ly, lz);
+    mesh.userData.isMovingSurface = true;
+    mesh.userData.prevMatrixWorld = new Matrix4();
+    parent.add(mesh);
+    parent.updateMatrixWorld(true);
+    mesh.userData.prevMatrixWorld.copy(mesh.matrixWorld);
+    _tmpBox3.setFromObject(mesh);
+    const colBox = collisionWorld.addBox({
+      minX: _tmpBox3.min.x,
+      maxX: _tmpBox3.max.x,
+      minY: _tmpBox3.min.y,
+      maxY: _tmpBox3.max.y,
+      minZ: _tmpBox3.min.z,
+      maxZ: _tmpBox3.max.z,
+      climbable: true,
+      surfaceMaterial: matKey === 'brass' ? 'brass' : 'wood',
+      mesh,
+    });
+    collisionWorld.cameraOccluders.push(mesh);
+    walkables.push(mesh);
+    movingParts.push({ mesh, colBox });
+    return mesh;
+  }
 
   function addBox(x, y, z, w, h, d, matKey = 'stone', walkable = true, boxOpts = null) {
     const mesh = new Mesh(new BoxGeometry(w, h, d), mats[matKey] || mats.stone);
@@ -233,24 +270,25 @@ export function buildMacroWorld(scene, collisionWorld) {
   // =========================================================================
   // ZONE 3 — WATERWHEEL MILL (x: -26, z: +4)
   // =========================================================================
-  // Multi-tiered mill house set into west creek bank
   addBox(-26, 2.0, 4, 9.0, 12.0, 10.0, 'stone', true);
   addBox(-26.5, 9.5, 4, 7.6, 3.6, 8.4, 'plaster', true);
   addGableRoof(-26.5, 11.3, 4, 7.6, 8.4, 2.4, 'terracotta');
-  // Large static framed waterwheel (radius ~5.5m) centered at (-20.2, 2.2, 4)
-  const wheelHub = new Vector3(-20.2, 2.2, 4);
-  addCyl(wheelHub.x, wheelHub.y, wheelHub.z, 0.9, 0.9, 2.2, 'iron', true, 10);
+  // Rotating Waterwheel (radius ~5.5m) around X axle at (-20.2, 2.2, 4)
+  const wheelPivot = new Group();
+  wheelPivot.position.set(-20.2, 2.2, 4);
+  root.add(wheelPivot);
+  addCyl(-20.2, 2.2, 4, 0.9, 0.9, 2.2, 'iron', true, 10);
   const wheelRim = new Mesh(new TorusGeometry(5.2, 0.22, 8, 24), mats.timber);
-  wheelRim.position.copy(wheelHub);
   wheelRim.rotation.y = Math.PI * 0.5;
-  root.add(wheelRim);
-  // 8 walkable paddles around the wheel
+  wheelPivot.add(wheelRim);
   for (let i = 0; i < 8; i++) {
     const ang = (i / 8) * Math.PI * 2;
-    const py = wheelHub.y + Math.sin(ang) * 5.2;
-    const pz = wheelHub.z + Math.cos(ang) * 5.2;
-    addBox(wheelHub.x, py, pz, 2.0, 0.35, 1.35, 'timber', true);
+    const py = Math.sin(ang) * 5.2;
+    const pz = Math.cos(ang) * 5.2;
+    const pad = addMovingBox(wheelPivot, 0, py, pz, 2.2, 0.4, 1.45, 'timber');
+    pad.rotation.x = -ang;
   }
+  rotatingPivots.push({ pivot: wheelPivot, axis: 'x', speed: WATERWHEEL_SPEED });
   // Elevated wooden flume / trough from western ridge into the mill wheel
   addBeam(-31.5, 8.0, 4, 22.0, 0.55, 1.8, 'timber');
   addBox(-39, 4.0, 4, 1.2, 8.0, 1.2, 'timber', true);
@@ -259,48 +297,47 @@ export function buildMacroWorld(scene, collisionWorld) {
   // =========================================================================
   // ZONE 4 — HILLTOP WINDMILL (x: +30, z: -12, bluff y = +8m)
   // =========================================================================
-  // Terraced grassy/stone ridge bluff
   addBox(30, 3.5, -12, 26, 7.0, 24, 'grass', true);
   addBox(30, 7.5, -12, 18, 1.0, 16, 'grass', true);
-  // Approach terrace steps from north plaza (y = 2.5 -> 8.0)
   addBox(16, 4.0, -12, 4.5, 3.0, 8.0, 'stone', true);
   addBox(19.5, 5.25, -12, 3.8, 5.5, 7.5, 'stone', true);
-  // Tapered cylindrical stone Windmill tower (height 16m above bluff: y = 8..24)
   addCyl(30, 16.0, -12, 3.0, 4.6, 16.0, 'stone', true, 16);
-  // Wrap-around wooden balcony at y = 14.5
   addBox(30, 14.5, -12, 10.2, 0.5, 10.2, 'timber', true);
-  // Conical roof cap
   addCyl(30, 25.5, -12, 0.4, 3.5, 3.2, 'terracotta', true, 12);
-  // Bold 4-blade static sail lattice facing -X/-Z toward valley
-  const sailHub = new Vector3(26.4, 21.5, -12);
-  addBox(sailHub.x, sailHub.y, sailHub.z, 1.2, 1.2, 1.2, 'iron', true);
-  addBox(sailHub.x - 0.4, sailHub.y, sailHub.z, 0.35, 13.5, 1.3, 'timber', true);
-  addBox(sailHub.x - 0.4, sailHub.y, sailHub.z, 0.35, 1.3, 13.5, 'timber', true);
+  // Rotating 4-blade Windmill Sail Assembly around X axle at (26.0, 21.5, -12)
+  const windmillPivot = new Group();
+  windmillPivot.position.set(26.0, 21.5, -12);
+  root.add(windmillPivot);
+  addBox(26.4, 21.5, -12, 1.2, 1.2, 1.2, 'iron', true);
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2;
+    const arm = new Group();
+    arm.rotation.x = ang;
+    windmillPivot.add(arm);
+    addMovingBox(arm, -0.35, 3.6, 0, 0.45, 6.4, 1.35, 'timber');
+    addMovingBox(arm, -0.35, 6.2, 0, 0.45, 1.1, 1.8, 'timber');
+  }
+  rotatingPivots.push({ pivot: windmillPivot, axis: 'x', speed: WINDMILL_SPEED });
 
   // =========================================================================
   // ZONE 5 — VICTORIAN CLOCK TOWER (x: 0, z: -30, plaza y = 2.5m, crown y = 38m)
   // =========================================================================
-  // Flared stone base & arched entry vestibule
   addBox(0, 6.0, -30, 12.4, 7.0, 12.4, 'stoneDark', true);
   addBox(-3.6, 4.5, -23.2, 2.2, 4.0, 2.4, 'stoneDark', true);
   addBox(3.6, 4.5, -23.2, 2.2, 4.0, 2.4, 'stoneDark', true);
   addBox(0, 6.9, -23.2, 9.6, 1.2, 2.6, 'stone', true);
 
-  // Main tower shaft (y = 9.5 to 38.0)
   addBox(0, 23.75, -30, 9.4, 28.5, 9.4, 'stone', true);
 
-  // 4 exterior stone buttresses
   addBox(-5.1, 18.0, -25.0, 1.6, 22.0, 1.6, 'stoneDark', true);
   addBox(5.1, 18.0, -25.0, 1.6, 22.0, 1.6, 'stoneDark', true);
   addBox(-5.1, 18.0, -35.0, 1.6, 22.0, 1.6, 'stoneDark', true);
   addBox(5.1, 18.0, -35.0, 1.6, 22.0, 1.6, 'stoneDark', true);
 
-  // Recessed mid-level ledges (y = 12m, 22m, 30m) for rappelling & pouncing
   addBox(0, 12.0, -30, 11.4, 0.7, 11.4, 'stoneDark', true);
   addBox(0, 22.0, -30, 11.2, 0.7, 11.2, 'stoneDark', true);
   addBox(0, 30.0, -30, 11.0, 0.7, 11.0, 'stoneDark', true);
 
-  // Protruding iron/timber swing cross-beams around the tower & plaza approach
   addBeam(0, 16.5, -23.5, 13.5, 0.45, 0.45, 'iron');
   addBeam(0, 26.5, -23.5, 13.0, 0.45, 0.45, 'iron');
   addBeam(-7.2, 19.0, -30, 4.8, 0.45, 0.45, 'timber');
@@ -308,20 +345,54 @@ export function buildMacroWorld(scene, collisionWorld) {
   addLampPost(-10.0, 2.5, -16, 7.6);
   addLampPost(10.0, 2.5, -16, 7.6);
 
-  // Bold brass-rimmed Clock Face (radius ~3.8m) on south face (+Z toward spawn)
+  // 3 interlocking walkable brass exterior gears climbing the south facade
+  function addExteriorGear(gx, gy, gz, radius, speed) {
+    const gPivot = new Group();
+    gPivot.position.set(gx, gy, gz);
+    root.add(gPivot);
+    const rim = new Mesh(new TorusGeometry(radius, 0.24, 8, 22), mats.brass);
+    gPivot.add(rim);
+    const teeth = 6;
+    for (let i = 0; i < teeth; i++) {
+      const ang = (i / teeth) * Math.PI * 2;
+      const tooth = addMovingBox(
+        gPivot,
+        Math.cos(ang) * radius,
+        Math.sin(ang) * radius,
+        0,
+        0.95,
+        0.55,
+        1.1,
+        'brass',
+      );
+      tooth.rotation.z = ang;
+    }
+    rotatingPivots.push({ pivot: gPivot, axis: 'z', speed });
+  }
+  addExteriorGear(-2.6, 15.8, -24.5, 2.6, CLOCK_GEAR_SPEED);
+  addExteriorGear(2.4, 19.8, -24.5, 3.1, -CLOCK_GEAR_SPEED);
+  addExteriorGear(-2.2, 24.8, -24.5, 2.5, CLOCK_GEAR_SPEED);
+
+  // Bold brass-rimmed Clock Face (radius ~3.8m) with slowly sweeping walkable hands
   const clockCenter = new Vector3(0, 33.8, -25.15);
   const faceMesh = new Mesh(new CylinderGeometry(3.8, 3.8, 0.25, 24), mats.clockFace);
   faceMesh.rotation.x = Math.PI * 0.5;
   faceMesh.position.copy(clockCenter);
   const rimMesh = new Mesh(new TorusGeometry(3.85, 0.26, 10, 28), mats.brass);
   rimMesh.position.set(clockCenter.x, clockCenter.y, clockCenter.z + 0.14);
-  const hourHand = new Mesh(new BoxGeometry(0.28, 2.1, 0.16), mats.iron);
-  hourHand.position.set(clockCenter.x - 0.4, clockCenter.y + 0.7, clockCenter.z + 0.22);
-  hourHand.rotation.z = 0.55;
-  const minHand = new Mesh(new BoxGeometry(0.2, 3.0, 0.16), mats.iron);
-  minHand.position.set(clockCenter.x + 0.8, clockCenter.y + 0.9, clockCenter.z + 0.26);
-  minHand.rotation.z = -0.68;
-  root.add(faceMesh, rimMesh, hourHand, minHand);
+  root.add(faceMesh, rimMesh);
+
+  const hourPivot = new Group();
+  hourPivot.position.set(clockCenter.x, clockCenter.y, clockCenter.z + 0.35);
+  root.add(hourPivot);
+  addMovingBox(hourPivot, 0, 1.05, 0, 0.42, 2.2, 0.55, 'brass');
+  rotatingPivots.push({ pivot: hourPivot, axis: 'z', speed: -0.02 });
+
+  const minPivot = new Group();
+  minPivot.position.set(clockCenter.x, clockCenter.y, clockCenter.z + 0.72);
+  root.add(minPivot);
+  addMovingBox(minPivot, 0, 1.55, 0, 0.34, 3.2, 0.55, 'brass');
+  rotatingPivots.push({ pivot: minPivot, axis: 'z', speed: -0.12 });
 
   // Open belfry crown platform at summit (y = 38m) + corner pillars + spire cap
   addBox(0, 38.0, -30, 11.4, 0.7, 11.4, 'stoneDark', true);
@@ -346,7 +417,28 @@ export function buildMacroWorld(scene, collisionWorld) {
       hilltopWindmill: new Vector3(30, 8.0, -12),
       clockTower: new Vector3(0, 2.5, -30),
     },
-    update() {},
+    update(dt) {
+      const stepDt = Math.min(dt, 0.05);
+      for (let i = 0; i < movingParts.length; i++) {
+        const mp = movingParts[i];
+        mp.mesh.userData.prevMatrixWorld.copy(mp.mesh.matrixWorld);
+      }
+      for (let i = 0; i < rotatingPivots.length; i++) {
+        const rp = rotatingPivots[i];
+        rp.pivot.rotation[rp.axis] += rp.speed * stepDt;
+        rp.pivot.updateMatrixWorld(true);
+      }
+      for (let i = 0; i < movingParts.length; i++) {
+        const mp = movingParts[i];
+        _tmpBox3.setFromObject(mp.mesh);
+        mp.colBox.minX = _tmpBox3.min.x;
+        mp.colBox.maxX = _tmpBox3.max.x;
+        mp.colBox.minY = _tmpBox3.min.y;
+        mp.colBox.maxY = _tmpBox3.max.y;
+        mp.colBox.minZ = _tmpBox3.min.z;
+        mp.colBox.maxZ = _tmpBox3.max.z;
+      }
+    },
     setDustDensity() {},
   };
 }

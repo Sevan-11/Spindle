@@ -286,6 +286,7 @@ export class GrappleSystem {
           _autoBestNorm.copy(_up);
         }
         _autoResult.distance = dist;
+        _autoResult.mesh = hit.ref?.mesh || null;
         found = true;
       }
     }
@@ -324,6 +325,7 @@ export class GrappleSystem {
         normal: hit.normal ? hit.normal.clone() : _up.clone(),
         distance: dist,
         isHook: false,
+        mesh: hit.ref?.mesh || null,
       };
     };
 
@@ -402,10 +404,28 @@ export class GrappleSystem {
     }
   }
 
+  _bindMovingAnchor(anchorMesh) {
+    if (anchorMesh && anchorMesh.userData && anchorMesh.userData.isMovingSurface && this.activeAnchor) {
+      this.anchorMesh = anchorMesh;
+      if (!this.anchorLocalPos) this.anchorLocalPos = new Vector3();
+      this.anchorLocalPos.copy(this.activeAnchor);
+      anchorMesh.worldToLocal(this.anchorLocalPos);
+    } else {
+      this.anchorMesh = null;
+    }
+  }
+
+  syncMovingAnchor() {
+    if (this.anchorMesh && this.anchorLocalPos && this.activeAnchor) {
+      this.activeAnchor.copy(this.anchorLocalPos).applyMatrix4(this.anchorMesh.matrixWorld);
+    }
+  }
+
   attachSwing(spiderPos) {
     if (!this.target) return null;
     this.activeAnchor = this.target.pos.clone();
     this.activeNormal.copy(this.target.normal);
+    this._bindMovingAnchor(this.target.mesh || null);
     this.isSwinging = true;
     this.isZipping = false;
     this.swingElapsed = 0;
@@ -429,6 +449,7 @@ export class GrappleSystem {
   }
 
   stepReel(dt) {
+    this.syncMovingAnchor();
     if (!this.isSwinging || !this.reelDuration || this.reelElapsed >= this.reelDuration) return;
     this.reelElapsed = Math.min(this.reelDuration, this.reelElapsed + dt);
     const k = this.reelElapsed / this.reelDuration;
@@ -436,10 +457,11 @@ export class GrappleSystem {
     this.ropeLength = this.reelStartLen + (this.reelTargetLen - this.reelStartLen) * ease;
   }
 
-  attachDirectSwing(spiderPos, anchorPos, anchorNormal = null, keepKnot = true) {
+  attachDirectSwing(spiderPos, anchorPos, anchorNormal = null, keepKnot = true, anchorMesh = null) {
     if (!anchorPos) return null;
     this.activeAnchor = anchorPos.clone();
     this.activeNormal.copy(anchorNormal || _up).normalize();
+    this._bindMovingAnchor(anchorMesh);
     this.isSwinging = true;
     this.isZipping = false;
     this.swingElapsed = 0;
@@ -462,6 +484,7 @@ export class GrappleSystem {
     if (!anchorPos) return null;
     this.activeAnchor = anchorPos;
     this.activeNormal.copy(anchorNorm || _up);
+    this.anchorMesh = null;
     this.isZipping = true;
     this.isSwinging = false;
     this.zipElapsed = 0;
@@ -477,6 +500,7 @@ export class GrappleSystem {
     this.isSwinging = false;
     this.isZipping = false;
     this.activeAnchor = null;
+    this.anchorMesh = null;
     this._keepKnotVisible = false;
     this.ropeMesh.visible = false;
     this.ropeGlowMesh.visible = false;
@@ -485,6 +509,7 @@ export class GrappleSystem {
   }
 
   updateTetherVisual(fromPos) {
+    this.syncMovingAnchor();
     if ((!this.isSwinging && !this.isZipping) || !this.activeAnchor) {
       this.ropeMesh.visible = false;
       this.ropeGlowMesh.visible = false;
@@ -631,6 +656,7 @@ export class GrappleSystem {
     if (validCand) {
       this._anchorPreviewEnd.copy(validCand.pos);
       this._anchorPreviewNormal.copy(validCand.normal).normalize();
+      this._anchorPreviewMesh = validCand.mesh || null;
       this._anchorPreviewValid = true;
       posAttr.setXYZ(1, validCand.pos.x, validCand.pos.y, validCand.pos.z);
       this._anchorLineMat.color.setHex(0x2ee59d);

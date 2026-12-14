@@ -22,6 +22,8 @@ import {
   MIN_BRIDGE_LENGTH,
   MIN_POUNCE_RANGE,
   MIN_RAPPEL_LENGTH,
+  MOVING_SURFACE_JUMP_INHERIT,
+  MOVING_SURFACE_MAX_INHERIT_SPEED,
   POUNCE_COOLDOWN,
   POUNCE_MAX_DURATION,
   POUNCE_MIN_DURATION,
@@ -32,6 +34,12 @@ import {
   SPRINT_MULTIPLIER,
   STRAND_JUMP_IMPULSE,
 } from '../config/constants.js';
+const _msInv = new Matrix4();
+const _msDelta = new Matrix4();
+const _msQuat = new Quaternion();
+const _msOldPos = new Vector3();
+const _msPos = new Vector3();
+const _msScale = new Vector3();
 const CONST_2 = 4.6;
 const CONST_3 = 5.1;
 const CONST_4 = 8.5;
@@ -145,6 +153,9 @@ export class SpiderController {
     this._lastSilkBtnMode = '';
     this.puzzleSystem = null;
     this.pullTarget = null;
+    this._movingSurfaceVel = new Vector3();
+    this.draglineAnchorMesh = null;
+    this.draglineLocalPos = new Vector3();
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
   }
@@ -270,6 +281,10 @@ export class SpiderController {
         jumpY,
         n.z * 5.2 + dirZ * horizSpeed,
       );
+      if (this._movingSurfaceVel.lengthSq() > 1e-4) {
+        this.vel.addScaledVector(this._movingSurfaceVel, MOVING_SURFACE_JUMP_INHERIT);
+        this._movingSurfaceVel.set(0, 0, 0);
+      }
       this._clampSafeVelocity(MAX_SWING_AIR_SPEED);
       this.pos.addScaledVector(n, 0.16);
       this.grounded = false;
@@ -391,7 +406,14 @@ export class SpiderController {
       return true;
     }
     const feetPos = _vec26.copy(this.pos);
+    const groundMesh = this.currentSupport?.ref?.mesh || null;
     if (this.isTethered && this.grounded) {
+      if (
+        (groundMesh && groundMesh.userData?.isMovingSurface) ||
+        (this.draglineAnchorMesh && this.draglineAnchorMesh.userData?.isMovingSurface)
+      ) {
+        return false;
+      }
       const dist = this.draglineAnchor.distanceTo(feetPos);
       if (dist >= MIN_BRIDGE_LENGTH && dist <= MAX_BRIDGE_LENGTH) {
         this.grappleSystem.createStrand(this.draglineAnchor, feetPos);
@@ -399,6 +421,7 @@ export class SpiderController {
         if (this.onSilkWeave) this.onSilkWeave();
       }
       this.isTethered = false;
+      this.draglineAnchorMesh = null;
       this._syncSilkButtonLabel();
       return true;
     }
@@ -411,6 +434,13 @@ export class SpiderController {
     if (!this.isTethered && this.grounded) {
       this.draglineAnchor.copy(feetPos);
       this.draglineNormal.copy(this.surfaceNormal).normalize();
+      if (groundMesh && groundMesh.userData?.isMovingSurface) {
+        this.draglineAnchorMesh = groundMesh;
+        this.draglineLocalPos.copy(feetPos);
+        groundMesh.worldToLocal(this.draglineLocalPos);
+      } else {
+        this.draglineAnchorMesh = null;
+      }
       this.isTethered = true;
       this._syncSilkButtonLabel();
       if (this.onSilkWeave) this.onSilkWeave();
@@ -427,6 +457,13 @@ export class SpiderController {
       if (hit && hit.pos.y > this.pos.y + 0.4) {
         this.draglineAnchor.copy(hit.pos);
         this.draglineNormal.copy(hit.normal || _vec18).normalize();
+        if (hit.mesh && hit.mesh.userData?.isMovingSurface) {
+          this.draglineAnchorMesh = hit.mesh;
+          this.draglineLocalPos.copy(hit.pos);
+          hit.mesh.worldToLocal(this.draglineLocalPos);
+        } else {
+          this.draglineAnchorMesh = null;
+        }
         this.isTethered = true;
         this._enterRappelFromDragline();
         return true;
@@ -447,10 +484,18 @@ export class SpiderController {
     const valid = this.grappleSystem._anchorPreviewValid;
     const endPos = this.grappleSystem._anchorPreviewEnd;
     const endNormal = this.grappleSystem._anchorPreviewNormal;
+    const endMesh = this.grappleSystem._anchorPreviewMesh;
     this.grappleSystem.hideAnchorPreview();
     if (valid && endPos && this.pos.distanceTo(endPos) <= MAX_DRAGLINE_LENGTH) {
       this.draglineAnchor.copy(endPos);
       this.draglineNormal.copy(endNormal || _vec18).normalize();
+      if (endMesh && endMesh.userData?.isMovingSurface) {
+        this.draglineAnchorMesh = endMesh;
+        this.draglineLocalPos.copy(endPos);
+        endMesh.worldToLocal(this.draglineLocalPos);
+      } else {
+        this.draglineAnchorMesh = null;
+      }
       this.isTethered = true;
       this._syncSilkButtonLabel();
       if (this.onSilkWeave) this.onSilkWeave();
@@ -508,14 +553,17 @@ export class SpiderController {
       if (wasRappelling) {
         this.vel.copy(this._rappelSwayVel);
       }
+      const promotedMesh = this.draglineAnchorMesh;
       this.isRappelling = false;
       this.isTethered = false;
+      this.draglineAnchorMesh = null;
       this._syncSilkButtonLabel();
       anchor = this.grappleSystem.attachDirectSwing(
         this.pos,
         viableAnchor,
         this.draglineNormal,
         true,
+        promotedMesh,
       );
       promotedDragline = !!anchor;
     } else {
@@ -812,6 +860,35 @@ export class SpiderController {
     }
     if (this.pounceCooldown > 0) {
       this.pounceCooldown = Math.max(0, this.pounceCooldown - t);
+    }
+    // Zero-slip 360-degree moving-surface carry-along (prevMatrixWorld -> matrixWorld)
+    const groundMesh = this.grounded ? this.currentSupport?.ref?.mesh : null;
+    if (groundMesh && groundMesh.userData?.isMovingSurface && groundMesh.userData.prevMatrixWorld) {
+      _msInv.copy(groundMesh.userData.prevMatrixWorld).invert();
+      _msDelta.multiplyMatrices(groundMesh.matrixWorld, _msInv);
+      _msOldPos.copy(this.pos);
+      this.pos.applyMatrix4(_msDelta);
+      const invDt = 1 / Math.max(e, 0.001);
+      this._movingSurfaceVel.subVectors(this.pos, _msOldPos).multiplyScalar(invDt);
+      const msSpd = this._movingSurfaceVel.length();
+      if (!Number.isFinite(msSpd)) {
+        this._movingSurfaceVel.set(0, 0, 0);
+      } else if (msSpd > MOVING_SURFACE_MAX_INHERIT_SPEED) {
+        this._movingSurfaceVel.multiplyScalar(MOVING_SURFACE_MAX_INHERIT_SPEED / msSpd);
+      }
+      _msDelta.decompose(_msPos, _msQuat, _msScale);
+      this.surfaceNormal.applyQuaternion(_msQuat).normalize();
+      this.forward.applyQuaternion(_msQuat);
+      this._orthogonalizeForward();
+    } else if (this.grounded) {
+      this._movingSurfaceVel.set(0, 0, 0);
+    }
+    // Track live draglineAnchor / rappel anchor on moving surfaces
+    if ((this.isTethered || this.isRappelling) && this.draglineAnchorMesh?.userData?.isMovingSurface) {
+      this.draglineAnchor.copy(this.draglineLocalPos).applyMatrix4(this.draglineAnchorMesh.matrixWorld);
+      if (this.isRappelling) {
+        this._rappelAnchor.copy(this.draglineAnchor);
+      }
     }
     if (this.isRappelling) {
       this._stepRappel(e, n, i);
