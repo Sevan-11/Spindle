@@ -156,8 +156,37 @@ export class SpiderController {
     this._movingSurfaceVel = new Vector3();
     this.draglineAnchorMesh = null;
     this.draglineLocalPos = new Vector3();
+    this._visualMats = null;
+    this._lastVisualOpacity = 1;
     this._computeTargetQuat(this.surfaceNormal, this.forward, this.visualQuat);
     this._syncRigTransform(1);
+  }
+  setVisualOpacity(alpha) {
+    const a = Math.max(0.14, Math.min(1, Number.isFinite(alpha) ? alpha : 1));
+    if (Math.abs(a - this._lastVisualOpacity) < 0.015 && (a < 0.995 || this._lastVisualOpacity >= 0.995)) {
+      return;
+    }
+    this._lastVisualOpacity = a;
+    if (!this._visualMats && this.rig && this.rig.bodyGroup) {
+      const seen = new Set();
+      this.rig.bodyGroup.traverse((obj) => {
+        if (obj.isMesh && obj.material && !seen.has(obj.material)) {
+          seen.add(obj.material);
+        }
+      });
+      this._visualMats = Array.from(seen);
+    }
+    if (!this._visualMats) return;
+    const isTrans = a < 0.995;
+    for (let i = 0; i < this._visualMats.length; i++) {
+      const mat = this._visualMats[i];
+      if (mat.transparent !== isTrans) {
+        mat.transparent = isTrans;
+        mat.depthWrite = !isTrans;
+        mat.needsUpdate = true;
+      }
+      mat.opacity = a;
+    }
   }
   get yaw() {
     return Math.atan2(-this.forward.x, -this.forward.z);
@@ -210,6 +239,7 @@ export class SpiderController {
     this.isAnchorAiming = false;
     this._rappelSwayVel.set(0, 0, 0);
     this._syncSilkButtonLabel();
+    this.setVisualOpacity(1);
     this._hidePounceVisuals();
     this.focusPounce.cancel();
     this.grappleSystem.reset();

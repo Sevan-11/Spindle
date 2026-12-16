@@ -473,6 +473,142 @@ export class PuzzleSystem {
     this._flashMat.opacity = Math.min(0.95, (this._flashTimer / 0.22) * 0.95);
   }
 
+  _separateBlockFromSpider(b, spiderPos, stepDt, mode = 'post') {
+    if (!spiderPos) return;
+    const h = b.radius;
+    const spiderR = 0.3;
+    const sx = spiderPos.x;
+    const sy = spiderPos.y + 0.14;
+    const sz = spiderPos.z;
+
+    const minX = b.pos.x - h;
+    const maxX = b.pos.x + h;
+    const minY = b.pos.y - h;
+    const maxY = b.pos.y + h;
+    const minZ = b.pos.z - h;
+    const maxZ = b.pos.z + h;
+
+    const cx = Math.max(minX, Math.min(maxX, sx));
+    const cy = Math.max(minY, Math.min(maxY, sy));
+    const cz = Math.max(minZ, Math.min(maxZ, sz));
+
+    const dx = sx - cx;
+    const dy = sy - cy;
+    const dz = sz - cz;
+    const distSq = dx * dx + dy * dy + dz * dz;
+    if (distSq >= spiderR * spiderR) return;
+
+    // If Spindle is clearly above the top face of the block, lift cleanly onto top instead of lateral jitter
+    if (sy >= maxY + 0.04 && dy > 0.05 && dx * dx + dz * dz < (spiderR * 0.85) ** 2) {
+      const topTargetY = maxY + 0.13;
+      if (spiderPos.y < topTargetY) {
+        spiderPos.y = topTargetY;
+      }
+      return;
+    }
+
+    // Lateral separation direction from block -> spider
+    let nx = 0;
+    let nz = 0;
+    let pen = 0;
+    const hDistSq = dx * dx + dz * dz;
+    if (hDistSq > 1e-6) {
+      const hDist = Math.sqrt(hDistSq);
+      nx = dx / hDist;
+      nz = dz / hDist;
+      const reqH = Math.sqrt(Math.max(0.01, spiderR * spiderR - dy * dy));
+      pen = Math.max(0, reqH - hDist);
+    } else {
+      // Spider center is directly inside block X/Z footprint — eject out shallowest side toward spider
+      const relX = sx - b.pos.x;
+      const relZ = sz - b.pos.z;
+      const penX = h + spiderR - Math.abs(relX);
+      const penZ = h + spiderR - Math.abs(relZ);
+      if (penX <= penZ) {
+        nx = relX >= 0 ? 1 : -1;
+        nz = 0;
+        pen = penX;
+      } else {
+        nx = 0;
+        nz = relZ >= 0 ? 1 : -1;
+        pen = penZ;
+      }
+    }
+    if (pen <= 1e-5) return;
+
+    // Direction from spider -> block is (-nx, -nz)
+    const bx = -nx;
+    const bz = -nz;
+
+    if (mode === 'push') {
+      b.pos.x += bx * pen;
+      b.pos.z += bz * pen;
+      const pushDot = b.vel.x * bx + b.vel.z * bz;
+      if (pushDot < 0) {
+        b.vel.x -= bx * pushDot;
+        b.vel.z -= bz * pushDot;
+      } else if (pushDot < BLOCK_PUSH_SPEED) {
+        b.vel.x += bx * (BLOCK_PUSH_SPEED - pushDot) * Math.min(1, stepDt * 14);
+        b.vel.z += bz * (BLOCK_PUSH_SPEED - pushDot) * Math.min(1, stepDt * 14);
+      }
+    } else if (mode === 'settle') {
+      // Prefer nudging Spindle smoothly aside as block settles onto a pressure plate
+      spiderPos.x += nx * (pen + 0.015);
+      spiderPos.z += nz * (pen + 0.015);
+      this.collisionWorld.resolveHorizontalCollisions(spiderPos, 0.24, 0.24);
+      // Re-verify residual overlap (e.g. if Spindle is pinned against a wall) and push block back if needed
+      const rcx = Math.max(b.pos.x - h, Math.min(b.pos.x + h, spiderPos.x));
+      const rcy = Math.max(b.pos.y - h, Math.min(b.pos.y + h, spiderPos.y + 0.14));
+      const rcz = Math.max(b.pos.z - h, Math.min(b.pos.z + h, spiderPos.z));
+      const rdx = spiderPos.x - rcx;
+      const rdy = spiderPos.y + 0.14 - rcy;
+      const rdz = spiderPos.z - rcz;
+      const rDistSq = rdx * rdx + rdy * rdy + rdz * rdz;
+      if (rDistSq < spiderR * spiderR) {
+        const rh = Math.hypot(rdx, rdz);
+        const rPen = spiderR - Math.sqrt(rDistSq) + 0.01;
+        if (rh > 1e-4) {
+          b.pos.x -= (rdx / rh) * rPen;
+          b.pos.z -= (rdz / rh) * rPen;
+        } else {
+          b.pos.x += bx * rPen;
+          b.pos.z += bz * rPen;
+        }
+        this.collisionWorld.resolveHorizontalCollisions(b.pos, b.radius, b.radius);
+      }
+    } else {
+      // Post-integration solid stop (prevents PULL impulses or sliding blocks from overlapping Spindle)
+      const towardSpider = b.vel.x * nx + b.vel.z * nz;
+      if (towardSpider > 0) {
+        b.vel.x -= nx * towardSpider;
+        b.vel.z -= nz * towardSpider;
+      }
+      b.pos.x += bx * (pen * 0.72 + 0.01);
+      b.pos.z += bz * (pen * 0.72 + 0.01);
+      this.collisionWorld.resolveHorizontalCollisions(b.pos, b.radius, b.radius);
+      // Resolve any remaining overlap by nudging Spindle cleanly clear
+      const rcx = Math.max(b.pos.x - h, Math.min(b.pos.x + h, spiderPos.x));
+      const rcy = Math.max(b.pos.y - h, Math.min(b.pos.y + h, spiderPos.y + 0.14));
+      const rcz = Math.max(b.pos.z - h, Math.min(b.pos.z + h, spiderPos.z));
+      const rdx = spiderPos.x - rcx;
+      const rdy = spiderPos.y + 0.14 - rcy;
+      const rdz = spiderPos.z - rcz;
+      const rDistSq = rdx * rdx + rdy * rdy + rdz * rdz;
+      if (rDistSq < spiderR * spiderR) {
+        const rh = Math.hypot(rdx, rdz);
+        const rPen = spiderR - Math.sqrt(rDistSq) + 0.015;
+        if (rh > 1e-4) {
+          spiderPos.x += (rdx / rh) * rPen;
+          spiderPos.z += (rdz / rh) * rPen;
+        } else {
+          spiderPos.x += nx * rPen;
+          spiderPos.z += nz * rPen;
+        }
+        this.collisionWorld.resolveHorizontalCollisions(spiderPos, 0.24, 0.24);
+      }
+    }
+  }
+
   update(dt, spiderPos, grappleSystem = null) {
     const stepDt = Math.min(dt, 0.05);
     if (this._flashTimer > 0) {
@@ -485,29 +621,9 @@ export class PuzzleSystem {
       const b = this.blocks[i];
       b.vel.y -= BLOCK_GRAVITY * stepDt;
 
-      // Spider lateral push
+      // Pre-integration Spider lateral push
       if (spiderPos) {
-        const dy = spiderPos.y + 0.13 - b.pos.y;
-        if (Math.abs(dy) < b.radius + 0.45) {
-          const dx = b.pos.x - spiderPos.x;
-          const dz = b.pos.z - spiderPos.z;
-          const hDist = Math.hypot(dx, dz);
-          const minDist = b.radius + 0.34;
-          if (hDist < minDist) {
-            const nx = hDist > 1e-4 ? dx / hDist : 1;
-            const nz = hDist > 1e-4 ? dz / hDist : 0;
-            b.pos.x += nx * (minDist - hDist);
-            b.pos.z += nz * (minDist - hDist);
-            const pushDot = b.vel.x * nx + b.vel.z * nz;
-            if (pushDot < 0) {
-              b.vel.x -= nx * pushDot;
-              b.vel.z -= nz * pushDot;
-            } else if (pushDot < BLOCK_PUSH_SPEED) {
-              b.vel.x += nx * (BLOCK_PUSH_SPEED - pushDot) * Math.min(1, stepDt * 14);
-              b.vel.z += nz * (BLOCK_PUSH_SPEED - pushDot) * Math.min(1, stepDt * 14);
-            }
-          }
-        }
+        this._separateBlockFromSpider(b, spiderPos, stepDt, 'push');
       }
 
       // Stretchy silk strand bounce compatibility (dt=0 so SpiderController ticks strand timers once)
@@ -575,6 +691,11 @@ export class PuzzleSystem {
 
       this.collisionWorld.resolveHorizontalCollisions(b.pos, b.radius, b.radius);
 
+      // Post-integration solid separation so PULL impulses never clip a block into Spindle
+      if (spiderPos) {
+        this._separateBlockFromSpider(b, spiderPos, stepDt, 'post');
+      }
+
       if (b.grounded) {
         const damp = Math.exp(-(onSlope ? BLOCK_FRICTION * 0.35 : BLOCK_FRICTION) * stepDt);
         b.vel.x *= damp;
@@ -622,6 +743,9 @@ export class PuzzleSystem {
               b.pos.z += (p.pos.z - b.pos.z) * settle;
               b.vel.x *= Math.exp(-8 * stepDt);
               b.vel.z *= Math.exp(-8 * stepDt);
+              if (spiderPos) {
+                this._separateBlockFromSpider(b, spiderPos, stepDt, 'settle');
+              }
               b.mesh.position.copy(b.pos);
             }
             break;
@@ -681,7 +805,10 @@ export class PuzzleSystem {
           ? Math.min(goal, g.openT + delta)
           : Math.max(goal, g.openT - delta);
       const curY = g.closedY + g.openT * g.openOffsetY * g.openDirection;
-      g.mesh.position.y = curY;
+      if (Math.abs(g.mesh.position.y - curY) > 1e-5) {
+        g.mesh.position.y = curY;
+        g.mesh.updateMatrixWorld(true);
+      }
       g.collider.minY = curY - g.halfH;
       g.collider.maxY = curY + g.halfH;
       g.stripMat.color.setHex(shouldOpen ? 0x2ee59d : 0xc8643a);

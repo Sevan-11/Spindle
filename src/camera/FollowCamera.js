@@ -40,6 +40,22 @@ const _vec63 = new Vector3();
 const _vec64 = new Vector3();
 const _vec65 = new Vector3();
 const _quat10 = new Quaternion();
+const _WHISKER_OFFSETS = [
+  [0, 0, 0, 0],
+  [0.08, 0, 0.28, 0],
+  [-0.08, 0, -0.28, 0],
+  [0, 0.06, 0, 0.24],
+  [0, -0.06, 0, -0.2],
+];
+const _SLIDE_OFFSETS = [
+  [0, 0.75, 0.55],
+  [0.85, 0.35, 0.45],
+  [-0.85, 0.35, 0.45],
+  [0, 1.1, 0.25],
+  [0, 0.15, 1.55],
+  [0.8, 0.25, 1.35],
+  [-0.8, 0.25, 1.35],
+];
 export class FollowCamera {
   constructor(t, e, { cameraMode: n = 'surface-aligned' } = {}) {
     this.camera = t;
@@ -76,6 +92,12 @@ export class FollowCamera {
       maxZ: 136,
     };
     this.isPortrait = window.innerHeight > window.innerWidth;
+    this._camScratchA = new Vector3();
+    this._camScratchB = new Vector3();
+    this._camScratchC = new Vector3();
+    this._camScratchD = new Vector3();
+    this._whiskerOut = { dist: 3.85, occluded: false, hitGear: false };
+    this._whiskerSlideOut = { dist: 3.85, occluded: false, hitGear: false };
     this.applyViewport(window.innerWidth, window.innerHeight);
   }
   get pitchOffset() {
@@ -108,6 +130,7 @@ export class FollowCamera {
     const n = t / Math.max(1, e);
     this.isPortrait = n < 0.85;
     this.camera.aspect = n;
+    this.camera.near = 0.09;
     this.camera.fov = this.isPortrait ? 68 : 62;
     this.camera.updateProjectionMatrix();
   }
@@ -115,6 +138,108 @@ export class FollowCamera {
     t.copy(_vec43).applyQuaternion(this.basisQuat).normalize();
     e.copy(_vec44).applyQuaternion(this.basisQuat).normalize();
     n.copy(_vec45).applyQuaternion(this.basisQuat).normalize();
+  }
+  _isOccludingObject(obj) {
+    let cur = obj;
+    while (cur) {
+      if (!cur.visible) return false;
+      if (cur.userData && cur.userData.noCameraOcclude) return false;
+      if (cur.isLine || cur.isLineSegments || cur.isPoints) return false;
+      cur = cur.parent;
+    }
+    const mat = obj && obj.material;
+    if (mat && mat.transparent && mat.opacity < 0.35 && !(obj.userData && obj.userData.cameraSolid)) {
+      return false;
+    }
+    return true;
+  }
+  _castWhiskers(origin, desiredPos, rightVec, upVec, out) {
+    const dir = this._camScratchA.subVectors(desiredPos, origin);
+    const fullDist = dir.length();
+    out.dist = fullDist;
+    out.occluded = false;
+    out.hitGear = false;
+    if (fullDist <= 0.05 || this.collisionWorld.cameraOccluders.length === 0) {
+      return out;
+    }
+    let minAllowed = fullDist;
+    for (let k = 0; k < _WHISKER_OFFSETS.length; k++) {
+      const off = _WHISKER_OFFSETS[k];
+      const rayOrig = this._camScratchB
+        .copy(origin)
+        .addScaledVector(rightVec, off[0])
+        .addScaledVector(upVec, off[1]);
+      const rayDir = this._camScratchC
+        .copy(desiredPos)
+        .addScaledVector(rightVec, off[2])
+        .addScaledVector(upVec, off[3])
+        .sub(rayOrig);
+      const rayLen = rayDir.length();
+      if (rayLen < 0.05) continue;
+      rayDir.divideScalar(rayLen);
+      this.raycaster.set(rayOrig, rayDir);
+      this.raycaster.near = 0.06;
+      this.raycaster.far = rayLen + 0.3;
+      const hits = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
+      for (let h = 0; h < hits.length; h++) {
+        const hit = hits[h];
+        if (!this._isOccludingObject(hit.object)) continue;
+        // Scale hit distance back onto center ray proportion with 0.26u wall clearance
+        const allowed = (hit.distance / rayLen) * fullDist - 0.26;
+        if (allowed < minAllowed) {
+          minAllowed = allowed;
+          out.occluded = true;
+          if (hit.object && (hit.object.name === 'gear-body' || hit.object.userData?.isGear)) {
+            out.hitGear = true;
+          }
+        }
+        break;
+      }
+    }
+    out.dist = Math.max(0.25, minAllowed);
+    return out;
+  }
+  _pushOutOfSolidBoxes(pos, pad = 0.14) {
+    const boxes = this.collisionWorld && this.collisionWorld.boxes;
+    if (!boxes || boxes.length === 0) return;
+    for (let pass = 0; pass < 2; pass++) {
+      let pushed = false;
+      for (let i = 0; i < boxes.length; i++) {
+        const b = boxes[i];
+        if (b.noCameraOcclude || b.isRampStep) continue;
+        if (b.mesh && !this._isOccludingObject(b.mesh)) continue;
+        if (
+          pos.x > b.minX - pad &&
+          pos.x < b.maxX + pad &&
+          pos.y > b.minY - pad &&
+          pos.y < b.maxY + pad &&
+          pos.z > b.minZ - pad &&
+          pos.z < b.maxZ + pad
+        ) {
+          const dxNeg = pos.x - (b.minX - pad);
+          const dxPos = b.maxX + pad - pos.x;
+          const dyNeg = pos.y - (b.minY - pad);
+          const dyPos = b.maxY + pad - pos.y;
+          const dzNeg = pos.z - (b.minZ - pad);
+          const dzPos = b.maxZ + pad - pos.z;
+          let minPen = dxNeg;
+          let axis = 0;
+          if (dxPos < minPen) { minPen = dxPos; axis = 1; }
+          if (dyNeg < minPen) { minPen = dyNeg; axis = 2; }
+          if (dyPos < minPen) { minPen = dyPos; axis = 3; }
+          if (dzNeg < minPen) { minPen = dzNeg; axis = 4; }
+          if (dzPos < minPen) { minPen = dzPos; axis = 5; }
+          if (axis === 0) pos.x = b.minX - pad;
+          else if (axis === 1) pos.x = b.maxX + pad;
+          else if (axis === 2) pos.y = b.minY - pad;
+          else if (axis === 3) pos.y = b.maxY + pad;
+          else if (axis === 4) pos.z = b.minZ - pad;
+          else pos.z = b.maxZ + pad;
+          pushed = true;
+        }
+      }
+      if (!pushed) break;
+    }
   }
   orbitBy(t, e = 0) {
     if (Math.abs(t) > 1e-7) {
@@ -164,25 +289,20 @@ export class FollowCamera {
     this._majorRollActive = false;
     this.rollComfortIntensity = 0;
     this._computeDesired(t, i, null, _vec49, _vec50, true);
-    _vec51.copy(t).addScaledVector(i, 0.34);
+    _vec51.copy(t).addScaledVector(i, 0.55);
+    this.getBasisVectors(_vec46, _vec47, _vec48);
+    const res = this._castWhiskers(_vec51, _vec49, _vec46, _vec47, this._whiskerOut);
     _vec52.subVectors(_vec49, _vec51);
     const r = _vec52.length();
-    if (r > 0.05 && this.collisionWorld.cameraOccluders.length > 0) {
+    if (r > 0.05) {
       _vec52.divideScalar(r);
-      this.raycaster.set(_vec51, _vec52);
-      this.raycaster.near = 0.12;
-      this.raycaster.far = r + 0.35;
-      const a = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
-      if (a.length > 0) {
-        const dist = a[0].distance;
-        this.currentDist = Math.max(0.02, Math.min(dist - 0.14, Math.max(0.32, dist - 0.25)));
-        _vec49.copy(_vec51).addScaledVector(_vec52, this.currentDist);
-      }
+      this.currentDist = res.occluded ? Math.max(0.75, res.dist) : r;
+      _vec49.copy(_vec51).addScaledVector(_vec52, this.currentDist);
     }
     this._clampToShaft(_vec49, t, false);
     this.currentPos.copy(_vec49);
     if (i && i.y > 0.7) {
-      this.currentPos.y = Math.max(this.currentPos.y, t.y + 0.14);
+      this.currentPos.y = Math.max(this.currentPos.y, t.y + 0.35);
     }
     this.currentLookAt.copy(_vec50);
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
@@ -192,22 +312,54 @@ export class FollowCamera {
     const o = 1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity + 0.22 * this._speedZoom;
     const c = a * o;
     this.getBasisVectors(_vec46, _vec47, _vec48);
+    const surfN = grounded && e ? e : _vec47;
     const ceilingFactor = grounded && e ? Math.max(0, Math.min(1, (-e.y - 0.25) / 0.5)) : 0;
     const upPitch = (1 - ceilingFactor) * Math.max(0, Math.min(1, this.pitchAngle / 1.1));
-    const pivotUp = MathUtils.lerp(0.72, -0.58, ceilingFactor) + 0.36 * upPitch;
-    const liftUp = MathUtils.lerp(0.28, -0.18, ceilingFactor);
-    // True third-person orbit pivot just above the spider (inverted smoothly under ceilings)
-    _vec60.copy(t).addScaledVector(_vec47, pivotUp).addScaledVector(_vec46, 0.34 * upPitch);
+    const liftUp = MathUtils.lerp(0.26, -0.18, ceilingFactor);
+
+    // Offset look pivot cleanly off the current surface normal (+0.55u base + extra lift when looking up)
+    if (grounded && e) {
+      const normalLift = MathUtils.lerp(0.55, 0.52, ceilingFactor) + 0.22 * upPitch;
+      _vec60
+        .copy(t)
+        .addScaledVector(surfN, normalLift)
+        .addScaledVector(_vec46, 0.28 * upPitch);
+    } else {
+      const pivotUp = 0.62 + 0.25 * upPitch;
+      _vec60
+        .copy(t)
+        .addScaledVector(_vec47, pivotUp)
+        .addScaledVector(_vec46, 0.28 * upPitch);
+    }
+
     // Apply matched pitchAngle to both camera position and look direction around the pivot
     _quat7.setFromAxisAngle(_vec46, this.pitchAngle);
     _vec62.copy(_vec48).applyQuaternion(_quat7).normalize();
-    // Place camera behind the pitched look direction, with slight vertical framing lift
     _vec61
       .copy(_vec62)
       .multiplyScalar(-c)
       .addScaledVector(_vec47, liftUp + this.gearLiftOffset);
     i.copy(_vec60).add(_vec61);
-    // Look straight through the pivot along the pitched aim ray (keeps spider locked in lower-center frame)
+
+    // Prevent floor/surface look-up collapse: glide smoothly above horizontal tabletops/sills instead of plunging below them
+    if (grounded && e && e.y > 0.35) {
+      const planeH =
+        (i.x - t.x) * e.x + (i.y - t.y) * e.y + (i.z - t.z) * e.z;
+      const minSurfaceClearance = 0.38 + 0.18 * upPitch;
+      if (planeH < minSurfaceClearance) {
+        const liftDelta = minSurfaceClearance - planeH;
+        i.addScaledVector(e, liftDelta);
+        // Subtle natural zoom-in as upward gaze flattens over the desk (never closer than 1.65u)
+        _vec61.subVectors(i, _vec60);
+        const curLen = _vec61.length();
+        const targetLen = Math.max(1.65, c - liftDelta * 0.45);
+        if (curLen > targetLen && curLen > 0.1) {
+          i.copy(_vec60).addScaledVector(_vec61, targetLen / curLen);
+        }
+      }
+    }
+
+    // Look straight through the pivot along the pitched aim ray
     r.copy(_vec60).addScaledVector(_vec62, 10.5);
     if (n && n.isActive) {
       if (n.hasLanding && n.landingPos) {
@@ -402,65 +554,108 @@ export class FollowCamera {
       this.camera.updateProjectionMatrix();
     }
     this._computeDesired(r, a, h, _vec49, _vec50, o);
-    const p = o ? a : _vec47;
-    _vec51.copy(r).addScaledVector(p, 0.28);
-    _vec52.subVectors(_vec49, _vec51);
-    const S = _vec52.length();
-    let y = S;
-    let _ = false;
-    if (S > 0.05 && this.collisionWorld.cameraOccluders.length > 0) {
-      _vec52.divideScalar(S);
-      const P = [
-        [0, 0],
-        [0.2, 0],
-        [-0.2, 0],
-        [0, 0.18],
-        [0, -0.18],
-      ];
-      for (let F = 0; F < P.length; F++) {
-        const [N, q] = P[F];
-        _vec53.copy(_vec51).addScaledVector(_vec46, N).addScaledVector(_vec47, q);
-        this.raycaster.set(_vec53, _vec52);
-        this.raycaster.near = 0.08;
-        this.raycaster.far = S + 0.35;
-        const $ = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
-        if ($.length > 0) {
-          const U = $[0];
-          const dist = U.distance;
-          const Y = Math.max(0.18, dist - 0.25);
-          if (Y < y) {
-            y = Y;
-            if (U.object && (U.object.name === 'gear-body' || U.object.userData?.isGear)) {
-              _ = true;
-            }
-          }
+    const surfN = o ? a : _vec47;
+    // Start occlusion whiskers cleanly off the spider's surface so tabletop/wall faces don't self-hit
+    _vec51.copy(r).addScaledVector(surfN, 0.55);
+    const res = this._castWhiskers(_vec51, _vec49, _vec46, _vec47, this._whiskerOut);
+    let bestTarget = _vec49;
+    let bestDist = res.dist;
+    let isOccluded = res.occluded;
+    let hitGear = res.hitGear;
+
+    // If a wall/shelf forces camera tighter than 1.15u, test slide-escape offsets to keep clear view & >= 0.75u standoff
+    if (isOccluded && bestDist < 1.15) {
+      let chosenIdx = -1;
+      for (let s = 0; s < _SLIDE_OFFSETS.length; s++) {
+        const off = _SLIDE_OFFSETS[s];
+        const cand = this._camScratchD
+          .copy(_vec49)
+          .addScaledVector(_vec46, off[0])
+          .addScaledVector(_vec47, off[1])
+          .addScaledVector(surfN, off[2]);
+        const test = this._castWhiskers(_vec51, cand, _vec46, _vec47, this._whiskerSlideOut);
+        if (test.dist > bestDist + 0.14) {
+          bestDist = test.dist;
+          isOccluded = test.occluded;
+          chosenIdx = s;
         }
       }
+      if (chosenIdx >= 0) {
+        const off = _SLIDE_OFFSETS[chosenIdx];
+        _vec49
+          .addScaledVector(_vec46, off[0])
+          .addScaledVector(_vec47, off[1])
+          .addScaledVector(surfN, off[2]);
+        bestTarget = _vec49;
+      }
     }
-    const C = _ && !o ? 0.45 : 0;
-    this.gearLiftOffset += (C - this.gearLiftOffset) * Math.min(1, t * 8);
-    if (y < this.currentDist) {
-      this.currentDist = y;
+
+    _vec52.subVectors(bestTarget, _vec51);
+    const S = _vec52.length();
+    if (S > 0.05) {
+      _vec52.divideScalar(S);
     } else {
-      this.currentDist += (y - this.currentDist) * (1 - Math.exp(-6.2 * t));
+      _vec52.copy(_vec48).negate();
     }
-    this.currentDist = Math.max(y < S - 0.05 ? 0.18 : 0.95, this.currentDist);
+
+    const C = hitGear && !o ? 0.45 : 0;
+    this.gearLiftOffset += (C - this.gearLiftOffset) * Math.min(1, t * 8);
+
+    // Enforce clean minimum standoff (>= 1.15u when geometry permits, hard floor 0.75u)
+    const minFloor = isOccluded ? 0.75 : 1.15;
+    const targetDist = Math.max(minFloor, Math.min(S, bestDist));
+
+    // Asymmetric damping: pull in immediately on real occlusion, spring back smoothly on clearance
+    if (isOccluded && targetDist < this.currentDist) {
+      this.currentDist = targetDist;
+    } else {
+      this.currentDist += (targetDist - this.currentDist) * (1 - Math.exp(-4.8 * t));
+    }
+    this.currentDist = Math.max(0.75, this.currentDist);
     _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
+    this._pushOutOfSolidBoxes(_vec54, 0.14);
+
+    // Hard spider bounding-sphere protection (never pierce Spindle's mesh < 0.75u)
+    _vec53.copy(r).addScaledVector(surfN, 0.18);
+    const spiderDist = _vec54.distanceTo(_vec53);
+    if (spiderDist < 0.75) {
+      if (spiderDist > 0.02) {
+        _vec54.sub(_vec53).multiplyScalar(0.75 / spiderDist).add(_vec53);
+      } else {
+        _vec54.copy(_vec53).addScaledVector(surfN, 0.75);
+      }
+      this._pushOutOfSolidBoxes(_vec54, 0.12);
+    }
+
     const R = c || r.y >= 13;
     this._clampToShaft(_vec54, r, R);
-    if (!o || c || i || y < S - 0.08) {
-      // Lock pivot tightly during swings, airtime, manual orbiting, and wall occlusion so camera never lags inside walls
+    if (!o || c || i || isOccluded) {
+      // Lock pivot tightly during swings, airtime, manual orbiting, and solid wall occlusion
       this.currentPos.copy(_vec54);
       this.currentLookAt.copy(_vec50);
     } else {
-      const b = y < S - 0.15 ? 26 : 18;
-      const x = 18;
+      const b = 14;
+      const x = 16;
       this.currentPos.lerp(_vec54, 1 - Math.exp(-b * t));
       this.currentLookAt.lerp(_vec50, 1 - Math.exp(-x * t));
+      this._pushOutOfSolidBoxes(this.currentPos, 0.12);
     }
     if (o && a.y > 0.7) {
-      this.currentPos.y = Math.max(this.currentPos.y, r.y + 0.18);
+      this.currentPos.y = Math.max(this.currentPos.y, r.y + 0.35);
+      this._pushOutOfSolidBoxes(this.currentPos, 0.12);
     }
+
+    // Smoothly fade Spindle mesh opacity if ultra-tight space forces camera closer than 1.05u
+    if (typeof e.setVisualOpacity === 'function') {
+      const finalSpiderDist = this.currentPos.distanceTo(_vec53);
+      if (finalSpiderDist < 1.05) {
+        const fade = Math.max(0.16, Math.min(1, (finalSpiderDist - 0.72) / 0.33));
+        e.setVisualOpacity(fade);
+      } else {
+        e.setVisualOpacity(1);
+      }
+    }
+
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
   updateTitleOrbit(t) {
