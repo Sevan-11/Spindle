@@ -106,8 +106,8 @@ export class PuzzleSystem {
     this._flashTo = new Vector3();
   }
 
-  addPhysicsBlock({ x, y, z, size = 0.55 }) {
-    const mesh = new Mesh(new BoxGeometry(size, size, size), this._blockMat);
+  addPhysicsBlock({ x, y, z, size = 0.55, material = null }) {
+    const mesh = new Mesh(new BoxGeometry(size, size, size), material || this._blockMat);
     mesh.position.set(x, y, z);
     this.root.add(mesh);
 
@@ -241,8 +241,9 @@ export class PuzzleSystem {
     openDirection = 1,
     requiredTriggers = null,
     requiredCollectibles = 0,
+    material = null,
   }) {
-    const mesh = new Mesh(new BoxGeometry(w, h, d), this._gateMat);
+    const mesh = new Mesh(new BoxGeometry(w, h, d), material || this._gateMat);
     mesh.position.set(x, y, z);
 
     const stripMat = new MeshBasicMaterial({ color: 0xc8643a });
@@ -314,7 +315,7 @@ export class PuzzleSystem {
     return gate;
   }
 
-  addCollectible({ x, y, z }) {
+  addCollectible({ x, y, z, id = null }) {
     const group = new Group();
     group.position.set(x, y, z);
     const orbMat = new MeshStandardMaterial({
@@ -337,6 +338,7 @@ export class PuzzleSystem {
     this.root.add(group);
 
     const item = {
+      id: id || `collectible_${this.collectibles.length}`,
       type: 'collectible',
       group,
       orb,
@@ -699,7 +701,7 @@ export class PuzzleSystem {
           c.popTimer = 0.25;
           this.collectedCount += 1;
           if (this.onCollect) {
-            this.onCollect(this.collectedCount, this.collectibles.length);
+            this.onCollect(this.collectedCount, this.collectibles.length, c);
           }
         }
       } else if (c.popTimer > 0) {

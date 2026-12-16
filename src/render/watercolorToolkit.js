@@ -213,8 +213,43 @@ export function getStorybookMaterials() {
     _paintWash(ctx, rng, w, h, '#789659', ['rgba(154,180,98,0.26)', 'rgba(86,118,74,0.24)'], 48);
   });
 
+  const leatherTex = _makeCanvasTex(1212, (ctx, rng, w, h) => {
+    _paintWash(ctx, rng, w, h, '#6e3a28', ['rgba(104,54,36,0.26)', 'rgba(148,86,56,0.18)', 'rgba(46,24,18,0.24)'], 46);
+    ctx.strokeStyle = 'rgba(218,188,142,0.32)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 5]);
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.setLineDash([]);
+  });
+
+  const porcelainTex = _makeCanvasTex(1313, (ctx, rng, w, h) => {
+    _paintWash(ctx, rng, w, h, '#f7f3e9', ['rgba(222,232,240,0.22)', 'rgba(255,252,246,0.28)'], 36);
+    ctx.fillStyle = 'rgba(78,112,158,0.34)';
+    ctx.fillRect(0, 10, w, 6);
+    ctx.fillRect(0, 22, w, 2);
+  });
+
+  const cedarTex = _makeCanvasTex(1414, (ctx, rng, w, h) => {
+    _paintWash(ctx, rng, w, h, '#8c4b32', ['rgba(128,68,42,0.24)', 'rgba(176,104,64,0.18)'], 38);
+    ctx.strokeStyle = 'rgba(56,28,18,0.28)';
+    for (let y = 0; y < h; y += 7) {
+      ctx.lineWidth = 0.8 + rng() * 0.9;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      for (let x = 0; x <= w; x += 32) {
+        ctx.lineTo(x, y + Math.sin(x * 0.035 + y * 0.08) * 1.4);
+      }
+      ctx.stroke();
+    }
+  });
+
+  const ivyTex = _makeCanvasTex(1515, (ctx, rng, w, h) => {
+    _paintWash(ctx, rng, w, h, '#3d6946', ['rgba(82,126,78,0.28)', 'rgba(32,62,42,0.28)', 'rgba(130,164,98,0.18)'], 52);
+  });
+
   _cachedMaterials = {
     oakWood: new MeshStandardMaterial({ map: oakTex, roughness: 0.82, metalness: 0.04 }),
+    cedarWood: new MeshStandardMaterial({ map: cedarTex, roughness: 0.78, metalness: 0.05 }),
     weatheredStone: new MeshStandardMaterial({ map: stoneTex, roughness: 0.88, metalness: 0.04 }),
     paintedPlaster: new MeshStandardMaterial({ map: plasterTex, roughness: 0.9, metalness: 0.02 }),
     sageTimber: new MeshStandardMaterial({ map: sageTex, roughness: 0.84, metalness: 0.04 }),
@@ -225,6 +260,9 @@ export function getStorybookMaterials() {
     velvetFelt: new MeshStandardMaterial({ map: feltTex, roughness: 0.95, metalness: 0.0 }),
     parchment: new MeshStandardMaterial({ map: parchmentTex, roughness: 0.92, metalness: 0.0 }),
     storybookGrass: new MeshStandardMaterial({ map: grassTex, roughness: 0.92, metalness: 0.02 }),
+    leather: new MeshStandardMaterial({ map: leatherTex, roughness: 0.76, metalness: 0.06 }),
+    porcelain: new MeshStandardMaterial({ map: porcelainTex, roughness: 0.18, metalness: 0.06 }),
+    ivyLeaf: new MeshStandardMaterial({ map: ivyTex, roughness: 0.82, metalness: 0.02 }),
     creekWater: new MeshStandardMaterial({
       color: 0x4ca9b8,
       roughness: 0.2,
@@ -232,6 +270,30 @@ export function getStorybookMaterials() {
       transparent: true,
       opacity: 0.72,
       side: DoubleSide,
+    }),
+    windowGlass: new MeshStandardMaterial({
+      color: 0xdff2fa,
+      roughness: 0.08,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      side: DoubleSide,
+    }),
+    warmGlow: new MeshBasicMaterial({
+      color: 0xffe4a6,
+      transparent: true,
+      opacity: 0.16,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    }),
+    lampBulb: new MeshStandardMaterial({
+      color: 0xfff4d4,
+      emissive: 0xffc65c,
+      emissiveIntensity: 0.95,
+      roughness: 0.24,
+      metalness: 0.04,
     }),
   };
   return _cachedMaterials;

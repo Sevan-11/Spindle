@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
     leversPulled: [],
     mainspringsCollected: [],
     sparksCollected: [],
+    zoneEchoes: {},
   },
 };
 export class SettingsStore {
@@ -26,6 +27,7 @@ export class SettingsStore {
         leversPulled: [],
         mainspringsCollected: [],
         sparksCollected: [],
+        zoneEchoes: {},
       },
     };
     this._load();
@@ -74,6 +76,10 @@ export class SettingsStore {
           sparksCollected: Array.isArray(e.worldProgress.sparksCollected)
             ? e.worldProgress.sparksCollected.filter((n) => typeof n == 'string')
             : [],
+          zoneEchoes:
+            e.worldProgress.zoneEchoes && typeof e.worldProgress.zoneEchoes === 'object'
+              ? { ...e.worldProgress.zoneEchoes }
+              : {},
         };
       }
     } catch {}
@@ -133,6 +139,23 @@ export class SettingsStore {
     }
     return false;
   }
+  markZoneEchoCollected(zoneKey, echoId) {
+    if (!zoneKey || !echoId) return false;
+    if (!this.data.worldProgress.zoneEchoes) this.data.worldProgress.zoneEchoes = {};
+    const list = Array.isArray(this.data.worldProgress.zoneEchoes[zoneKey])
+      ? this.data.worldProgress.zoneEchoes[zoneKey]
+      : (this.data.worldProgress.zoneEchoes[zoneKey] = []);
+    if (!list.includes(echoId)) {
+      list.push(echoId);
+      this._save();
+      return true;
+    }
+    return false;
+  }
+  getZoneEchoes(zoneKey) {
+    const map = this.data.worldProgress.zoneEchoes;
+    return map && Array.isArray(map[zoneKey]) ? map[zoneKey] : [];
+  }
   resetProgress() {
     this.data.worldProgress = {
       towerCompleted: false,
@@ -141,6 +164,7 @@ export class SettingsStore {
       leversPulled: [],
       mainspringsCollected: [],
       sparksCollected: [],
+      zoneEchoes: {},
     };
     this._save();
   }

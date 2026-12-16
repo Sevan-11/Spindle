@@ -36,10 +36,16 @@ import { buildCollectiblesSystem } from './world/collectibles.js';
 import { buildMacroWorld } from './world/macroWorld.js';
 import { buildMechanicsGym } from './world/mechanicsGym.js';
 import { PuzzleSystem } from './world/PuzzleSystem.js';
+import { buildZone1Workbench } from './world/zone1Workbench.js';
 
 const _params = new URLSearchParams(window.location.search);
-const ACTIVE_SCENE = _params.get('gym') === '1' ? 'gym' : 'macro'; // 'macro' | 'gym' | 'town'
-const isGym = ACTIVE_SCENE === 'gym' || ACTIVE_SCENE === 'macro';
+const ACTIVE_SCENE =
+  _params.get('gym') === '1'
+    ? 'gym'
+    : _params.get('valley') === '1'
+      ? 'macro'
+      : 'workbench'; // 'workbench' | 'macro' | 'gym' | 'town'
+const isGym = ACTIVE_SCENE === 'gym' || ACTIVE_SCENE === 'macro' || ACTIVE_SCENE === 'workbench';
 function bootstrap() {
   document.body.classList.toggle('scene-gym', isGym);
   const s = document.getElementById('game-canvas');
@@ -90,7 +96,9 @@ function bootstrap() {
       ? buildMechanicsGym(r, f, puzzleSystem)
       : ACTIVE_SCENE === 'macro'
         ? buildMacroWorld(r, f, puzzleSystem, i)
-        : buildClockworkTown(r, d, f);
+        : ACTIVE_SCENE === 'workbench'
+          ? buildZone1Workbench(r, f, puzzleSystem, i)
+          : buildClockworkTown(r, d, f);
   if (g && g.spawnPoint) {
     SPAWN_POSITION.copy(g.spawnPoint);
   }
@@ -108,6 +116,15 @@ function bootstrap() {
   const focusSystem = new FocusSystem(r);
   const C = new SpiderController(p, f, S, y, _);
   C.puzzleSystem = puzzleSystem;
+  const applyWorldSpawnForward = () => {
+    if (g && g.spawnForward) {
+      C.forward.copy(g.spawnForward).normalize();
+      C.lastCheckpointForward.copy(C.forward);
+      C._orthogonalizeForward();
+      C._syncRigTransform(1);
+    }
+  };
+  applyWorldSpawnForward();
   const E = new AudioEngine();
   E.setMasterVolume(e.get('masterVolume'));
   E.setAmbienceVolume(e.get('ambienceVolume'));
@@ -212,7 +229,12 @@ function bootstrap() {
     isGym
       ? {
           getCounts: () => ({ clocksRestored: 0, totalClocks: 4, sparksCollected: 0, totalSparks: 24 }),
-          getDistrictAt: () => (ACTIVE_SCENE === 'macro' ? 'Spindle Valley' : 'Mechanics Gym'),
+          getDistrictAt: () =>
+            ACTIVE_SCENE === 'workbench'
+              ? "Clockmaker's Workbench"
+              : ACTIVE_SCENE === 'macro'
+                ? 'Spindle Valley'
+                : 'Mechanics Gym',
           showIntroBeacon: () => null,
           hideIntroBeacon() {},
           triggerSense: () => null,
@@ -255,9 +277,11 @@ function bootstrap() {
     grappleSystem: _,
     onReset: () => {
       C.reset();
+      applyWorldSpawnForward();
       puzzleSystem.reset();
       focusSystem.reset();
       $.setFocusActive(false);
+      $.hideMemoryLine();
       $.clearInputs();
       b.snapToStart(C.pos, C.surfaceNormal, C.forward);
     },
@@ -305,8 +329,16 @@ function bootstrap() {
   $.setGameplayVisible(false);
   $.setEnabled(false);
   $.setCollectibleCount(puzzleSystem.collectedCount, puzzleSystem.collectibles.length, false);
-  puzzleSystem.onCollect = (collected, total) => {
+  puzzleSystem.onCollect = (collected, total, item) => {
     $.setCollectibleCount(collected, total, collected > 0);
+    if (collected > 0 && item) {
+      if (item.id && typeof e.markZoneEchoCollected === 'function') {
+        e.markZoneEchoCollected(ACTIVE_SCENE, item.id);
+      }
+      if (g && Array.isArray(g.memoryLines) && collected <= g.memoryLines.length) {
+        $.showMemoryLine(g.memoryLines[collected - 1]);
+      }
+    }
   };
   E._onMuteSync = (X) => $.setMutedState(X);
   const U = document.getElementById('game-root');
@@ -321,9 +353,11 @@ function bootstrap() {
   };
   const B = () => {
     C.reset();
+    applyWorldSpawnForward();
     puzzleSystem.reset();
     focusSystem.reset();
     $.setFocusActive(false);
+    $.hideMemoryLine();
     v.resetCheckpoints();
     x = 0;
     $.clearInputs();
@@ -403,7 +437,8 @@ function bootstrap() {
       $.setGameplayVisible(false);
       $.setEnabled(false);
       P = 0;
-      b.updateTitleOrbit(0);
+      if (typeof g.updateTitleCamera === 'function') g.updateTitleCamera(0, b);
+      else b.updateTitleOrbit(0);
     },
     onSettingsChange: (X, Z) => {
       if (X === 'cameraMode') {
@@ -450,7 +485,8 @@ function bootstrap() {
     new ResizeObserver(Y).observe(U);
   }
   Y();
-  b.updateTitleOrbit(0);
+  if (typeof g.updateTitleCamera === 'function') g.updateTitleCamera(0, b);
+  else b.updateTitleOrbit(0);
   window.__SPINDLE__ = {
     scene: r,
     camera: o,
@@ -490,7 +526,8 @@ function bootstrap() {
       f.stepGears(Z);
       g.update(Z);
       v.update(Z);
-      b.updateTitleOrbit(P);
+      if (typeof g.updateTitleCamera === 'function') g.updateTitleCamera(P, b);
+      else b.updateTitleOrbit(P);
       E.update(Z, {
         timeScale: 1,
         focusActive: false,

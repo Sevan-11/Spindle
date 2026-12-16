@@ -965,4 +965,42 @@ export class Hud {
       this.btnFocus.style.color = active ? '#ffffff' : '#cfefff';
     }
   }
+  showMemoryLine(text) {
+    if (!text) return;
+    if (!this._memoryLineEl) {
+      const el = document.createElement('div');
+      el.id = 'hud-memory-line';
+      el.style.cssText =
+        "position:fixed;left:50%;bottom:max(142px,calc(env(safe-area-inset-bottom) + 132px));transform:translateX(-50%);width:min(86vw,560px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(14px,2.8vw,18px);line-height:1.45;letter-spacing:0.015em;color:#fff7e6;text-shadow:0 2px 10px rgba(10,8,6,0.92),0 1px 3px rgba(10,8,6,0.98);pointer-events:none;z-index:14;opacity:0;transition:opacity 0.6s ease;";
+      document.body.appendChild(el);
+      this._memoryLineEl = el;
+    }
+    if (this._memoryHoldTimer) {
+      clearTimeout(this._memoryHoldTimer);
+      this._memoryHoldTimer = null;
+    }
+    const el = this._memoryLineEl;
+    el.style.transition = 'opacity 0.6s ease';
+    el.textContent = text;
+    // Force reflow so rapid sequential pickups cleanly trigger fade-in
+    void el.offsetWidth;
+    el.style.opacity = '1';
+    this._memoryHoldTimer = setTimeout(() => {
+      if (this._memoryLineEl) {
+        this._memoryLineEl.style.transition = 'opacity 1.2s ease';
+        this._memoryLineEl.style.opacity = '0';
+      }
+      this._memoryHoldTimer = null;
+    }, 6100);
+  }
+  hideMemoryLine() {
+    if (this._memoryHoldTimer) {
+      clearTimeout(this._memoryHoldTimer);
+      this._memoryHoldTimer = null;
+    }
+    if (this._memoryLineEl) {
+      this._memoryLineEl.style.transition = 'opacity 0.25s ease';
+      this._memoryLineEl.style.opacity = '0';
+    }
+  }
 }
