@@ -169,7 +169,16 @@ export class PuzzleSystem {
     return plate;
   }
 
-  addPullLever({ x, y, z, facing = new Vector3(1, 0, 0), targets = [] }) {
+  addPullLever({
+    x,
+    y,
+    z,
+    facing = new Vector3(1, 0, 0),
+    targets = [],
+    baseMaterial = null,
+    armMaterial = null,
+    workshopStyle = false,
+  }) {
     const group = new Group();
     group.position.set(x, y, z);
     _v1.copy(facing).normalize();
@@ -178,23 +187,35 @@ export class PuzzleSystem {
       group.quaternion.copy(_quat);
     }
 
-    const base = new Mesh(new BoxGeometry(0.42, 0.56, 0.12), this._leverBaseMat);
+    const base = new Mesh(new BoxGeometry(0.42, 0.56, 0.12), baseMaterial || this._leverBaseMat);
     const pivot = new Group();
     pivot.position.set(0, 0, 0.06);
     pivot.rotation.x = -0.55;
 
-    const armMat = new MeshStandardMaterial({
-      color: 0xf0b840,
-      emissive: 0x332200,
-      roughness: 0.4,
-      metalness: 0.45,
-    });
-    const arm = new Mesh(new CylinderGeometry(0.04, 0.04, 0.65, 8), armMat);
+    const armMat = armMaterial
+      ? armMaterial.clone()
+      : new MeshStandardMaterial({
+          color: 0xf0b840,
+          emissive: 0x332200,
+          roughness: 0.4,
+          metalness: 0.45,
+        });
+    if (workshopStyle && armMat.emissive) {
+      armMat.emissive.setHex(0x3a260a);
+      armMat.emissiveIntensity = 0.25;
+    }
+    const arm = new Mesh(new CylinderGeometry(0.042, 0.048, 0.65, 10), armMat);
     arm.position.set(0, 0.3, 0.12);
     arm.rotation.x = 0.4;
-    const ring = new Mesh(new TorusGeometry(0.18, 0.04, 8, 16), armMat);
+    const ring = new Mesh(new TorusGeometry(0.18, 0.042, 10, 18), armMat);
     ring.position.set(0, 0.62, 0.26);
     pivot.add(arm, ring);
+    if (workshopStyle) {
+      const collar = new Mesh(new CylinderGeometry(0.095, 0.11, 0.1, 10), armMat);
+      collar.rotation.x = Math.PI * 0.5;
+      collar.position.set(0, 0, 0.05);
+      pivot.add(collar);
+    }
 
     // Forgiving invisible hit sphere for comfortable mobile/ground aiming
     const hitMesh = new Mesh(
@@ -213,6 +234,7 @@ export class PuzzleSystem {
       hitMesh,
       pivot,
       armMat,
+      workshopStyle: Boolean(workshopStyle),
       pos: new Vector3(x, y, z),
       active: false,
       animT: 0,
@@ -767,8 +789,17 @@ export class PuzzleSystem {
       const goal = l.active ? 1 : 0;
       l.animT += (goal - l.animT) * Math.min(1, stepDt * 14);
       l.pivot.rotation.x = -0.55 + l.animT * 1.1;
-      l.armMat.color.setHex(l.active ? 0x2ee5d0 : 0xf0b840);
-      l.armMat.emissive.setHex(l.active ? 0x11665e : 0x332200);
+      if (l.workshopStyle) {
+        if (l.armMat.emissive) {
+          l.armMat.emissive.setHex(l.active ? 0x261808 : 0x5c3e12);
+          l.armMat.emissiveIntensity = l.active
+            ? 0.14
+            : 0.22 + 0.14 * Math.sin(this._time * 2.4 + i);
+        }
+      } else {
+        l.armMat.color.setHex(l.active ? 0x2ee5d0 : 0xf0b840);
+        l.armMat.emissive.setHex(l.active ? 0x11665e : 0x332200);
+      }
     }
 
     // 4. Update Linked Moving Gates
