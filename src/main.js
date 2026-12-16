@@ -25,8 +25,8 @@ import { ImpactParticles } from './fx/ImpactParticles.js';
 import { CollisionWorld } from './physics/CollisionWorld.js';
 import { createMaterialPalette } from './render/materials.js';
 import { FocusPounce } from './spider/FocusPounce.js';
+import { HeroSpindle } from './spider/HeroSpindle.js';
 import { SpiderController } from './spider/SpiderController.js';
-import { SpiderRig } from './spider/SpiderRig.js';
 import { SettingsStore } from './state/SettingsStore.js';
 import { DemoShell } from './ui/DemoShell.js';
 import { Hud } from './ui/Hud.js';
@@ -89,7 +89,7 @@ function bootstrap() {
     ACTIVE_SCENE === 'gym'
       ? buildMechanicsGym(r, f, puzzleSystem)
       : ACTIVE_SCENE === 'macro'
-        ? buildMacroWorld(r, f, puzzleSystem)
+        ? buildMacroWorld(r, f, puzzleSystem, i)
         : buildClockworkTown(r, d, f);
   if (g && g.spawnPoint) {
     SPAWN_POSITION.copy(g.spawnPoint);
@@ -99,7 +99,7 @@ function bootstrap() {
   if (typeof g.setDustDensity == 'function') {
     g.setDustDensity(e.get('graphicsProfile') === 'smooth' ? 0.5 : 1);
   }
-  const p = new SpiderRig(d);
+  const p = new HeroSpindle();
   r.add(p.root);
   r.add(p.shadowMesh);
   const S = new FocusPounce(r, f);

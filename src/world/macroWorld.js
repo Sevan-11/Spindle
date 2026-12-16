@@ -2,18 +2,12 @@ import {
   AdditiveBlending,
   Box3,
   BoxGeometry,
-  CanvasTexture,
   CylinderGeometry,
-  DirectionalLight,
   DoubleSide,
-  Fog,
   Group,
-  HemisphereLight,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
-  SRGBColorSpace,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -23,59 +17,43 @@ import {
   WATERWHEEL_SPEED,
   WINDMILL_SPEED,
 } from '../config/constants.js';
+import {
+  addInkEdges,
+  applyStorybookAtmosphere,
+  createFloatingMotes,
+  getStorybookMaterials,
+} from '../render/watercolorToolkit.js';
 
 const _tmpBox3 = new Box3();
 
-export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
+export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null, renderer = null) {
   const root = new Group();
   root.name = 'MacroWorld';
   scene.add(root);
 
-  // Golden-hour procedural sky gradient (cerulean zenith -> warm golden-amber horizon)
-  const skyCanvas = document.createElement('canvas');
-  skyCanvas.width = 4;
-  skyCanvas.height = 128;
-  const ctx = skyCanvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 128);
-    grad.addColorStop(0.0, '#2e6db4');
-    grad.addColorStop(0.42, '#6ca4d8');
-    grad.addColorStop(0.76, '#e7b887');
-    grad.addColorStop(1.0, '#f4c88c');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 4, 128);
-  }
-  const skyTex = new CanvasTexture(skyCanvas);
-  skyTex.colorSpace = SRGBColorSpace;
-  scene.background = skyTex;
-  scene.fog = new Fog(0xe8c59e, 65, 190);
+  // Hand-painted golden-hour watercolor atmosphere & floating dust motes
+  applyStorybookAtmosphere(scene, renderer, 'golden');
+  const dustMotes = createFloatingMotes(
+    { minX: -48, maxX: 48, minY: 0.5, maxY: 34, minZ: -44, maxZ: 46 },
+    140,
+  );
+  root.add(dustMotes.points);
 
-  // Warm late-afternoon sun + cool-blue hemisphere fill
-  const hemi = new HemisphereLight(0x9ec5f0, 0x5c4a38, 0.78);
-  const sun = new DirectionalLight(0xffe1b5, 1.35);
-  sun.position.set(42, 54, 34);
-  root.add(hemi, sun);
-
-  // Shared material palette
+  // Cached procedural storybook watercolor materials
+  const sb = getStorybookMaterials();
   const mats = {
-    stone: new MeshStandardMaterial({ color: 0x8b8e94, roughness: 0.84, metalness: 0.06 }),
-    stoneDark: new MeshStandardMaterial({ color: 0x646a73, roughness: 0.88, metalness: 0.08 }),
-    timber: new MeshStandardMaterial({ color: 0x6b472d, roughness: 0.82, metalness: 0.05 }),
-    plaster: new MeshStandardMaterial({ color: 0xe3d4bc, roughness: 0.86, metalness: 0.02 }),
-    terracotta: new MeshStandardMaterial({ color: 0xb8583c, roughness: 0.78, metalness: 0.04 }),
-    brass: new MeshStandardMaterial({ color: 0xd4a44a, roughness: 0.36, metalness: 0.72 }),
-    iron: new MeshStandardMaterial({ color: 0x333940, roughness: 0.55, metalness: 0.65 }),
-    grass: new MeshStandardMaterial({ color: 0x6d8753, roughness: 0.92, metalness: 0.02 }),
-    awning: new MeshStandardMaterial({ color: 0xc96f3b, roughness: 0.8, metalness: 0.02 }),
-    clockFace: new MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.5, metalness: 0.08 }),
-    water: new MeshStandardMaterial({
-      color: 0x3b8ca8,
-      roughness: 0.18,
-      metalness: 0.12,
-      transparent: true,
-      opacity: 0.68,
-      side: DoubleSide,
-    }),
+    stone: sb.weatheredStone,
+    stoneDark: sb.weatheredStone,
+    timber: sb.oakWood,
+    plaster: sb.paintedPlaster,
+    terracotta: sb.terracottaShingle,
+    brass: sb.agedBrass,
+    iron: sb.darkIron,
+    grass: sb.storybookGrass,
+    awning: sb.terracottaBrick,
+    clockFace: sb.parchment,
+    water: sb.creekWater,
+    sage: sb.sageTimber,
   };
 
   const walkables = [];
@@ -111,6 +89,10 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
   function addBox(x, y, z, w, h, d, matKey = 'stone', walkable = true, boxOpts = null) {
     const mesh = new Mesh(new BoxGeometry(w, h, d), mats[matKey] || mats.stone);
     mesh.position.set(x, y, z);
+    // Selective sepia ink edges on primary landmark walls, roofs, and arches (skip huge ground slabs)
+    if (walkable && Math.max(w, d) < 50 && !(boxOpts && boxOpts.noEdgeWrap)) {
+      addInkEdges(mesh, 30, 0.24);
+    }
     root.add(mesh);
     if (walkable) {
       collisionWorld.addBox({
@@ -547,6 +529,7 @@ export function buildMacroWorld(scene, collisionWorld, puzzleSystem = null) {
     },
     update(dt) {
       const stepDt = Math.min(dt, 0.05);
+      dustMotes.update(stepDt);
       for (let i = 0; i < movingParts.length; i++) {
         const mp = movingParts[i];
         mp.mesh.userData.prevMatrixWorld.copy(mp.mesh.matrixWorld);

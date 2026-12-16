@@ -1015,8 +1015,12 @@ export class SpiderController {
     this.rig.update(t, {
       speed: this.isRappelling ? Math.abs(this._rappelReelDir) * RAPPEL_REEL_SPEED : this.groundSpeed,
       grounded: this.grounded,
+      isGrounded: this.grounded,
+      isPounceAiming: this.pounceState === 'aim' || this.focusPounce.isActive,
       isFocusing: this.focusPounce.isActive,
-      isSwinging: this.grappleSystem.isSwinging || this.grappleSystem.isZipping || this.isRappelling,
+      isSwinging: this.grappleSystem.isSwinging || this.grappleSystem.isZipping,
+      isAirborne: !this.grounded && !this.isRappelling,
+      isRappelling: this.isRappelling,
       isSprinting: this.isSprinting,
       velocityY: this.vel.y,
     });
