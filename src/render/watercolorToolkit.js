@@ -5,6 +5,8 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  ClampToEdgeWrapping,
+  Color,
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
@@ -12,6 +14,8 @@ import {
   HemisphereLight,
   LineBasicMaterial,
   LineSegments,
+  LinearFilter,
+  LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -19,12 +23,28 @@ import {
   PointsMaterial,
   RepeatWrapping,
   SRGBColorSpace,
+  ShaderMaterial,
   SphereGeometry,
+  TextureLoader,
+  Vector3,
 } from 'three';
 
 let _cachedMaterials = null;
+let _cachedTextures = null;
 const _inkMatCache = new Map();
-let _moteSpriteTex = null;
+const _loadedTextures = [];
+const _beamUniformsList = [];
+const _texLoader = new TextureLoader();
+
+// Shared watercolor shading uniforms updated automatically by applyStorybookAtmosphere()
+const _wcUniforms = {
+  uWcSunDir: { value: new Vector3(0.84, 0.50, 0.16).normalize() },
+  uWcLitTint: { value: new Color(0xfff0cc) },
+  uWcShadowTint: { value: new Color(0x6b80ad) },
+  uWcRimColor: { value: new Color(0xffe1a4) },
+  uWcTerminatorTint: { value: new Color(0xc7895c) },
+  uWcTime: { value: 0 },
+};
 
 function _seededRand(seed) {
   let s = seed >>> 0;
@@ -32,6 +52,19 @@ function _seededRand(seed) {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
+}
+
+function _loadPaintedTex(filename, { repeat = true, anisotropy = 6 } = {}) {
+  const tex = _texLoader.load(`./assets/watercolor/${filename}`);
+  tex.colorSpace = SRGBColorSpace;
+  tex.wrapS = repeat ? RepeatWrapping : ClampToEdgeWrapping;
+  tex.wrapT = repeat ? RepeatWrapping : ClampToEdgeWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = LinearMipmapLinearFilter;
+  tex.magFilter = LinearFilter;
+  tex.anisotropy = anisotropy;
+  _loadedTextures.push(tex);
+  return tex;
 }
 
 function _makeCanvasTex(seed, paintFn, repeatX = 1, repeatY = 1) {
@@ -42,7 +75,6 @@ function _makeCanvasTex(seed, paintFn, repeatX = 1, repeatY = 1) {
   const rng = _seededRand(seed);
   if (ctx) {
     paintFn(ctx, rng, 256, 256);
-    // Subtle watercolor paper-grain tooth
     for (let i = 0; i < 650; i++) {
       const x = rng() * 256;
       const y = rng() * 256;
@@ -77,31 +109,194 @@ function _paintWash(ctx, rng, w, h, baseHex, blotColors, count = 42) {
   }
 }
 
+/**
+ * Injects Studio Ghibli hand-painted watercolor & ink shading into any MeshStandardMaterial:
+ * - Warm sunlit apricot-gold highlights vs. luminous cool slate-blue/lavender shadows (never flat grey)
+ * - Subtle world-space cold-press watercolor paper tooth & wash granulation
+ * - Gentle warm pigment pooling along the shadow terminator
+ * - Golden morning grazing Fresnel rim light
+ */
+export function applyWatercolorShader(
+  material,
+  {
+    shadowStrength = 0.78,
+    rimStrength = 0.28,
+    paperScale = 0.42,
+    paperStrength = 0.055,
+    litLift = 0.34,
+  } = {},
+) {
+  if (!material || material.userData?.watercolorInjected) return material;
+  material.userData = material.userData || {};
+  material.userData.watercolorInjected = true;
+  const key = `wc2_${shadowStrength.toFixed(2)}_${rimStrength.toFixed(2)}_${paperScale.toFixed(2)}`;
+  material.customProgramCacheKey = () => key;
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uWcSunDir = _wcUniforms.uWcSunDir;
+    shader.uniforms.uWcLitTint = _wcUniforms.uWcLitTint;
+    shader.uniforms.uWcShadowTint = _wcUniforms.uWcShadowTint;
+    shader.uniforms.uWcRimColor = _wcUniforms.uWcRimColor;
+    shader.uniforms.uWcTerminatorTint = _wcUniforms.uWcTerminatorTint;
+    shader.uniforms.uWcShadowStrength = { value: shadowStrength };
+    shader.uniforms.uWcRimStrength = { value: rimStrength };
+    shader.uniforms.uWcPaperScale = { value: paperScale };
+    shader.uniforms.uWcPaperStrength = { value: paperStrength };
+    shader.uniforms.uWcLitLift = { value: litLift };
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vWcWorldPos;
+        varying vec3 vWcWorldNormal;`,
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vec4 wcWp = vec4( transformed, 1.0 );
+        #ifdef USE_INSTANCING
+          wcWp = instanceMatrix * wcWp;
+        #endif
+        wcWp = modelMatrix * wcWp;
+        vWcWorldPos = wcWp.xyz;
+        vWcWorldNormal = normalize( mat3( modelMatrix ) * objectNormal );`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uWcSunDir;
+        uniform vec3 uWcLitTint;
+        uniform vec3 uWcShadowTint;
+        uniform vec3 uWcRimColor;
+        uniform vec3 uWcTerminatorTint;
+        uniform float uWcShadowStrength;
+        uniform float uWcRimStrength;
+        uniform float uWcPaperScale;
+        uniform float uWcPaperStrength;
+        uniform float uWcLitLift;
+        varying vec3 vWcWorldPos;
+        varying vec3 vWcWorldNormal;`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          vec3 wcN = normalize( vWcWorldNormal );
+          vec3 wcV = normalize( cameraPosition - vWcWorldPos );
+          vec3 wcL = normalize( uWcSunDir );
+          float wcNdotL = dot( wcN, wcL );
+          float wcLit = smoothstep( -0.16, 0.58, wcNdotL );
+          float wcShadow = 1.0 - wcLit;
+
+          // Subtle cold-press watercolor paper tooth & organic wash granulation
+          vec3 wp = vWcWorldPos * uWcPaperScale;
+          float tooth = sin( wp.x * 12.3 + wp.z * 9.7 ) * sin( wp.y * 13.7 - wp.x * 8.1 );
+          float wash = sin( wp.x * 1.45 + sin( wp.z * 1.15 ) ) * cos( wp.z * 1.3 + wp.y * 0.85 );
+          float grain = ( tooth * 0.45 + wash * 0.55 ) * uWcPaperStrength;
+
+          // Underside & crevice cool-periwinkle depth (avoids washed-out flat undersides)
+          float underMask = smoothstep( 0.25, -0.75, wcN.y );
+          float totalShadow = clamp( wcShadow + underMask * 0.35, 0.0, 1.0 );
+
+          // Warm-to-cool painted shadow ramp: shift shaded faces into rich cool slate-blue/lavender wash
+          vec3 paintedShadow = diffuseColor.rgb * uWcShadowTint * 0.96;
+          vec3 shadowBlended = mix( outgoingLight * 0.72, paintedShadow, 0.68 );
+          outgoingLight = mix( outgoingLight, shadowBlended, totalShadow * uWcShadowStrength );
+
+          // Warm sunlit apricot-gold highlight lift (kept rich, not bleached)
+          outgoingLight *= mix( vec3( 1.0 ), uWcLitTint, wcLit * uWcLitLift );
+
+          // Subtle warm watercolor pigment edge-bleed along the shadow terminator
+          float termBand = exp( -pow( ( wcNdotL - 0.08 ) * 3.5, 2.0 ) );
+          outgoingLight *= mix( vec3( 1.0 ), uWcTerminatorTint, termBand * 0.22 );
+
+          // Cold-press paper granulation
+          outgoingLight *= ( 1.0 + grain );
+
+          // Warm golden grazing rim highlight catching window morning sunlight
+          float rimFresnel = pow( 1.0 - max( dot( wcN, wcV ), 0.0 ), 2.8 );
+          float sunSide = smoothstep( -0.35, 0.7, wcNdotL ) * 0.72 + 0.28;
+          outgoingLight += uWcRimColor * rimFresnel * sunSide * uWcRimStrength;
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  material.needsUpdate = true;
+  return material;
+}
+
+/**
+ * Scales BoxGeometry UVs to consistent world-space units so shared seamless textures
+ * never stretch on large tables/walls or blur on small props.
+ */
+export function applyWorldBoxUVs(geo, w, h, d, tileSize = 4.5) {
+  const uv = geo && geo.attributes && geo.attributes.uv;
+  if (!uv || uv.count < 24) return geo;
+  const inv = 1 / Math.max(0.25, tileSize);
+  // Three.js BoxGeometry face order: +X (d,h), -X (d,h), +Y (w,d), -Y (w,d), +Z (w,h), -Z (w,h)
+  const faceDims = [
+    [d * inv, h * inv],
+    [d * inv, h * inv],
+    [w * inv, d * inv],
+    [w * inv, d * inv],
+    [w * inv, h * inv],
+    [w * inv, h * inv],
+  ];
+  for (let f = 0; f < 6; f++) {
+    const [su, sv] = faceDims[f];
+    const base = f * 4;
+    for (let k = 0; k < 4; k++) {
+      uv.setXY(base + k, uv.getX(base + k) * su, uv.getY(base + k) * sv);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/**
+ * Scales CylinderGeometry UVs proportionally to circumference and height (with optional non-repeating rim band).
+ */
+export function applyWorldCylUVs(geo, r, h, tileSize = 3.5, preserveV = false) {
+  const uv = geo && geo.attributes && geo.attributes.uv;
+  if (!uv) return geo;
+  const uScale = Math.max(1, Math.round((2 * Math.PI * Math.max(0.2, r)) / Math.max(0.4, tileSize)));
+  const vScale = preserveV ? 1 : Math.max(0.5, h / Math.max(0.4, tileSize));
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * uScale, uv.getY(i) * vScale);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+export function getWatercolorTextures() {
+  if (_cachedTextures) return _cachedTextures;
+  _cachedTextures = {
+    oakWood: _loadPaintedTex('oak_wood.png', { repeat: true }),
+    paintedPlaster: _loadPaintedTex('painted_plaster.png', { repeat: true }),
+    agedBrass: _loadPaintedTex('aged_brass.png', { repeat: true }),
+    leather: _loadPaintedTex('leather_bound.png', { repeat: true }),
+    cedarWood: _loadPaintedTex('cedar_wood.png', { repeat: true }),
+    velvetFelt: _loadPaintedTex('velvet_felt.png', { repeat: true }),
+    parchment: _loadPaintedTex('parchment_blueprint.png', { repeat: false }),
+    porcelain: _loadPaintedTex('porcelain_cream.png', { repeat: true }),
+    ivyCluster: _loadPaintedTex('ivy_cluster.png', { repeat: false }),
+    mote: _loadPaintedTex('watercolor_mote.png', { repeat: false }),
+    valleyVista: _loadPaintedTex('valley_vista_sky.png', { repeat: false }),
+  };
+  // Porcelain wraps horizontally seamlessly while preserving the cobalt/gold filigree top rim band
+  _cachedTextures.porcelain.wrapS = RepeatWrapping;
+  _cachedTextures.porcelain.wrapT = ClampToEdgeWrapping;
+  return _cachedTextures;
+}
+
 export function getStorybookMaterials() {
   if (_cachedMaterials) return _cachedMaterials;
 
-  const oakTex = _makeCanvasTex(101, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#9e6f43', ['rgba(130,84,46,0.22)', 'rgba(196,150,96,0.20)'], 36);
-    ctx.strokeStyle = 'rgba(66,42,26,0.26)';
-    for (let y = 0; y < h; y += 6) {
-      ctx.lineWidth = 0.8 + rng() * 1.1;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      for (let x = 0; x <= w; x += 32) {
-        ctx.lineTo(x, y + Math.sin(x * 0.04 + y * 0.1) * 1.8 + (rng() - 0.5) * 1.5);
-      }
-      ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(58,40,30,0.34)';
-    ctx.lineWidth = 1.4;
-    for (let p = 64; p < h; p += 64) {
-      ctx.beginPath();
-      ctx.moveTo(0, p);
-      ctx.lineTo(w, p);
-      ctx.stroke();
-    }
-  });
+  const tex = getWatercolorTextures();
 
+  // Retained lightweight procedural textures for Valley/legacy materials not yet replaced
   const stoneTex = _makeCanvasTex(202, (ctx, rng, w, h) => {
     _paintWash(ctx, rng, w, h, '#a89f93', ['rgba(130,136,144,0.26)', 'rgba(204,186,158,0.22)'], 48);
     const rows = 4;
@@ -118,10 +313,6 @@ export function getStorybookMaterials() {
         ctx.strokeRect(x, y, 64, rh);
       }
     }
-  });
-
-  const plasterTex = _makeCanvasTex(303, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#eee1c9', ['rgba(226,204,174,0.28)', 'rgba(255,248,236,0.26)', 'rgba(180,168,158,0.14)'], 55);
   });
 
   const sageTex = _makeCanvasTex(404, (ctx, rng, w, h) => {
@@ -171,135 +362,264 @@ export function getStorybookMaterials() {
     }
   });
 
-  const brassTex = _makeCanvasTex(707, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#cfa14b', ['rgba(236,198,112,0.24)', 'rgba(118,86,38,0.24)'], 38);
-    ctx.strokeStyle = 'rgba(92,68,30,0.18)';
-    for (let i = 0; i < 60; i++) {
-      const y = rng() * h;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
-  });
-
   const ironTex = _makeCanvasTex(808, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#424952', ['rgba(90,100,114,0.22)', 'rgba(34,38,44,0.26)'], 42);
-  });
-
-  const feltTex = _makeCanvasTex(909, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#2d533d', ['rgba(66,108,82,0.22)', 'rgba(26,52,38,0.26)'], 46);
-  });
-
-  const parchmentTex = _makeCanvasTex(1010, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#f2e6cc', ['rgba(222,200,164,0.26)', 'rgba(255,250,238,0.24)'], 42);
-    ctx.strokeStyle = 'rgba(84,64,46,0.16)';
-    ctx.lineWidth = 1;
-    for (let x = 16; x < w; x += 16) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, h);
-      ctx.stroke();
-    }
-    for (let y = 16; y < h; y += 16) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
-    }
+    _paintWash(ctx, rng, w, h, '#48505e', ['rgba(94,108,128,0.26)', 'rgba(42,46,56,0.24)'], 42);
   });
 
   const grassTex = _makeCanvasTex(1111, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#789659', ['rgba(154,180,98,0.26)', 'rgba(86,118,74,0.24)'], 48);
+    _paintWash(ctx, rng, w, h, '#7ea056', ['rgba(176,196,94,0.28)', 'rgba(72,112,78,0.26)'], 48);
   });
 
-  const leatherTex = _makeCanvasTex(1212, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#6e3a28', ['rgba(104,54,36,0.26)', 'rgba(148,86,56,0.18)', 'rgba(46,24,18,0.24)'], 46);
-    ctx.strokeStyle = 'rgba(218,188,142,0.32)';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([6, 5]);
-    ctx.strokeRect(10, 10, w - 20, h - 20);
-    ctx.setLineDash([]);
+  const ivySolidTex = _makeCanvasTex(1515, (ctx, rng, w, h) => {
+    _paintWash(ctx, rng, w, h, '#4c7a48', ['rgba(128,168,78,0.30)', 'rgba(40,76,58,0.28)', 'rgba(176,198,92,0.20)'], 52);
   });
 
-  const porcelainTex = _makeCanvasTex(1313, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#f7f3e9', ['rgba(222,232,240,0.22)', 'rgba(255,252,246,0.28)'], 36);
-    ctx.fillStyle = 'rgba(78,112,158,0.34)';
-    ctx.fillRect(0, 10, w, 6);
-    ctx.fillRect(0, 22, w, 2);
+  const plainParchmentTex = _makeCanvasTex(1011, (ctx, rng, w, h) => {
+    _paintWash(ctx, rng, w, h, '#f2e6cc', ['rgba(222,200,164,0.28)', 'rgba(255,250,238,0.26)'], 42);
   });
 
-  const cedarTex = _makeCanvasTex(1414, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#8c4b32', ['rgba(128,68,42,0.24)', 'rgba(176,104,64,0.18)'], 38);
-    ctx.strokeStyle = 'rgba(56,28,18,0.28)';
-    for (let y = 0; y < h; y += 7) {
-      ctx.lineWidth = 0.8 + rng() * 0.9;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      for (let x = 0; x <= w; x += 32) {
-        ctx.lineTo(x, y + Math.sin(x * 0.035 + y * 0.08) * 1.4);
-      }
-      ctx.stroke();
-    }
+  const terracottaPotTex = _makeCanvasTex(1616, (ctx, rng, w, h) => {
+    _paintWash(ctx, rng, w, h, '#c4714c', ['rgba(162,84,54,0.26)', 'rgba(228,148,104,0.24)', 'rgba(118,62,46,0.18)'], 46);
   });
 
-  const ivyTex = _makeCanvasTex(1515, (ctx, rng, w, h) => {
-    _paintWash(ctx, rng, w, h, '#3d6946', ['rgba(82,126,78,0.28)', 'rgba(32,62,42,0.28)', 'rgba(130,164,98,0.18)'], 52);
-  });
+  const mkMat = (opts, wcOpts = {}) => applyWatercolorShader(new MeshStandardMaterial(opts), wcOpts);
 
   _cachedMaterials = {
-    oakWood: new MeshStandardMaterial({ map: oakTex, roughness: 0.82, metalness: 0.04 }),
-    cedarWood: new MeshStandardMaterial({ map: cedarTex, roughness: 0.78, metalness: 0.05 }),
-    weatheredStone: new MeshStandardMaterial({ map: stoneTex, roughness: 0.88, metalness: 0.04 }),
-    paintedPlaster: new MeshStandardMaterial({ map: plasterTex, roughness: 0.9, metalness: 0.02 }),
-    sageTimber: new MeshStandardMaterial({ map: sageTex, roughness: 0.84, metalness: 0.04 }),
-    terracottaBrick: new MeshStandardMaterial({ map: brickTex, roughness: 0.85, metalness: 0.04 }),
-    terracottaShingle: new MeshStandardMaterial({ map: shingleTex, roughness: 0.8, metalness: 0.04 }),
-    agedBrass: new MeshStandardMaterial({ map: brassTex, roughness: 0.35, metalness: 0.55 }),
-    darkIron: new MeshStandardMaterial({ map: ironTex, roughness: 0.55, metalness: 0.45 }),
-    velvetFelt: new MeshStandardMaterial({ map: feltTex, roughness: 0.95, metalness: 0.0 }),
-    parchment: new MeshStandardMaterial({ map: parchmentTex, roughness: 0.92, metalness: 0.0 }),
-    storybookGrass: new MeshStandardMaterial({ map: grassTex, roughness: 0.92, metalness: 0.02 }),
-    leather: new MeshStandardMaterial({ map: leatherTex, roughness: 0.76, metalness: 0.06 }),
-    porcelain: new MeshStandardMaterial({ map: porcelainTex, roughness: 0.18, metalness: 0.06 }),
-    ivyLeaf: new MeshStandardMaterial({ map: ivyTex, roughness: 0.82, metalness: 0.02 }),
+    oakWood: mkMat(
+      { map: tex.oakWood, color: 0xf4dec4, roughness: 0.84, metalness: 0.03 },
+      { shadowStrength: 0.8, rimStrength: 0.26, paperScale: 0.36, paperStrength: 0.048 },
+    ),
+    cedarWood: mkMat(
+      { map: tex.cedarWood, color: 0xf5dfcf, roughness: 0.8, metalness: 0.04 },
+      { shadowStrength: 0.78, rimStrength: 0.28, paperScale: 0.45, paperStrength: 0.048 },
+    ),
+    weatheredStone: mkMat(
+      { map: stoneTex, roughness: 0.88, metalness: 0.03 },
+      { shadowStrength: 0.8, rimStrength: 0.24, paperScale: 0.32, paperStrength: 0.052 },
+    ),
+    paintedPlaster: mkMat(
+      { map: tex.paintedPlaster, color: 0xf7ecd8, roughness: 0.92, metalness: 0.01 },
+      { shadowStrength: 0.84, rimStrength: 0.16, paperScale: 0.26, paperStrength: 0.058 },
+    ),
+    sageTimber: mkMat(
+      { map: sageTex, roughness: 0.84, metalness: 0.04 },
+      { shadowStrength: 0.78, rimStrength: 0.24 },
+    ),
+    terracottaBrick: mkMat(
+      { map: brickTex, roughness: 0.84, metalness: 0.03 },
+      { shadowStrength: 0.78, rimStrength: 0.26 },
+    ),
+    terracottaPot: mkMat(
+      { map: terracottaPotTex, roughness: 0.82, metalness: 0.02 },
+      { shadowStrength: 0.76, rimStrength: 0.3 },
+    ),
+    terracottaShingle: mkMat(
+      { map: shingleTex, roughness: 0.8, metalness: 0.04 },
+      { shadowStrength: 0.76, rimStrength: 0.26 },
+    ),
+    agedBrass: mkMat(
+      { map: tex.agedBrass, color: 0xf6e2b4, roughness: 0.36, metalness: 0.46 },
+      { shadowStrength: 0.68, rimStrength: 0.42, paperScale: 0.55, paperStrength: 0.032, litLift: 0.4 },
+    ),
+    darkIron: mkMat(
+      { map: ironTex, roughness: 0.54, metalness: 0.38 },
+      { shadowStrength: 0.76, rimStrength: 0.34, paperScale: 0.5 },
+    ),
+    velvetFelt: mkMat(
+      { map: tex.velvetFelt, roughness: 0.96, metalness: 0.0 },
+      { shadowStrength: 0.76, rimStrength: 0.22, paperScale: 0.6, paperStrength: 0.048 },
+    ),
+    parchment: mkMat(
+      { map: plainParchmentTex, roughness: 0.92, metalness: 0.0 },
+      { shadowStrength: 0.78, rimStrength: 0.18, paperScale: 0.5 },
+    ),
+    parchmentBlueprint: mkMat(
+      { map: tex.parchment, roughness: 0.9, metalness: 0.0 },
+      { shadowStrength: 0.7, rimStrength: 0.16, paperScale: 0.55, paperStrength: 0.032 },
+    ),
+    storybookGrass: mkMat(
+      { map: grassTex, roughness: 0.9, metalness: 0.02 },
+      { shadowStrength: 0.76, rimStrength: 0.22 },
+    ),
+    leather: mkMat(
+      { map: tex.leather, roughness: 0.78, metalness: 0.05 },
+      { shadowStrength: 0.74, rimStrength: 0.26, paperScale: 0.46, paperStrength: 0.042 },
+    ),
+    porcelain: mkMat(
+      { map: tex.porcelain, roughness: 0.22, metalness: 0.06 },
+      { shadowStrength: 0.72, rimStrength: 0.34, paperScale: 0.55, paperStrength: 0.025 },
+    ),
+    ivyLeaf: mkMat(
+      { map: ivySolidTex, roughness: 0.82, metalness: 0.02 },
+      { shadowStrength: 0.74, rimStrength: 0.28 },
+    ),
+    ivyCard: applyWatercolorShader(
+      new MeshStandardMaterial({
+        map: tex.ivyCluster,
+        alphaTest: 0.34,
+        roughness: 0.84,
+        metalness: 0.0,
+        side: DoubleSide,
+      }),
+      { shadowStrength: 0.68, rimStrength: 0.34, paperScale: 0.5, paperStrength: 0.025 },
+    ),
     creekWater: new MeshStandardMaterial({
-      color: 0x4ca9b8,
-      roughness: 0.2,
-      metalness: 0.1,
+      color: 0x56b6c7,
+      emissive: 0x163d4a,
+      emissiveIntensity: 0.22,
+      roughness: 0.1,
+      metalness: 0.18,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
       side: DoubleSide,
     }),
     windowGlass: new MeshStandardMaterial({
-      color: 0xdff2fa,
-      roughness: 0.08,
-      metalness: 0.12,
+      color: 0xe6f6ff,
+      roughness: 0.07,
+      metalness: 0.14,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.2,
+      depthWrite: false,
+      side: DoubleSide,
+    }),
+    oilGlass: new MeshStandardMaterial({
+      color: 0xf4d48e,
+      emissive: 0x6e4a14,
+      emissiveIntensity: 0.18,
+      roughness: 0.09,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.42,
       depthWrite: false,
       side: DoubleSide,
     }),
     warmGlow: new MeshBasicMaterial({
       color: 0xffe4a6,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.14,
       blending: AdditiveBlending,
       depthWrite: false,
       side: DoubleSide,
     }),
     lampBulb: new MeshStandardMaterial({
-      color: 0xfff4d4,
-      emissive: 0xffc65c,
-      emissiveIntensity: 0.95,
-      roughness: 0.24,
-      metalness: 0.04,
+      color: 0xfff8de,
+      emissive: 0xffcc66,
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
+      metalness: 0.02,
     }),
   };
   return _cachedMaterials;
 }
 
-export function addInkEdges(mesh, thresholdAngle = 30, opacity = 0.28) {
+/**
+ * Soft volumetric light beam shader with Fresnel edge dissolution & vertical fade
+ * (zero hard geometric cone silhouettes).
+ */
+export function createVolumetricBeamMaterial({
+  color = 0xffe4a8,
+  opacity = 0.22,
+  fresnelPower = 1.9,
+  bottomFade = 0.28,
+  topFade = 0.22,
+} = {}) {
+  const uniforms = {
+    uColor: { value: new Color(color) },
+    uOpacity: { value: opacity },
+    uFresnelPower: { value: fresnelPower },
+    uBottomFade: { value: bottomFade },
+    uTopFade: { value: topFade },
+    uTime: _wcUniforms.uWcTime,
+  };
+  _beamUniformsList.push(uniforms);
+  return new ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uFresnelPower;
+      uniform float uBottomFade;
+      uniform float uTopFade;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vWorldNormal;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        // Edge-softening: fades smoothly to zero at grazing silhouette edges
+        float edgeFade = pow(abs(dot(N, V)), uFresnelPower);
+        // Vertical fade at both ends of shaft
+        float vGrad = smoothstep(0.0, uBottomFade, vUv.y) * smoothstep(1.0, 1.0 - uTopFade, vUv.y);
+        // Soft shimmering sunlit dust streaks inside beam
+        float streak = 0.84 + 0.16 * sin(vUv.x * 18.85 + uTime * 0.45 + vUv.y * 4.0);
+        float alpha = edgeFade * vGrad * streak * uOpacity;
+        if (alpha < 0.002) discard;
+        gl_FragColor = vec4(uColor * (0.9 + 0.2 * vUv.y), alpha);
+      }
+    `,
+  });
+}
+
+/**
+ * Soft radial ground/tabletop light pool shader (zero hard disk outline).
+ */
+export function createFloorGlowMaterial({ color = 0xffe6ad, opacity = 0.34 } = {}) {
+  return new ShaderMaterial({
+    uniforms: {
+      uColor: { value: new Color(color) },
+      uOpacity: { value: opacity },
+      uTime: _wcUniforms.uWcTime,
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    side: DoubleSide,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float d = length((vUv - 0.5) * 2.0);
+        float glow = smoothstep(1.0, 0.0, d);
+        glow = glow * glow * (0.92 + 0.08 * sin(uTime * 1.4));
+        float alpha = glow * uOpacity;
+        if (alpha < 0.002) discard;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+}
+
+export function updateWatercolorTime(dt) {
+  _wcUniforms.uWcTime.value += Math.min(dt || 0, 0.05);
+}
+
+export function addInkEdges(mesh, thresholdAngle = 32, opacity = 0.24) {
   if (!mesh || !mesh.geometry) return null;
   const key = opacity.toFixed(2);
   let mat = _inkMatCache.get(key);
@@ -314,6 +634,7 @@ export function addInkEdges(mesh, thresholdAngle = 30, opacity = 0.28) {
   }
   const edges = new LineSegments(new EdgesGeometry(mesh.geometry, thresholdAngle), mat);
   edges.name = 'InkEdges';
+  edges.userData.noCameraOcclude = true;
   edges.raycast = () => {};
   mesh.add(edges);
   return edges;
@@ -321,48 +642,60 @@ export function addInkEdges(mesh, thresholdAngle = 30, opacity = 0.28) {
 
 const ATMOSPHERE_PRESETS = {
   morning: {
-    zenith: '#5b9cd6',
-    mid: '#a8d1ec',
-    horizon: '#fce4b8',
-    sunColor: 0xfff0cc,
-    sunIntensity: 1.25,
-    sunPos: [36, 42, 40],
-    hemiSky: 0xaad4f5,
-    hemiGround: 0x6b7c8f,
-    hemiIntensity: 0.82,
-    fogColor: 0xebd9be,
-    fogNear: 72,
-    fogFar: 205,
-    exposure: 1.04,
+    zenith: '#5b9cd4',
+    mid: '#aad0ea',
+    horizon: '#fbe0b2',
+    sunColor: 0xffe2a4,
+    sunIntensity: 1.62,
+    sunPos: [50, 26, 10],
+    hemiSky: 0x99c6ee,
+    hemiGround: 0x596d98,
+    hemiIntensity: 0.64,
+    litTint: 0xffecc2,
+    shadowTint: 0x4d6699,
+    rimColor: 0xffd98e,
+    terminatorTint: 0xbd7c52,
+    fogColor: 0xe6d9c4,
+    fogNear: 74,
+    fogFar: 225,
+    exposure: 0.96,
   },
   midday: {
-    zenith: '#3a84cc',
-    mid: '#87bfe8',
-    horizon: '#e6eff2',
-    sunColor: 0xfff8e6,
-    sunIntensity: 1.38,
-    sunPos: [24, 64, 22],
-    hemiSky: 0x9ec9f2,
-    hemiGround: 0x5c6f82,
-    hemiIntensity: 0.86,
-    fogColor: 0xdce6ed,
-    fogNear: 80,
-    fogFar: 220,
-    exposure: 1.02,
+    zenith: '#4289cf',
+    mid: '#8fc3ea',
+    horizon: '#e8f0f2',
+    sunColor: 0xfff7e2,
+    sunIntensity: 1.48,
+    sunPos: [26, 62, 22],
+    hemiSky: 0xa2cdf4,
+    hemiGround: 0x64789a,
+    hemiIntensity: 0.9,
+    litTint: 0xfff8e4,
+    shadowTint: 0x6882ad,
+    rimColor: 0xfff0c8,
+    terminatorTint: 0xba8d6c,
+    fogColor: 0xdee8ef,
+    fogNear: 82,
+    fogFar: 235,
+    exposure: 1.03,
   },
   golden: {
-    zenith: '#386ea8',
-    mid: '#84add1',
-    horizon: '#f5c78a',
-    sunColor: 0xffdca8,
-    sunIntensity: 1.38,
-    sunPos: [44, 48, 34],
-    hemiSky: 0x99b8dc,
-    hemiGround: 0x5d576e,
-    hemiIntensity: 0.82,
-    fogColor: 0xeac9a2,
-    fogNear: 70,
-    fogFar: 198,
+    zenith: '#3e74ae',
+    mid: '#8cb3d6',
+    horizon: '#f7c98c',
+    sunColor: 0xffdda8,
+    sunIntensity: 1.5,
+    sunPos: [44, 42, 34],
+    hemiSky: 0x9ec0e4,
+    hemiGround: 0x666484,
+    hemiIntensity: 0.88,
+    litTint: 0xffe8bd,
+    shadowTint: 0x6d7aa6,
+    rimColor: 0xffd794,
+    terminatorTint: 0xc98258,
+    fogColor: 0xeccca6,
+    fogNear: 72,
+    fogFar: 210,
     exposure: 1.06,
   },
   dusk: {
@@ -370,29 +703,37 @@ const ATMOSPHERE_PRESETS = {
     mid: '#6c6896',
     horizon: '#e69b78',
     sunColor: 0xffb384,
-    sunIntensity: 1.12,
+    sunIntensity: 1.22,
     sunPos: [-42, 26, -34],
     hemiSky: 0x8288b8,
-    hemiGround: 0x45415e,
-    hemiIntensity: 0.78,
+    hemiGround: 0x4b4c6e,
+    hemiIntensity: 0.82,
+    litTint: 0xffcfa8,
+    shadowTint: 0x575d8c,
+    rimColor: 0xffbd8a,
+    terminatorTint: 0xb86d58,
     fogColor: 0xc2958b,
-    fogNear: 64,
-    fogFar: 185,
+    fogNear: 66,
+    fogFar: 195,
     exposure: 1.08,
   },
   dawn: {
-    zenith: '#456a9e',
-    mid: '#9aaec9',
-    horizon: '#f7c5ae',
-    sunColor: 0xffd5b8,
-    sunIntensity: 1.18,
-    sunPos: [46, 30, -28],
-    hemiSky: 0xa2b6db,
-    hemiGround: 0x625a70,
-    hemiIntensity: 0.84,
-    fogColor: 0xe3c3b5,
-    fogNear: 68,
-    fogFar: 195,
+    zenith: '#4a70a4',
+    mid: '#9eb4d1',
+    horizon: '#f8c8b0',
+    sunColor: 0xffd7b8,
+    sunIntensity: 1.32,
+    sunPos: [46, 30, -24],
+    hemiSky: 0xa6bce0,
+    hemiGround: 0x6a6786,
+    hemiIntensity: 0.88,
+    litTint: 0xffe4cc,
+    shadowTint: 0x6c75a2,
+    rimColor: 0xffd9b4,
+    terminatorTint: 0xc68268,
+    fogColor: 0xe5c7b9,
+    fogNear: 72,
+    fogFar: 205,
     exposure: 1.05,
   },
 };
@@ -402,7 +743,18 @@ export function applyStorybookAtmosphere(scene, renderer, preset = 'golden') {
   if (renderer) {
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = cfg.exposure;
+    const maxAniso = renderer.capabilities ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 4;
+    for (let i = 0; i < _loadedTextures.length; i++) {
+      _loadedTextures[i].anisotropy = maxAniso;
+    }
   }
+
+  // Sync shared watercolor shader uniforms with active time-of-day preset
+  _wcUniforms.uWcSunDir.value.set(cfg.sunPos[0], cfg.sunPos[1], cfg.sunPos[2]).normalize();
+  _wcUniforms.uWcLitTint.value.setHex(cfg.litTint);
+  _wcUniforms.uWcShadowTint.value.setHex(cfg.shadowTint);
+  _wcUniforms.uWcRimColor.value.setHex(cfg.rimColor);
+  _wcUniforms.uWcTerminatorTint.value.setHex(cfg.terminatorTint);
 
   // Procedural sky dome with vertical watercolor gradient + subtle warm sun glow
   const c = document.createElement('canvas');
@@ -417,7 +769,6 @@ export function applyStorybookAtmosphere(scene, renderer, preset = 'golden') {
     grad.addColorStop(1.0, cfg.horizon);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
-    // Warm sunlit halo disk near upper horizon
     const glow = ctx.createRadialGradient(84, 62, 2, 84, 62, 28);
     glow.addColorStop(0, 'rgba(255,248,220,0.72)');
     glow.addColorStop(0.4, 'rgba(255,222,164,0.28)');
@@ -431,10 +782,11 @@ export function applyStorybookAtmosphere(scene, renderer, preset = 'golden') {
   scene.fog = new Fog(cfg.fogColor, cfg.fogNear, cfg.fogFar);
 
   const skyDome = new Mesh(
-    new SphereGeometry(240, 20, 14),
+    new SphereGeometry(260, 20, 14),
     new MeshBasicMaterial({ map: skyTex, side: BackSide, depthWrite: false, fog: false }),
   );
   skyDome.name = 'StorybookSkyDome';
+  skyDome.userData.noCameraOcclude = true;
   skyDome.renderOrder = -10;
   scene.add(skyDome);
 
@@ -446,24 +798,11 @@ export function applyStorybookAtmosphere(scene, renderer, preset = 'golden') {
   return { sun, hemi, skyDome, preset };
 }
 
-export function createFloatingMotes(bounds = { minX: -48, maxX: 48, minY: 0.5, maxY: 32, minZ: -44, maxZ: 46 }, count = 140) {
-  if (!_moteSpriteTex) {
-    const c = document.createElement('canvas');
-    c.width = 32;
-    c.height = 32;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
-      g.addColorStop(0, 'rgba(255,244,205,1)');
-      g.addColorStop(0.45, 'rgba(255,220,145,0.55)');
-      g.addColorStop(1, 'rgba(255,220,145,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 32, 32);
-    }
-    _moteSpriteTex = new CanvasTexture(c);
-    _moteSpriteTex.colorSpace = SRGBColorSpace;
-  }
-
+export function createFloatingMotes(
+  bounds = { minX: -48, maxX: 48, minY: 0.5, maxY: 32, minZ: -44, maxZ: 46 },
+  count = 140,
+) {
+  const tex = getWatercolorTextures();
   const rng = _seededRand(4242);
   const basePos = new Float32Array(count * 3);
   const positions = new Float32Array(count * 3);
@@ -486,29 +825,31 @@ export function createFloatingMotes(bounds = { minX: -48, maxX: 48, minY: 0.5, m
   const attr = new BufferAttribute(positions, 3);
   geo.setAttribute('position', attr);
   const mat = new PointsMaterial({
-    map: _moteSpriteTex,
-    size: 0.42,
+    map: tex.mote,
+    color: 0xffefc2,
+    size: 0.48,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.72,
     blending: AdditiveBlending,
     depthWrite: false,
     sizeAttenuation: true,
   });
   const points = new Points(geo, mat);
   points.name = 'StorybookDustMotes';
+  points.userData.noCameraOcclude = true;
   points.frustumCulled = false;
 
-  let elapsed = 0;
+  let time = 0;
   return {
     points,
     update(dt) {
-      elapsed += Math.min(dt, 0.05);
+      time += Math.min(dt, 0.05);
       for (let i = 0; i < count; i++) {
         const i3 = i * 3;
-        const ph = phases[i];
-        positions[i3] = basePos[i3] + Math.sin(elapsed * 0.45 + ph) * 0.65;
-        positions[i3 + 1] = basePos[i3 + 1] + Math.sin(elapsed * 0.7 + ph * 1.3) * 0.45;
-        positions[i3 + 2] = basePos[i3 + 2] + Math.cos(elapsed * 0.4 + ph * 0.9) * 0.65;
+        const p = phases[i];
+        positions[i3] = basePos[i3] + Math.sin(time * 0.4 + p) * 0.52;
+        positions[i3 + 1] = basePos[i3 + 1] + Math.sin(time * 0.62 + p * 1.3) * 0.38;
+        positions[i3 + 2] = basePos[i3 + 2] + Math.cos(time * 0.36 + p * 0.8) * 0.52;
       }
       attr.needsUpdate = true;
     },

@@ -11,6 +11,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { applyWatercolorShader } from '../render/watercolorToolkit.js';
 
 const _up = new Vector3(0, 1, 0);
 const _tmpQuat = new Quaternion();
@@ -22,9 +23,9 @@ function _makeShadowTexture() {
   const ctx = c.getContext('2d');
   if (ctx) {
     const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 30);
-    g.addColorStop(0, 'rgba(28,22,20,0.62)');
-    g.addColorStop(0.55, 'rgba(28,22,20,0.28)');
-    g.addColorStop(1, 'rgba(28,22,20,0)');
+    g.addColorStop(0, 'rgba(38,44,64,0.58)');
+    g.addColorStop(0.55, 'rgba(46,56,80,0.24)');
+    g.addColorStop(1, 'rgba(46,56,80,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 64, 64);
   }
@@ -38,13 +39,25 @@ export class HeroSpindle {
     this.bodyGroup = new Group();
     this.root.add(this.bodyGroup);
 
-    // Velvety charcoal-brown coat + warm golden-amber tabby bands + glossy obsidian eyes
-    const coatMat = new MeshStandardMaterial({ color: 0x35251d, roughness: 0.92, metalness: 0.04 });
-    const rimMat = new MeshStandardMaterial({ color: 0x6b4d3a, roughness: 0.88, metalness: 0.04 });
-    const tabbyMat = new MeshStandardMaterial({ color: 0xd99b4a, roughness: 0.78, metalness: 0.06 });
-    const legMat = new MeshStandardMaterial({ color: 0x453026, roughness: 0.86, metalness: 0.05 });
-    const eyeMat = new MeshStandardMaterial({ color: 0x0b0c10, roughness: 0.04, metalness: 0.1 });
-    const catchMat = new MeshBasicMaterial({ color: 0xffffff });
+    // Velvety charcoal-brown coat + warm golden-amber tabby bands harmonized with watercolor rim lighting
+    const coatMat = applyWatercolorShader(
+      new MeshStandardMaterial({ color: 0x3e2a21, roughness: 0.88, metalness: 0.03 }),
+      { shadowStrength: 0.58, rimStrength: 0.64, paperScale: 1.8, paperStrength: 0.03, litLift: 0.42 },
+    );
+    const rimMat = applyWatercolorShader(
+      new MeshStandardMaterial({ color: 0x8e664b, roughness: 0.84, metalness: 0.04 }),
+      { shadowStrength: 0.52, rimStrength: 0.68, paperScale: 1.9, paperStrength: 0.03, litLift: 0.44 },
+    );
+    const tabbyMat = applyWatercolorShader(
+      new MeshStandardMaterial({ color: 0xf2b358, roughness: 0.7, metalness: 0.06 }),
+      { shadowStrength: 0.46, rimStrength: 0.62, paperScale: 1.9, paperStrength: 0.025, litLift: 0.48 },
+    );
+    const legMat = applyWatercolorShader(
+      new MeshStandardMaterial({ color: 0x52392d, roughness: 0.82, metalness: 0.04 }),
+      { shadowStrength: 0.56, rimStrength: 0.56, paperScale: 1.7, paperStrength: 0.025, litLift: 0.4 },
+    );
+    const eyeMat = new MeshStandardMaterial({ color: 0x0a0c12, roughness: 0.03, metalness: 0.14 });
+    const catchMat = new MeshBasicMaterial({ color: 0xfffdf6 });
 
     // Compact cephalothorax (local -Z is forward, +Z is back, y=0 is ground/feet plane)
     const head = new Mesh(new SphereGeometry(0.115, 14, 12), coatMat);

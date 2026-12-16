@@ -1,10 +1,14 @@
 import {
+  BackSide,
   Box3,
   BoxGeometry,
   CylinderGeometry,
   Group,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  ShaderMaterial,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -13,11 +17,30 @@ import { CLOCK_GEAR_SPEED, WINDMILL_SPEED } from '../config/constants.js';
 import {
   addInkEdges,
   applyStorybookAtmosphere,
+  applyWorldBoxUVs,
+  applyWorldCylUVs,
   createFloatingMotes,
+  createFloorGlowMaterial,
+  createVolumetricBeamMaterial,
   getStorybookMaterials,
+  getWatercolorTextures,
+  updateWatercolorTime,
 } from '../render/watercolorToolkit.js';
 
 const _tmpBox3 = new Box3();
+
+const MAT_TILE_SCALE = {
+  oakWood: 5.8,
+  cedarWood: 4.4,
+  paintedPlaster: 11.5,
+  agedBrass: 3.8,
+  darkIron: 4.0,
+  leather: 4.8,
+  velvetFelt: 3.4,
+  porcelain: 4.2,
+  terracottaBrick: 4.0,
+  sageTimber: 4.6,
+};
 
 export const ZONE1_MEMORY_LINES = [
   "He always tapped the workbench twice with his knuckle before lifting his tools, just so I wouldn't startle.",
@@ -33,8 +56,8 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   // Sunlit morning watercolor atmosphere & floating golden dust motes
   applyStorybookAtmosphere(scene, renderer, 'morning');
   const dustMotes = createFloatingMotes(
-    { minX: -30, maxX: 30, minY: 0.6, maxY: 30, minZ: -14, maxZ: 16 },
-    150,
+    { minX: -28, maxX: 30, minY: 0.6, maxY: 28, minZ: -13, maxZ: 15 },
+    165,
   );
   function markNoOcclude(obj) {
     if (obj) obj.userData.noCameraOcclude = true;
@@ -43,21 +66,27 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   markNoOcclude(dustMotes.points);
   root.add(dustMotes.points);
 
-  // 100% toolkit-driven shared materials (zero ad-hoc materials)
+  // 100% toolkit-driven shared materials & textures (zero ad-hoc PBR materials)
   const sb = getStorybookMaterials();
+  const wcTex = getWatercolorTextures();
 
   const walkables = [];
   const movingParts = [];
   const rotatingPivots = [];
+  const ivyCards = [];
 
   function addBox(x, y, z, w, h, d, matKey = 'oakWood', walkable = true, boxOpts = null, ink = true) {
     const mat = sb[matKey] || sb.oakWood;
-    const mesh = new Mesh(new BoxGeometry(w, h, d), mat);
+    const geo = new BoxGeometry(w, h, d);
+    if (matKey !== 'parchmentBlueprint' && matKey !== 'windowGlass') {
+      applyWorldBoxUVs(geo, w, h, d, MAT_TILE_SCALE[matKey] || 4.8);
+    }
+    const mesh = new Mesh(geo, mat);
     mesh.position.set(x, y, z);
     const noOcc = Boolean(boxOpts && boxOpts.noCameraOcclude);
     if (noOcc) mesh.userData.noCameraOcclude = true;
     if (ink && walkable && Math.max(w, d) < 40 && !(boxOpts && boxOpts.noEdgeWrap)) {
-      const edgeLine = addInkEdges(mesh, 30, 0.24);
+      const edgeLine = addInkEdges(mesh, 32, 0.34);
       markNoOcclude(edgeLine);
     }
     root.add(mesh);
@@ -94,7 +123,17 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     noCameraOcclude = false,
   ) {
     const mat = sb[matKey] || sb.agedBrass;
-    const mesh = new Mesh(new CylinderGeometry(rTop, rBot, h, segs), mat);
+    const geo = new CylinderGeometry(rTop, rBot, h, segs);
+    if (matKey !== 'windowGlass' && matKey !== 'oilGlass') {
+      applyWorldCylUVs(
+        geo,
+        Math.max(rTop, rBot),
+        h,
+        MAT_TILE_SCALE[matKey] || 3.8,
+        matKey === 'porcelain',
+      );
+    }
+    const mesh = new Mesh(geo, mat);
     mesh.position.set(x, y, z);
     if (noCameraOcclude) mesh.userData.noCameraOcclude = true;
     root.add(mesh);
@@ -177,17 +216,23 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addBox(31.8, 22.0, -12.3, 2.4, 24.0, 6.6, 'paintedPlaster', true, null, false);
   addBox(31.8, 22.0, 12.3, 2.4, 24.0, 6.6, 'paintedPlaster', true, null, false);
   addBox(31.8, 32.0, 0, 2.4, 4.0, 18.4, 'paintedPlaster', true, null, false);
+  // Visual-only South-East plaster wall & wainscot continuation enclosing wide-screen landscape interior cleanly
+  addBox(31.8, 17.0, 36.0, 2.4, 34.0, 41.0, 'paintedPlaster', false, { noCameraOcclude: true }, false);
+  addBox(31.8, 5.0, 36.0, 2.5, 10.0, 41.0, 'oakWood', false, { noCameraOcclude: true }, false);
   // Overhead oak rafters for high-altitude swing anchors
   addBox(-18, 33.4, 0, 1.2, 1.2, 30.8, 'oakWood', true);
   addBox(0, 33.4, 0, 1.2, 1.2, 30.8, 'oakWood', true);
   addBox(18, 33.4, 0, 1.2, 1.2, 30.8, 'oakWood', true);
+  // Cozy visual-only timber workshop ceiling resting atop rafters (never walkable, never occludes camera)
+  addBox(0, 34.4, 14.0, 66.8, 0.8, 62.0, 'oakWood', false, { noCameraOcclude: true }, false);
 
   // South Watchmaker's Leather Catch-Apron flanking the central half-pulled drawer
   function addApronSlope(cx, width) {
-    const slopeMesh = new Mesh(new BoxGeometry(width, 0.24, 7.6), sb.leather);
+    const slopeGeo = applyWorldBoxUVs(new BoxGeometry(width, 0.24, 7.6), width, 0.24, 7.6, 4.8);
+    const slopeMesh = new Mesh(slopeGeo, sb.leather);
     slopeMesh.position.set(cx, -2.05, 18.2);
     slopeMesh.rotation.x = Math.atan2(3.8, 6.4);
-    addInkEdges(slopeMesh, 30, 0.2);
+    markNoOcclude(addInkEdges(slopeMesh, 30, 0.2));
     root.add(slopeMesh);
     collisionWorld.cameraOccluders.push(slopeMesh);
     for (let i = 0; i < 8; i++) {
@@ -228,24 +273,49 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addBox(-25.5, 1.92, 0.08, 4.6, 2.84, 0.34, 'cedarWood', true);
   addBox(-25.5, 1.92, 0.26, 4.0, 2.3, 0.06, 'velvetFelt', false);
 
-  // Morning sunbeam shaft bathing Spindle's nest from the East window (visual-only)
-  const sunbeam = markNoOcclude(
-    new Mesh(new CylinderGeometry(1.8, 4.2, 36, 12, 1, true), sb.warmGlow),
+  // Soft Fresnel volumetric morning sunbeams pouring diagonally through the East casement window
+  const sunbeamMat = createVolumetricBeamMaterial({
+    color: 0xffdf94,
+    opacity: 0.24,
+    fresnelPower: 1.9,
+    bottomFade: 0.34,
+    topFade: 0.28,
+  });
+  const sunbeamA = markNoOcclude(
+    new Mesh(new CylinderGeometry(2.2, 6.2, 34, 20, 1, true), sunbeamMat),
   );
-  sunbeam.position.set(-10.0, 10.5, 2.0);
-  sunbeam.rotation.z = 1.05;
-  root.add(sunbeam);
+  sunbeamA.position.set(13.5, 9.6, 1.2);
+  sunbeamA.rotation.z = 1.08;
+  const sunbeamB = markNoOcclude(
+    new Mesh(new CylinderGeometry(1.8, 5.2, 30, 20, 1, true), sunbeamMat),
+  );
+  sunbeamB.position.set(3.5, 6.8, 2.2);
+  sunbeamB.rotation.z = 1.08;
+  const windowSunPool = markNoOcclude(
+    new Mesh(new PlaneGeometry(16, 12), createFloorGlowMaterial({ color: 0xffecb8, opacity: 0.22 })),
+  );
+  windowSunPool.rotation.x = -Math.PI * 0.5;
+  windowSunPool.position.set(6.0, 0.025, 1.8);
+  root.add(sunbeamA, sunbeamB, windowSunPool);
 
-  // Waist-high brass thimble of water (~0.72u tall) with glossy water surface
-  addCyl(-22.0, 0.35, 3.8, 0.46, 0.36, 0.74, 'agedBrass', true, 14);
+  // Waist-high brass thimble of water (~0.72u tall) with glossy meniscus catching morning window sky
+  addCyl(-22.0, 0.35, 3.8, 0.46, 0.36, 0.74, 'agedBrass', true, 16);
   const thimbleWater = markNoOcclude(
-    new Mesh(new CylinderGeometry(0.41, 0.41, 0.04, 14), sb.creekWater),
+    new Mesh(new CylinderGeometry(0.41, 0.41, 0.04, 16), sb.creekWater),
   );
   thimbleWater.position.set(-22.0, 0.68, 3.8);
+  const thimbleMeniscus = markNoOcclude(
+    new Mesh(
+      new TorusGeometry(0.36, 0.018, 6, 18),
+      new MeshBasicMaterial({ color: 0xeaf8ff, transparent: true, opacity: 0.78 }),
+    ),
+  );
+  thimbleMeniscus.rotation.x = Math.PI * 0.5;
+  thimbleMeniscus.position.set(-22.0, 0.705, 3.8);
   const thimbleRim = markNoOcclude(new Mesh(new TorusGeometry(0.46, 0.04, 8, 16), sb.agedBrass));
   thimbleRim.rotation.x = Math.PI * 0.5;
   thimbleRim.position.set(-22.0, 0.72, 3.8);
-  root.add(thimbleWater, thimbleRim);
+  root.add(thimbleWater, thimbleMeniscus, thimbleRim);
 
   // Terraced stack of 3 leather-bound ledgers (~7u x 5u each)
   addBox(-17.8, 0.54, -5.8, 7.2, 1.12, 5.2, 'leather', true);
@@ -256,10 +326,11 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addBox(-16.6, 2.74, -7.0, 6.0, 0.85, 4.68, 'parchment', false);
 
   // Tilted 30 cm wooden ruler (7.5u long) leaning cleanly as a ramp onto Ledger 2 (y = 2.2)
-  const rulerVisual = new Mesh(new BoxGeometry(7.5, 0.16, 1.05), sb.oakWood);
+  const rulerGeo = applyWorldBoxUVs(new BoxGeometry(7.5, 0.16, 1.05), 7.5, 0.16, 1.05, 4.5);
+  const rulerVisual = new Mesh(rulerGeo, sb.oakWood);
   rulerVisual.position.set(-23.8, 1.12, -4.4);
   rulerVisual.rotation.z = Math.atan2(2.2, 6.8);
-  markNoOcclude(addInkEdges(rulerVisual, 30, 0.3));
+  markNoOcclude(addInkEdges(rulerVisual, 32, 0.24));
   const rulerEdge = new Mesh(new BoxGeometry(7.52, 0.18, 0.14), sb.agedBrass);
   rulerEdge.position.set(0, 0, 0.48);
   rulerVisual.add(rulerEdge);
@@ -281,9 +352,11 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     ).visible = false;
   }
 
-  // Pinned parchment Clock Tower blueprint on desk
-  const blueprint = markNoOcclude(addBox(-20.5, 0.03, 7.6, 6.4, 0.06, 4.6, 'parchment', false));
-  markNoOcclude(addInkEdges(blueprint, 30, 0.35));
+  // Pinned hand-painted parchment Clock Tower blueprint on desk
+  const blueprint = markNoOcclude(
+    addBox(-20.5, 0.03, 7.6, 6.4, 0.06, 4.6, 'parchmentBlueprint', false),
+  );
+  markNoOcclude(addInkEdges(blueprint, 30, 0.3));
   for (const [tx, tz] of [[-23.4, 5.5], [-17.6, 5.5], [-23.4, 9.7], [-17.6, 9.7]]) {
     const tack = markNoOcclude(new Mesh(new CylinderGeometry(0.14, 0.14, 0.08, 8), sb.agedBrass));
     tack.position.set(tx, 0.08, tz);
@@ -372,8 +445,9 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addBox(6.2, 6.55, -2.0, 0.5, 0.35, 1.6, 'agedBrass', true);
   addBox(6.2, 3.25, -2.0, 0.5, 0.35, 1.6, 'agedBrass', true);
   const lightPatch = markNoOcclude(
-    new Mesh(new CylinderGeometry(1.9, 1.9, 0.03, 20), sb.warmGlow),
+    new Mesh(new PlaneGeometry(4.2, 4.2), createFloorGlowMaterial({ color: 0xfff0c0, opacity: 0.42 })),
   );
+  lightPatch.rotation.x = -Math.PI * 0.5;
   lightPatch.position.set(3.6, 0.03, -1.6);
   root.add(lightPatch);
 
@@ -434,11 +508,23 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addCyl(3.8, 16.0, -5.8, 1.75, 3.1, 1.8, 'agedBrass', true, 16);
   const bulbMesh = markNoOcclude(new Mesh(new SphereGeometry(0.62, 12, 10), sb.lampBulb));
   bulbMesh.position.set(3.8, 14.8, -5.8);
+  const lampBeamMat = createVolumetricBeamMaterial({
+    color: 0xffd580,
+    opacity: 0.28,
+    fresnelPower: 1.75,
+    bottomFade: 0.36,
+    topFade: 0.16,
+  });
   const lampCone = markNoOcclude(
-    new Mesh(new CylinderGeometry(1.1, 4.6, 13.5, 14, 1, true), sb.warmGlow),
+    new Mesh(new CylinderGeometry(1.4, 5.2, 14.4, 22, 1, true), lampBeamMat),
   );
-  lampCone.position.set(3.8, 8.1, -5.8);
-  root.add(bulbMesh, lampCone);
+  lampCone.position.set(3.8, 7.6, -5.8);
+  const lampFloorPool = markNoOcclude(
+    new Mesh(new PlaneGeometry(10.5, 10.5), createFloorGlowMaterial({ color: 0xffd98a, opacity: 0.36 })),
+  );
+  lampFloorPool.rotation.x = -Math.PI * 0.5;
+  lampFloorPool.position.set(3.8, 0.025, -5.8);
+  root.add(bulbMesh, lampCone, lampFloorPool);
 
   // Staggered High Apothecary Timber Shelves (y = 17u and y = 27u)
   addBox(-13.5, 17.0, -12.8, 26.0, 0.65, 4.2, 'cedarWood', true);
@@ -451,9 +537,9 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   for (const bx of [-20, -7, 7, 20]) {
     addBox(bx, 25.65, -13.85, 0.55, 2.3, 2.5, 'oakWood', true);
   }
-  // Corked glass oil vials (walkable, non-occluding glass), parts drawers & boxed pendulum flush on shelves
+  // Corked warm honey-tinted glass oil vials (walkable, non-occluding), parts drawers & boxed pendulum flush on shelves
   for (const [vx, vy] of [[-22, 17.31], [-18.5, 17.31], [14.5, 17.31], [19.0, 17.31], [-16, 27.31], [14, 27.31]]) {
-    addCyl(vx, vy + 1.05, -12.6, 0.55, 0.58, 2.1, 'windowGlass', true, 10, true);
+    addCyl(vx, vy + 1.05, -12.6, 0.55, 0.58, 2.1, 'oilGlass', true, 12, true);
     addCyl(vx, vy + 2.25, -12.6, 0.36, 0.42, 0.45, 'cedarWood', true, 10);
     addCyl(vx, vy + 0.25, -12.6, 0.58, 0.58, 0.52, 'agedBrass', true, 10);
   }
@@ -482,18 +568,40 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   }
   addBox(31.1, 24.2, 0, 0.5, 11.6, 6.8, 'windowGlass', true, { noCameraOcclude: true }, false);
 
-  // Exterior potted ivy spilling flush over the outer sunlit sill (exit perch to Zone 2)
-  addCyl(32.5, 10.93, 1.9, 1.0, 0.74, 1.4, 'terracottaBrick', true, 12);
-  addBox(32.6, 11.83, 1.9, 2.2, 0.72, 2.2, 'ivyLeaf', true);
-  addBox(33.1, 10.52, -0.4, 1.5, 0.58, 2.8, 'ivyLeaf', true);
-  // Cascading visual ivy tendrils hanging outside window sill
-  for (let i = 0; i < 4; i++) {
-    const vine = markNoOcclude(
-      new Mesh(new BoxGeometry(0.35, 3.6 + (i % 2) * 1.4, 0.55), sb.ivyLeaf),
-    );
-    vine.position.set(33.7, 8.6 - (i % 2) * 0.6, -1.4 + i * 1.3);
-    root.add(vine);
-  }
+  // Exterior potted ivy: preserve exact walkable pot & sill colliders, dress with smooth clay pot & lush ivy cards
+  addCyl(32.5, 10.93, 1.9, 1.0, 0.74, 1.4, 'terracottaPot', true, 16);
+  const potRim = markNoOcclude(new Mesh(new TorusGeometry(1.01, 0.09, 8, 18), sb.terracottaPot));
+  potRim.rotation.x = Math.PI * 0.5;
+  potRim.position.set(32.5, 11.58, 1.9);
+  root.add(potRim);
+  const potIvyCollider = addBox(32.6, 11.83, 1.9, 2.2, 0.72, 2.2, 'ivyLeaf', true, null, false);
+  potIvyCollider.visible = false;
+  const sillIvyCollider = addBox(33.1, 10.52, -0.4, 1.5, 0.58, 2.8, 'ivyLeaf', true, null, false);
+  sillIvyCollider.visible = false;
+
+  const ivyCardGeo = new PlaneGeometry(1, 1);
+  const addIvyCard = (x, y, z, w, h, rx, ry, rz, swayPhase) => {
+    const card = markNoOcclude(new Mesh(ivyCardGeo, sb.ivyCard));
+    card.position.set(x, y, z);
+    card.scale.set(w, h, 1);
+    card.rotation.set(rx, ry, rz);
+    card.raycast = () => {};
+    root.add(card);
+    ivyCards.push({ mesh: card, baseRx: rx, baseRz: rz, phase: swayPhase });
+    return card;
+  };
+  // Lush layered foliage crown bursting from clay pot & spilling across the sunlit sill (angled cleanly toward view)
+  addIvyCard(32.45, 12.15, 1.9, 3.0, 2.8, 0.12, -Math.PI * 0.5, 0.06, 0.2);
+  addIvyCard(32.65, 12.15, 2.15, 2.8, 2.6, 0.14, -Math.PI * 0.68, -0.05, 1.1);
+  addIvyCard(32.65, 12.0, 1.55, 2.8, 2.6, 0.18, -Math.PI * 0.32, 0.08, 2.0);
+  addIvyCard(33.0, 11.2, 0.2, 3.4, 3.2, 0.36, -Math.PI * 0.5, -0.08, 2.8);
+  addIvyCard(33.2, 10.8, -0.8, 3.0, 2.9, 0.32, -Math.PI * 0.44, 0.1, 3.6);
+  // Cascading ivy vines draping down the outer sill & framing the upper casement mullions
+  addIvyCard(33.85, 9.2, 1.2, 3.2, 4.4, 0.08, -Math.PI * 0.5, 0.04, 0.7);
+  addIvyCard(33.9, 8.9, -0.9, 3.0, 4.2, 0.1, -Math.PI * 0.52, -0.05, 1.9);
+  addIvyCard(33.75, 9.5, -3.2, 2.8, 3.6, 0.06, -Math.PI * 0.46, 0.06, 3.1);
+  addIvyCard(31.5, 17.8, 3.1, 2.9, 3.4, 0.05, -Math.PI * 0.5, 0.12, 4.2);
+  addIvyCard(31.5, 17.6, -3.2, 2.7, 3.2, 0.05, -Math.PI * 0.5, -0.1, 5.0);
 
   // Antique brass balance scale assembly (seated flush into tabletop y = 0 with zero gap)
   addBox(19.5, 0.1, 4.2, 3.4, 0.28, 6.8, 'cedarWood', true);
@@ -602,66 +710,104 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   vista.name = 'OutsideValleyVista';
   root.add(vista);
 
+  // Sweeping curved hand-painted morning valley panorama with seamless top-sky feathering
+  const panoGeo = new CylinderGeometry(195, 195, 148, 32, 1, true, Math.PI * 0.08, Math.PI * 0.84);
+  const panoUv = panoGeo.attributes.uv;
+  for (let i = 0; i < panoUv.count; i++) {
+    panoUv.setX(i, 1 - panoUv.getX(i));
+  }
+  panoUv.needsUpdate = true;
+  const panoMesh = new Mesh(
+    panoGeo,
+    new ShaderMaterial({
+      uniforms: { uMap: { value: wcTex.valleyVista } },
+      side: BackSide,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        void main() {
+          vec4 tex = texture2D(uMap, vUv);
+          float topFade = smoothstep(1.0, 0.82, vUv.y);
+          float botFade = smoothstep(0.0, 0.06, vUv.y);
+          gl_FragColor = vec4(tex.rgb, topFade * botFade);
+        }
+      `,
+    }),
+  );
+  panoMesh.position.set(24, 28, 0);
+  panoMesh.renderOrder = -6;
+  vista.add(panoMesh);
+
   const addVistaBox = (x, y, z, w, h, d, matKey) => {
-    const m = new Mesh(new BoxGeometry(w, h, d), sb[matKey] || sb.weatheredStone);
+    const geo = applyWorldBoxUVs(new BoxGeometry(w, h, d), w, h, d, 6.0);
+    const m = new Mesh(geo, sb[matKey] || sb.weatheredStone);
     m.position.set(x, y, z);
     vista.add(m);
     return m;
   };
   const addVistaCyl = (x, y, z, rT, rB, h, matKey, segs = 12) => {
-    const m = new Mesh(new CylinderGeometry(rT, rB, h, segs), sb[matKey] || sb.weatheredStone);
+    const geo = applyWorldCylUVs(new CylinderGeometry(rT, rB, h, segs), Math.max(rT, rB), h, 6.0);
+    const m = new Mesh(geo, sb[matKey] || sb.weatheredStone);
     m.position.set(x, y, z);
     vista.add(m);
     return m;
   };
 
-  // Layered sunlit valley hills
-  addVistaCyl(84, -8, -14, 24, 38, 16, 'storybookGrass', 12);
-  addVistaCyl(98, -4, 28, 22, 36, 22, 'storybookGrass', 12);
-  addVistaCyl(136, 4, -22, 30, 52, 32, 'sageTimber', 12);
-  addVistaCyl(142, 6, 36, 28, 50, 34, 'sageTimber', 12);
-
-  // Distant pastel storybook village rooftops
-  for (const [cx, cy, cz, h] of [
-    [78, 2.5, -18, 5.5],
-    [84, 3.0, -9, 6.5],
-    [82, 2.2, 12, 5.0],
-    [90, 3.4, 18, 6.0],
-  ]) {
-    addVistaBox(cx, cy, cz, 5.5, h, 5.5, 'paintedPlaster');
-    addVistaCyl(cx, cy + h * 0.5 + 1.4, cz, 0.3, 4.4, 2.8, 'terracottaShingle', 4);
-  }
-
-  // Frozen Clock Tower framed dead-center in window sightline (x = 115, z = 0)
-  addVistaBox(115, 18, 0, 10.5, 42, 10.5, 'weatheredStone');
-  addVistaCyl(115, 44.5, 0, 0.5, 7.2, 11, 'terracottaShingle', 4);
+  // Distant Frozen Clock Tower rising cleanly in the misty center valley (x = 160, z = 0)
+  const ctBase = addVistaBox(160, 12, 0, 11.0, 44, 11.0, 'weatheredStone');
+  const ctCornice = addVistaBox(160, 35, 0, 12.6, 2.2, 12.6, 'weatheredStone');
+  const ctBelfry = addVistaBox(160, 40, 0, 9.6, 8.5, 9.6, 'weatheredStone');
+  const ctRoof = addVistaCyl(160, 50.5, 0, 0.5, 7.4, 13, 'terracottaShingle', 4);
+  markNoOcclude(addInkEdges(ctBase, 30, 0.2));
+  markNoOcclude(addInkEdges(ctCornice, 30, 0.2));
+  markNoOcclude(addInkEdges(ctBelfry, 30, 0.2));
+  markNoOcclude(addInkEdges(ctRoof, 30, 0.2));
+  // Dark arched belfry louver cutout facing West toward workshop
+  addVistaBox(155.1, 40.0, 0, 0.4, 5.2, 3.6, 'darkIron');
+  const vSpire = new Mesh(new CylinderGeometry(0.14, 0.22, 6.0, 6), sb.darkIron);
+  vSpire.position.set(160, 59.5, 0);
   const vFace = new Mesh(new CylinderGeometry(3.8, 3.8, 0.4, 20), sb.parchment);
   vFace.rotation.z = Math.PI * 0.5;
-  vFace.position.set(109.6, 32, 0);
-  const vRim = new Mesh(new TorusGeometry(3.9, 0.35, 8, 22), sb.agedBrass);
+  vFace.position.set(154.4, 29, 0);
+  const vRim = new Mesh(new TorusGeometry(3.95, 0.36, 8, 22), sb.agedBrass);
   vRim.rotation.y = Math.PI * 0.5;
-  vRim.position.set(109.4, 32, 0);
+  vRim.position.set(154.2, 29, 0);
   // Frozen hands stuck just shy of noon
   const vHour = new Mesh(new BoxGeometry(0.25, 2.2, 0.35), sb.darkIron);
-  vHour.position.set(109.2, 33.0, 0.15);
+  vHour.position.set(153.9, 30.0, 0.15);
   const vMin = new Mesh(new BoxGeometry(0.25, 3.1, 0.25), sb.darkIron);
-  vMin.position.set(109.15, 33.4, -0.35);
+  vMin.position.set(153.85, 30.4, -0.35);
   vMin.rotation.x = 0.22;
-  vista.add(vFace, vRim, vHour, vMin);
+  vista.add(vSpire, vFace, vRim, vHour, vMin);
 
-  // Hilltop Windmill to upper-right (+Z when looking East) with slowly turning sails
-  addVistaCyl(102, 18, 26, 3.2, 4.8, 18, 'weatheredStone', 12);
-  addVistaCyl(102, 29, 26, 0.4, 3.8, 4.2, 'terracottaShingle', 10);
+  // Distant Hilltop Windmill perched on the upper-right sunlit ridge (+Z) with slowly turning sails
+  const wmTower = addVistaCyl(154, 22, 46, 3.4, 5.2, 20, 'weatheredStone', 12);
+  addVistaCyl(154, 34.2, 46, 0.45, 4.0, 5.0, 'terracottaShingle', 10);
+  markNoOcclude(addInkEdges(wmTower, 35, 0.16));
   const vistaWindmillPivot = new Group();
-  vistaWindmillPivot.position.set(98.2, 24.5, 26);
+  vistaWindmillPivot.position.set(150.0, 29.2, 46);
   vista.add(vistaWindmillPivot);
-  const vBladeA = new Mesh(new BoxGeometry(0.35, 16, 1.3), sb.oakWood);
-  const vBladeB = new Mesh(new BoxGeometry(0.35, 1.3, 16), sb.oakWood);
-  vistaWindmillPivot.add(vBladeA, vBladeB);
+  const vBladeA = new Mesh(new BoxGeometry(0.35, 19.0, 1.45), sb.oakWood);
+  const vBladeB = new Mesh(new BoxGeometry(0.35, 1.45, 19.0), sb.oakWood);
+  const vSailA = new Mesh(new BoxGeometry(0.18, 16.5, 2.1), sb.parchment);
+  vSailA.position.z = 0.65;
+  const vSailB = new Mesh(new BoxGeometry(0.18, 2.1, 16.5), sb.parchment);
+  vSailB.position.y = 0.65;
+  vistaWindmillPivot.add(vBladeA, vBladeB, vSailA, vSailB);
 
   const spawnPoint = new Vector3(-25.5, 0.34, 2.0);
   const spawnNormal = new Vector3(0, 1, 0);
   const spawnForward = new Vector3(1, 0, 0);
+  let _breezeTime = 0;
 
   return {
     root,
@@ -692,8 +838,15 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     },
     update(dt) {
       const stepDt = Math.min(dt, 0.05);
+      _breezeTime += stepDt;
+      updateWatercolorTime(stepDt);
       dustMotes.update(stepDt);
       vistaWindmillPivot.rotation.x += WINDMILL_SPEED * 0.75 * stepDt;
+      for (let i = 0; i < ivyCards.length; i++) {
+        const ic = ivyCards[i];
+        ic.mesh.rotation.z = ic.baseRz + Math.sin(_breezeTime * 1.35 + ic.phase) * 0.032;
+        ic.mesh.rotation.x = ic.baseRx + Math.cos(_breezeTime * 0.95 + ic.phase) * 0.02;
+      }
 
       for (let i = 0; i < movingParts.length; i++) {
         movingParts[i].mesh.userData.prevMatrixWorld.copy(movingParts[i].mesh.matrixWorld);

@@ -971,7 +971,7 @@ export class Hud {
       const el = document.createElement('div');
       el.id = 'hud-memory-line';
       el.style.cssText =
-        "position:fixed;left:50%;bottom:max(142px,calc(env(safe-area-inset-bottom) + 132px));transform:translateX(-50%);width:min(86vw,560px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(14px,2.8vw,18px);line-height:1.45;letter-spacing:0.015em;color:#fff7e6;text-shadow:0 2px 10px rgba(10,8,6,0.92),0 1px 3px rgba(10,8,6,0.98);pointer-events:none;z-index:14;opacity:0;transition:opacity 0.6s ease;";
+        "position:fixed;left:50%;bottom:max(246px,calc(env(safe-area-inset-bottom) + 236px));transform:translateX(-50%);width:min(88vw,520px);padding:9px 18px;border-radius:14px;background:rgba(32,24,18,0.56);border:1px solid rgba(255,232,188,0.28);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(13px,3.2vw,17px);line-height:1.42;letter-spacing:0.015em;color:#fff7e6;text-shadow:0 1px 6px rgba(14,10,8,0.92);pointer-events:none;z-index:14;opacity:0;transition:opacity 0.6s ease;";
       document.body.appendChild(el);
       this._memoryLineEl = el;
     }
