@@ -2,11 +2,13 @@ import {
   ACESFilmicToneMapping,
   AdditiveBlending,
   BackSide,
+  Box3,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   ClampToEdgeWrapping,
   Color,
+  CylinderGeometry,
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
@@ -855,3 +857,114 @@ export function createFloatingMotes(
     },
   };
 }
+
+const _seatBox = new Box3();
+
+/**
+ * Computes an object's world Box3.min.y and shifts its Y position so it rests
+ * flush on `surfaceY` (with an optional tiny `sinkEpsilon` to prevent hairline gaps).
+ * Returns the applied vertical delta `{ dy, minY }` so callers can sync paired colliders.
+ */
+export function seatOnSurface(object, surfaceY, sinkEpsilon = 0.01) {
+  if (!object) return { dy: 0, minY: surfaceY };
+  object.updateMatrixWorld(true);
+  _seatBox.setFromObject(object);
+  if (_seatBox.isEmpty() || !Number.isFinite(_seatBox.min.y)) {
+    return { dy: 0, minY: surfaceY };
+  }
+  const targetMinY = surfaceY - sinkEpsilon;
+  const dy = targetMinY - _seatBox.min.y;
+  if (Math.abs(dy) > 1e-5) {
+    object.position.y += dy;
+    object.updateMatrixWorld(true);
+  }
+  return { dy, minY: targetMinY };
+}
+
+/**
+ * Reusable curved cylindrical horizon vista helper that smoothly feathers
+ * top, bottom, and lateral edges into the sky dome & horizon mist so NO camera
+ * angle can ever expose a sharp vertical billboard seam.
+ */
+export function createCurvedHorizonVista(
+  texture,
+  {
+    radius = 195,
+    height = 152,
+    arcStart = -Math.PI * 0.18,
+    arcLength = Math.PI * 1.36,
+    centerX = 24,
+    centerY = 26,
+    centerZ = 0,
+    segments = 48,
+    topFade = 0.18,
+    botFade = 0.08,
+    sideFade = 0.12,
+    horizonTint = 0xe6d9c4,
+    horizonBlend = 0.22,
+    flipX = true,
+  } = {},
+) {
+  const geo = new CylinderGeometry(radius, radius, height, segments, 1, true, arcStart, arcLength);
+  if (flipX) {
+    const uvAttr = geo.attributes.uv;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setX(i, 1 - uvAttr.getX(i));
+    }
+    uvAttr.needsUpdate = true;
+  }
+  const mat = new ShaderMaterial({
+    uniforms: {
+      uMap: { value: texture },
+      uTopFade: { value: topFade },
+      uBotFade: { value: botFade },
+      uSideFade: { value: sideFade },
+      uHorizonTint: { value: new Color(horizonTint) },
+      uHorizonBlend: { value: horizonBlend },
+    },
+    side: BackSide,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform float uTopFade;
+      uniform float uBotFade;
+      uniform float uSideFade;
+      uniform vec3 uHorizonTint;
+      uniform float uHorizonBlend;
+      varying vec2 vUv;
+      void main() {
+        // Mirror-extend lateral flanks beyond the central painting span so the village stays well-proportioned
+        float mappedU = (vUv.x - 0.5) * 1.48 + 0.5;
+        float mirrorU = abs(mod(mappedU + 1.0, 2.0) - 1.0);
+        vec4 tex = texture2D(uMap, vec2(clamp(mirrorU, 0.002, 0.998), vUv.y));
+        float topA = smoothstep(1.0, 1.0 - max(0.01, uTopFade), vUv.y);
+        float botA = smoothstep(0.0, max(0.01, uBotFade), vUv.y);
+        float sideA = smoothstep(0.0, max(0.01, uSideFade), vUv.x)
+                    * smoothstep(1.0, 1.0 - max(0.01, uSideFade), vUv.x);
+        // Soft atmospheric horizon mist near edges and upper sky transition
+        float mist = (1.0 - sideA * 0.7) * uHorizonBlend + (1.0 - topA) * 0.35;
+        vec3 col = mix(tex.rgb, uHorizonTint, clamp(mist, 0.0, 0.72));
+        float alpha = topA * botA * sideA;
+        if (alpha < 0.002) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const mesh = new Mesh(geo, mat);
+  mesh.name = 'CurvedHorizonVista';
+  mesh.position.set(centerX, centerY, centerZ);
+  mesh.renderOrder = -6;
+  mesh.userData.noCameraOcclude = true;
+  mesh.raycast = () => {};
+  return mesh;
+}
+

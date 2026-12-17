@@ -275,6 +275,8 @@ function bootstrap() {
   const debugHud = createDebugHud({
     spider: C,
     grappleSystem: _,
+    scene: r,
+    walkables: g.walkables || [],
     onReset: () => {
       C.reset();
       applyWorldSpawnForward();
@@ -501,6 +503,7 @@ function bootstrap() {
     grappleSystem: _,
     followCamera: b,
     hud: $,
+    debugHud,
     world: g,
     walkables: g.walkables || [],
     tower: g,
@@ -520,7 +523,9 @@ function bootstrap() {
     const Z = Math.min(0.05, Math.max(0.001, (X - tt) / 1e3));
     tt = X;
     const ot = q.state;
-    _.setCrosshairVisible(ot === 'PLAYING' && !q.activeModal);
+    const isActivePlay = ot === 'PLAYING' && !q.activeModal;
+    _.setCrosshairVisible(isActivePlay);
+    debugHud.setVisible(isActivePlay);
     if (ot === 'TITLE') {
       P += Z;
       f.stepGears(Z);

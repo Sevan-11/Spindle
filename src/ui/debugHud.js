@@ -1,7 +1,10 @@
-export function createDebugHud({ spider, grappleSystem, onReset }) {
+import { EdgesGeometry, Group, LineBasicMaterial, LineSegments } from 'three';
+
+export function createDebugHud({ spider, grappleSystem, scene = null, walkables = [], onReset }) {
   const wrap = document.createElement('div');
+  wrap.id = 'debug-hud-wrap';
   wrap.style.cssText =
-    'position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));z-index:21;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-family:monospace;font-size:12px;pointer-events:none;';
+    'position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));z-index:21;display:none;flex-direction:column;align-items:flex-start;gap:6px;font-family:monospace;font-size:12px;pointer-events:none;';
 
   const row = document.createElement('div');
   row.style.cssText = 'display:flex;gap:8px;pointer-events:auto;';
@@ -10,6 +13,7 @@ export function createDebugHud({ spider, grappleSystem, onReset }) {
     'min-height:34px;padding:6px 12px;border:1px solid rgba(255,255,255,0.38);border-radius:4px;background:rgba(10,14,20,0.82);color:#e8f6ff;font:600 12px monospace;cursor:pointer;touch-action:none;';
 
   const btnToggle = document.createElement('button');
+  btnToggle.id = 'btn-dbg-toggle';
   btnToggle.type = 'button';
   btnToggle.textContent = '[DBG]';
   btnToggle.className = 'dbg-btn';
@@ -21,23 +25,71 @@ export function createDebugHud({ spider, grappleSystem, onReset }) {
   btnReset.className = 'dbg-btn';
   btnReset.style.cssText = dbgBtnCss + 'display:none;';
 
+  const btnColliders = document.createElement('button');
+  btnColliders.id = 'btn-dbg-colliders';
+  btnColliders.type = 'button';
+  btnColliders.textContent = '[COLLIDERS]';
+  btnColliders.className = 'dbg-btn';
+  btnColliders.style.cssText = dbgBtnCss + 'display:none;';
+
   const panel = document.createElement('pre');
   panel.style.cssText =
     'margin:0;padding:6px 8px;border-radius:3px;background:rgba(8,12,18,0.72);color:#d7f2ff;border:1px solid rgba(255,255,255,0.2);line-height:1.35;pointer-events:none;display:none;white-space:pre;';
 
-  row.append(btnToggle, btnReset);
+  row.append(btnToggle, btnReset, btnColliders);
   wrap.append(row, panel);
   document.body.appendChild(wrap);
 
+  let visible = false;
   let expanded = false;
+  let showColliders = false;
+  let colliderGroup = null;
+  let colliderPairs = [];
   let fps = 60;
   let frames = 0;
   let lastFpsMs = performance.now();
+
+  const ensureColliderWireframes = () => {
+    if (colliderGroup || !scene) return;
+    colliderGroup = new Group();
+    colliderGroup.name = 'DebugWalkableColliders';
+    colliderGroup.userData.noCameraOcclude = true;
+    const wireMat = new LineBasicMaterial({
+      color: 0x62f5a2,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    for (let i = 0; i < walkables.length; i++) {
+      const m = walkables[i];
+      if (!m || !m.geometry) continue;
+      const lines = new LineSegments(new EdgesGeometry(m.geometry, 24), wireMat);
+      lines.userData.noCameraOcclude = true;
+      lines.raycast = () => {};
+      lines.matrixAutoUpdate = false;
+      m.updateMatrixWorld(true);
+      lines.matrix.copy(m.matrixWorld);
+      lines.matrixWorldNeedsUpdate = true;
+      colliderGroup.add(lines);
+      colliderPairs.push({ src: m, lines });
+    }
+    colliderGroup.visible = false;
+    scene.add(colliderGroup);
+  };
+
+  const setCollidersVisible = (on) => {
+    showColliders = !!on;
+    if (showColliders) ensureColliderWireframes();
+    if (colliderGroup) colliderGroup.visible = showColliders;
+    btnColliders.style.borderColor = showColliders ? '#62f5a2' : 'rgba(255,255,255,0.38)';
+    btnColliders.style.color = showColliders ? '#8affbe' : '#e8f6ff';
+  };
 
   const toggleExpanded = () => {
     expanded = !expanded;
     panel.style.display = expanded ? 'block' : 'none';
     btnReset.style.display = expanded ? 'inline-block' : 'none';
+    btnColliders.style.display = expanded ? 'inline-block' : 'none';
   };
   btnToggle.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -63,10 +115,43 @@ export function createDebugHud({ spider, grappleSystem, onReset }) {
     if (onReset) onReset();
   });
 
+  btnColliders.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setCollidersVisible(!showColliders);
+  });
+  btnColliders.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.detail !== 0) return;
+    setCollidersVisible(!showColliders);
+  });
+
   const f = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(2) : 'N/A');
 
   return {
+    element: wrap,
+    setVisible(v) {
+      const next = !!v;
+      if (visible === next) return;
+      visible = next;
+      wrap.style.display = visible ? 'flex' : 'none';
+      if (!visible && showColliders) {
+        setCollidersVisible(false);
+      }
+    },
+    setCollidersVisible,
+    isCollidersVisible() {
+      return showColliders;
+    },
     update() {
+      if (showColliders && colliderGroup) {
+        for (let i = 0; i < colliderPairs.length; i++) {
+          const pair = colliderPairs[i];
+          pair.lines.matrix.copy(pair.src.matrixWorld);
+          pair.lines.matrixWorldNeedsUpdate = true;
+        }
+      }
       frames++;
       const now = performance.now();
       if (now - lastFpsMs >= 500) {
@@ -74,7 +159,7 @@ export function createDebugHud({ spider, grappleSystem, onReset }) {
         frames = 0;
         lastFpsMs = now;
       }
-      if (!expanded) return;
+      if (!expanded || !visible) return;
       const state = grappleSystem?.isZipping
         ? 'ZIP'
         : grappleSystem?.isSwinging

@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   CylinderGeometry,
   Group,
@@ -26,6 +27,7 @@ import {
   COLLECTIBLE_SPIN_SPEED,
   PUZZLE_PULL_RANGE,
 } from '../config/constants.js';
+import { getStorybookMaterials } from '../render/watercolorToolkit.js';
 
 const _v1 = new Vector3();
 const _v2 = new Vector3();
@@ -34,6 +36,7 @@ const _up = new Vector3(0, 1, 0);
 const _quat = new Quaternion();
 const _ndc = new Vector2();
 const _raycaster = new Raycaster();
+const _gateBox = new Box3();
 const _PULL_NDC_OFFSETS = [
   [0, 0],
   [0.035, 0],
@@ -63,39 +66,25 @@ export class PuzzleSystem {
     this._interactables = [];
     this._links = [];
 
-    // Shared geometries/materials
-    this._blockMat = new MeshStandardMaterial({
-      color: 0xd98a36,
-      roughness: 0.52,
-      metalness: 0.28,
-    });
-    this._plateRimMat = new MeshStandardMaterial({
-      color: 0x3a4654,
-      roughness: 0.72,
-      metalness: 0.25,
-    });
-    this._leverBaseMat = new MeshStandardMaterial({
-      color: 0x455364,
-      roughness: 0.65,
-      metalness: 0.35,
-    });
-    this._gateMat = new MeshStandardMaterial({
-      color: 0x4b5b6e,
-      roughness: 0.58,
-      metalness: 0.42,
-    });
+    // Diegetic toolkit-driven shared materials (zero flat neon/laser shaders outside Focus Mode)
+    const sb = getStorybookMaterials();
+    this._sb = sb;
+    this._blockMat = sb.agedBrass;
+    this._plateRimMat = sb.darkIron;
+    this._leverBaseMat = sb.darkIron;
+    this._gateMat = sb.oakWood;
     this._collectibleOrbGeo = new SphereGeometry(0.22, 12, 10);
     this._collectibleHaloGeo = new TorusGeometry(0.32, 0.025, 6, 18);
     this._pipGeo = new OctahedronGeometry(0.11, 0);
-    this._pipDimMat = new MeshBasicMaterial({ color: 0xb87344 });
-    this._pipLitMat = new MeshBasicMaterial({ color: 0x2ee59d });
+    this._pipDimMat = sb.darkIron;
+    this._pipLitMat = sb.agedBrass;
 
-    // Temporary pull silk flash thread (~0.22s, delicate 0.022m diameter)
+    // Temporary pull silk flash thread (~0.22s, delicate warm ivory spider silk)
     const flashGeo = new CylinderGeometry(0.011, 0.011, 1, 6, 1, true);
     this._flashMat = new MeshBasicMaterial({
-      color: 0xf4f8ff,
+      color: 0xf6eedb,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
     });
     this._flashMesh = new Mesh(flashGeo, this._flashMat);
     this._flashMesh.visible = false;
@@ -130,7 +119,7 @@ export class PuzzleSystem {
     return block;
   }
 
-  addPressurePlate({ x, y, z, width = 1.0, mode = 'momentary', targets = [] }) {
+  addPressurePlate({ x, y, z, width = 1.0, mode = 'momentary', targets = [], padMaterial = null }) {
     const group = new Group();
     group.position.set(x, y, z);
     const rim = new Mesh(
@@ -138,12 +127,12 @@ export class PuzzleSystem {
       this._plateRimMat,
     );
     rim.position.y = 0.02;
-    const padMat = new MeshStandardMaterial({
-      color: 0xb87344,
-      emissive: 0x000000,
-      roughness: 0.5,
-      metalness: 0.35,
-    });
+    const padMat = (padMaterial || this._sb.agedBrass).clone();
+    padMat.color.setHex(0xc8a468);
+    if (padMat.emissive) {
+      padMat.emissive.setHex(0x000000);
+      padMat.emissiveIntensity = 0;
+    }
     const pad = new Mesh(new BoxGeometry(width, 0.08, width), padMat);
     pad.position.y = 0.05;
     group.add(rim, pad);
@@ -177,7 +166,7 @@ export class PuzzleSystem {
     targets = [],
     baseMaterial = null,
     armMaterial = null,
-    workshopStyle = false,
+    workshopStyle = true,
   }) {
     const group = new Group();
     group.position.set(x, y, z);
@@ -192,30 +181,20 @@ export class PuzzleSystem {
     pivot.position.set(0, 0, 0.06);
     pivot.rotation.x = -0.55;
 
-    const armMat = armMaterial
-      ? armMaterial.clone()
-      : new MeshStandardMaterial({
-          color: 0xf0b840,
-          emissive: 0x332200,
-          roughness: 0.4,
-          metalness: 0.45,
-        });
-    if (workshopStyle && armMat.emissive) {
-      armMat.emissive.setHex(0x3a260a);
-      armMat.emissiveIntensity = 0.25;
+    const armMat = (armMaterial || this._sb.agedBrass).clone();
+    if (armMat.emissive) {
+      armMat.emissive.setHex(0x2d1e08);
+      armMat.emissiveIntensity = 0.12;
     }
     const arm = new Mesh(new CylinderGeometry(0.042, 0.048, 0.65, 10), armMat);
     arm.position.set(0, 0.3, 0.12);
     arm.rotation.x = 0.4;
     const ring = new Mesh(new TorusGeometry(0.18, 0.042, 10, 18), armMat);
     ring.position.set(0, 0.62, 0.26);
-    pivot.add(arm, ring);
-    if (workshopStyle) {
-      const collar = new Mesh(new CylinderGeometry(0.095, 0.11, 0.1, 10), armMat);
-      collar.rotation.x = Math.PI * 0.5;
-      collar.position.set(0, 0, 0.05);
-      pivot.add(collar);
-    }
+    const collar = new Mesh(new CylinderGeometry(0.095, 0.11, 0.1, 10), armMat);
+    collar.rotation.x = Math.PI * 0.5;
+    collar.position.set(0, 0, 0.05);
+    pivot.add(arm, ring, collar);
 
     // Forgiving invisible hit sphere for comfortable mobile/ground aiming
     const hitMesh = new Mesh(
@@ -259,20 +238,34 @@ export class PuzzleSystem {
     w,
     h,
     d,
+    openMode = 'slide',
+    openDuration = 1.0,
     openOffsetY = null,
     openDirection = 1,
+    hingeOffset = null,
+    hingeAxis = 'y',
+    openAngle = Math.PI * 0.54,
     requiredTriggers = null,
     requiredCollectibles = 0,
     material = null,
   }) {
     const mesh = new Mesh(new BoxGeometry(w, h, d), material || this._gateMat);
-    mesh.position.set(x, y, z);
-
-    const stripMat = new MeshBasicMaterial({ color: 0xc8643a });
-    const strip = new Mesh(new BoxGeometry(w + 0.03, 0.12, d + 0.03), stripMat);
-    strip.position.y = -h * 0.5 + 0.18;
-    mesh.add(strip);
-    this.root.add(mesh);
+    let pivot = null;
+    if (openMode === 'hinge') {
+      const hx = hingeOffset ? hingeOffset[0] : 0;
+      const hy = hingeOffset ? hingeOffset[1] : 0;
+      const hz = hingeOffset ? hingeOffset[2] : -d * 0.5;
+      pivot = new Group();
+      pivot.position.set(x + hx, y + hy, z + hz);
+      mesh.position.set(-hx, -hy, -hz);
+      pivot.add(mesh);
+      this.root.add(pivot);
+      pivot.updateMatrixWorld(true);
+    } else {
+      mesh.position.set(x, y, z);
+      this.root.add(mesh);
+      mesh.updateMatrixWorld(true);
+    }
 
     const boxObj = {
       minX: x - w * 0.5,
@@ -283,6 +276,7 @@ export class PuzzleSystem {
       maxZ: z + d * 0.5,
       climbable: true,
       surfaceMaterial: 'metal',
+      mesh,
     };
     const collider = this.collisionWorld.addBox(boxObj) || boxObj;
     this.collisionWorld.cameraOccluders.push(mesh);
@@ -313,8 +307,12 @@ export class PuzzleSystem {
 
     const gate = {
       type: 'gate',
+      openMode,
+      openDuration: Math.max(0.4, openDuration),
+      pivot,
+      hingeAxis,
+      openAngle,
       mesh,
-      stripMat,
       collider,
       closedY: y,
       halfH: h * 0.5,
@@ -778,31 +776,27 @@ export class PuzzleSystem {
       p.interactable.isActive = p.active;
       const targetY = p.active ? 0.015 : 0.05;
       p.mesh.position.y += (targetY - p.mesh.position.y) * Math.min(1, stepDt * 16);
-      p.padMat.color.setHex(p.active ? 0x2ee59d : 0xb87344);
-      p.padMat.emissive.setHex(p.active ? 0x168055 : 0x000000);
+      p.padMat.color.setHex(p.active ? 0xf6e2b4 : 0xc8a468);
+      if (p.padMat.emissive) {
+        p.padMat.emissive.setHex(p.active ? 0x3b290c : 0x000000);
+        p.padMat.emissiveIntensity = p.active ? 0.16 : 0;
+      }
     }
 
-    // 3. Update Silk-Pull Levers
+    // 3. Update Silk-Pull Levers (diegetic warm brass motion, zero neon outside Focus Mode)
     for (let i = 0; i < this.levers.length; i++) {
       const l = this.levers[i];
       l.interactable.isActive = l.active;
       const goal = l.active ? 1 : 0;
-      l.animT += (goal - l.animT) * Math.min(1, stepDt * 14);
+      l.animT += (goal - l.animT) * Math.min(1, stepDt * 10);
       l.pivot.rotation.x = -0.55 + l.animT * 1.1;
-      if (l.workshopStyle) {
-        if (l.armMat.emissive) {
-          l.armMat.emissive.setHex(l.active ? 0x261808 : 0x5c3e12);
-          l.armMat.emissiveIntensity = l.active
-            ? 0.14
-            : 0.22 + 0.14 * Math.sin(this._time * 2.4 + i);
-        }
-      } else {
-        l.armMat.color.setHex(l.active ? 0x2ee5d0 : 0xf0b840);
-        l.armMat.emissive.setHex(l.active ? 0x11665e : 0x332200);
+      if (l.armMat.emissive) {
+        l.armMat.emissive.setHex(l.active ? 0x261808 : 0x452d0d);
+        l.armMat.emissiveIntensity = l.active ? 0.1 : 0.14 + 0.06 * Math.sin(this._time * 2.1 + i);
       }
     }
 
-    // 4. Update Linked Moving Gates
+    // 4. Update Linked Moving Gates (smooth ease-in-out over ~1.0s, supporting both hinge and rail slide)
     for (let i = 0; i < this.gates.length; i++) {
       const g = this.gates[i];
       let shouldOpen = false;
@@ -830,19 +824,35 @@ export class PuzzleSystem {
       }
       g.interactable.isActive = shouldOpen;
       const goal = shouldOpen ? 1 : 0;
-      const delta = Math.min(1, stepDt * 2.2);
+      const step = Math.min(1, stepDt / g.openDuration);
+      const prevOpenT = g.openT;
       g.openT =
         g.openT < goal
-          ? Math.min(goal, g.openT + delta)
-          : Math.max(goal, g.openT - delta);
-      const curY = g.closedY + g.openT * g.openOffsetY * g.openDirection;
-      if (Math.abs(g.mesh.position.y - curY) > 1e-5) {
-        g.mesh.position.y = curY;
-        g.mesh.updateMatrixWorld(true);
+          ? Math.min(goal, g.openT + step)
+          : Math.max(goal, g.openT - step);
+      const eased = g.openT * g.openT * (3 - 2 * g.openT);
+      if (g.openMode === 'hinge' && g.pivot) {
+        const targetAng = eased * g.openAngle;
+        if (Math.abs(g.pivot.rotation[g.hingeAxis] - targetAng) > 1e-5 || Math.abs(g.openT - prevOpenT) > 1e-5) {
+          g.pivot.rotation[g.hingeAxis] = targetAng;
+          g.pivot.updateMatrixWorld(true);
+          _gateBox.setFromObject(g.mesh);
+          g.collider.minX = _gateBox.min.x;
+          g.collider.maxX = _gateBox.max.x;
+          g.collider.minY = _gateBox.min.y;
+          g.collider.maxY = _gateBox.max.y;
+          g.collider.minZ = _gateBox.min.z;
+          g.collider.maxZ = _gateBox.max.z;
+        }
+      } else {
+        const curY = g.closedY + eased * g.openOffsetY * g.openDirection;
+        if (Math.abs(g.mesh.position.y - curY) > 1e-5) {
+          g.mesh.position.y = curY;
+          g.mesh.updateMatrixWorld(true);
+        }
+        g.collider.minY = curY - g.halfH;
+        g.collider.maxY = curY + g.halfH;
       }
-      g.collider.minY = curY - g.halfH;
-      g.collider.maxY = curY + g.halfH;
-      g.stripMat.color.setHex(shouldOpen ? 0x2ee59d : 0xc8643a);
     }
 
     // 5. Update Collectibles
@@ -896,9 +906,22 @@ export class PuzzleSystem {
     for (let i = 0; i < this.gates.length; i++) {
       const g = this.gates[i];
       g.openT = 0;
-      g.mesh.position.y = g.closedY;
-      g.collider.minY = g.closedY - g.halfH;
-      g.collider.maxY = g.closedY + g.halfH;
+      if (g.openMode === 'hinge' && g.pivot) {
+        g.pivot.rotation[g.hingeAxis] = 0;
+        g.pivot.updateMatrixWorld(true);
+        _gateBox.setFromObject(g.mesh);
+        g.collider.minX = _gateBox.min.x;
+        g.collider.maxX = _gateBox.max.x;
+        g.collider.minY = _gateBox.min.y;
+        g.collider.maxY = _gateBox.max.y;
+        g.collider.minZ = _gateBox.min.z;
+        g.collider.maxZ = _gateBox.max.z;
+      } else {
+        g.mesh.position.y = g.closedY;
+        g.mesh.updateMatrixWorld(true);
+        g.collider.minY = g.closedY - g.halfH;
+        g.collider.maxY = g.closedY + g.halfH;
+      }
       for (let k = 0; k < g.pips.length; k++) {
         g.pips[k].material = this._pipDimMat;
       }

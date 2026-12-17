@@ -108,37 +108,51 @@ export class GrappleSystem {
     this._silkKnotMesh.visible = false;
     scene.add(this._silkKnotMesh);
 
-    // 3D smart-assist anchor reticle (depthTest: false so it never clips into walls/cobbles)
+    // Subtle warm ivory/aged-brass 3D anchor indicator (only shown during active swing/air-chain or anchor-aim, never stray during grounded walking)
     this.reticleGroup = new Group();
     this.reticleGroup.visible = false;
     this.reticleGroup.renderOrder = 20;
-    const backdropGeo = new RingGeometry(0.17, 0.42, 24);
+    const backdropGeo = new RingGeometry(0.15, 0.34, 24);
     const backdropMat = new MeshBasicMaterial({
-      color: 0x0a1018,
+      color: 0x1c140e,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.45,
       depthTest: false,
       depthWrite: false,
     });
     this.reticleBackdrop = new Mesh(backdropGeo, backdropMat);
     this.reticleBackdrop.renderOrder = 19;
     this.reticleGroup.add(this.reticleBackdrop);
-    const reticleRingMat = palette.grappleGlow.clone();
-    reticleRingMat.depthTest = false;
-    reticleRingMat.transparent = true;
-    const reticleDotMat = palette.silkCore.clone();
-    reticleDotMat.depthTest = false;
-    const ringGeo = new RingGeometry(0.2, 0.29, 24);
+    const reticleRingMat = new MeshBasicMaterial({
+      color: 0xe8c47a,
+      transparent: true,
+      opacity: 0.85,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const reticleDotMat = new MeshBasicMaterial({
+      color: 0xf7eed8,
+      transparent: true,
+      opacity: 0.92,
+      depthTest: false,
+      depthWrite: false,
+    });
+    const ringGeo = new RingGeometry(0.18, 0.24, 24);
     this.reticleRing = new Mesh(ringGeo, reticleRingMat);
     this.reticleRing.renderOrder = 20;
     this.reticleGroup.add(this.reticleRing);
-    const outerRingGeo = new RingGeometry(0.35, 0.39, 24);
-    const outerRingMat = palette.brassBright.clone();
-    outerRingMat.depthTest = false;
+    const outerRingGeo = new RingGeometry(0.28, 0.31, 24);
+    const outerRingMat = new MeshBasicMaterial({
+      color: 0xd4a95a,
+      transparent: true,
+      opacity: 0.65,
+      depthTest: false,
+      depthWrite: false,
+    });
     this.reticleOuter = new Mesh(outerRingGeo, outerRingMat);
     this.reticleOuter.renderOrder = 20;
     this.reticleGroup.add(this.reticleOuter);
-    const coreDotGeo = new OctahedronGeometry(0.09, 0);
+    const coreDotGeo = new OctahedronGeometry(0.075, 0);
     this.reticleDot = new Mesh(coreDotGeo, reticleDotMat);
     this.reticleDot.renderOrder = 21;
     this.reticleGroup.add(this.reticleDot);
@@ -160,7 +174,7 @@ export class GrappleSystem {
     return !hit;
   }
 
-  updateAvailability(dt, spiderPos, camera, onCooldown = false, surfaceNormal = null) {
+  updateAvailability(dt, spiderPos, camera, onCooldown = false, surfaceNormal = null, isGrounded = true) {
     this.pulse += dt;
 
     const hooks = this.collisionWorld.grappleHooks;
@@ -184,8 +198,8 @@ export class GrappleSystem {
         this.reticleGroup.position.copy(this.activeAnchor).addScaledVector(this.activeNormal, 0.08);
         this.reticleGroup.lookAt(_camPos);
         const dist = spiderPos ? spiderPos.distanceTo(this.activeAnchor) : 10;
-        const distScale = Math.max(0.75, Math.min(2.2, dist * 0.095));
-        const pulseScale = 0.96 + 0.08 * Math.sin(this.pulse * 8.5);
+        const distScale = Math.max(0.65, Math.min(1.8, dist * 0.08));
+        const pulseScale = 0.96 + 0.06 * Math.sin(this.pulse * 8.5);
         this.reticleGroup.scale.setScalar(pulseScale * distScale);
         this.reticleDot.rotation.z = this.pulse * 3.2;
       } else {
@@ -203,8 +217,6 @@ export class GrappleSystem {
     }
 
     let best = null;
-    let bestScore = Infinity;
-
     if (camera) {
       best = this.findAutoSwingAnchor(spiderPos, camera, surfaceNormal);
     }
@@ -213,12 +225,14 @@ export class GrappleSystem {
     this.isReady = !!best;
     this._updateCrosshair(this.isReady ? 'ready' : 'idle');
 
-    if (best && camera) {
+    // Only display the 3D world anchor marker while airborne (mid-air swing chaining) — never plaster stray floating rings during casual grounded walking!
+    if (best && camera && !isGrounded) {
+      camera.getWorldPosition(_camPos);
       this.reticleGroup.visible = true;
       this.reticleGroup.position.copy(best.pos).addScaledVector(best.normal, 0.08);
       this.reticleGroup.lookAt(_camPos);
-      const pulseScale = 0.92 + 0.14 * Math.sin(this.pulse * 7.5);
-      const distScale = Math.max(0.75, Math.min(2.2, best.distance * 0.095));
+      const pulseScale = 0.92 + 0.1 * Math.sin(this.pulse * 7.5);
+      const distScale = Math.max(0.65, Math.min(1.75, best.distance * 0.08));
       this.reticleGroup.scale.setScalar(pulseScale * distScale);
       this.reticleDot.rotation.z = this.pulse * 2.4;
     } else {
@@ -377,30 +391,30 @@ export class GrappleSystem {
     }
     this._crosshairEl.style.opacity = '1';
     if (state === 'ready') {
-      this._crosshairEl.style.width = '16px';
-      this._crosshairEl.style.height = '16px';
-      this._crosshairEl.style.border = '2.5px solid #1ce89f';
-      this._crosshairEl.style.background = 'rgba(242,220,155,0.22)';
-      this._crosshairEl.style.boxShadow =
-        '0 0 0 1.5px rgba(8,12,18,0.95), inset 0 0 0 1.5px rgba(8,12,18,0.85), 0 0 8px rgba(28,232,159,0.55)';
-    } else if (state === 'cooldown') {
       this._crosshairEl.style.width = '11px';
       this._crosshairEl.style.height = '11px';
-      this._crosshairEl.style.border = '2px solid #f59e0b';
-      this._crosshairEl.style.background = 'rgba(10,14,22,0.45)';
-      this._crosshairEl.style.boxShadow = '0 0 0 1.5px rgba(8,12,18,0.92)';
+      this._crosshairEl.style.border = '1.75px solid rgba(235,198,122,0.88)';
+      this._crosshairEl.style.background = 'rgba(255,244,218,0.14)';
+      this._crosshairEl.style.boxShadow =
+        '0 0 0 1px rgba(24,16,10,0.62), 0 0 6px rgba(232,190,110,0.32)';
+    } else if (state === 'cooldown') {
+      this._crosshairEl.style.width = '8px';
+      this._crosshairEl.style.height = '8px';
+      this._crosshairEl.style.border = '1.5px solid rgba(188,144,92,0.72)';
+      this._crosshairEl.style.background = 'rgba(28,20,14,0.35)';
+      this._crosshairEl.style.boxShadow = '0 0 0 1px rgba(24,16,10,0.55)';
     } else if (state === 'attached') {
-      this._crosshairEl.style.width = '9px';
-      this._crosshairEl.style.height = '9px';
-      this._crosshairEl.style.border = '2px solid rgba(10,14,22,0.95)';
-      this._crosshairEl.style.background = '#1ce89f';
-      this._crosshairEl.style.boxShadow = '0 0 8px rgba(28,232,159,0.75)';
+      this._crosshairEl.style.width = '8px';
+      this._crosshairEl.style.height = '8px';
+      this._crosshairEl.style.border = '1.5px solid rgba(28,20,14,0.78)';
+      this._crosshairEl.style.background = '#f5e6c4';
+      this._crosshairEl.style.boxShadow = '0 0 6px rgba(245,222,168,0.5)';
     } else {
-      this._crosshairEl.style.width = '6px';
-      this._crosshairEl.style.height = '6px';
-      this._crosshairEl.style.border = '1.5px solid rgba(10,14,22,0.92)';
-      this._crosshairEl.style.background = 'rgba(255,255,255,0.95)';
-      this._crosshairEl.style.boxShadow = '0 0 0 1px rgba(10,14,22,0.55)';
+      this._crosshairEl.style.width = '5px';
+      this._crosshairEl.style.height = '5px';
+      this._crosshairEl.style.border = '1px solid rgba(36,24,16,0.58)';
+      this._crosshairEl.style.background = 'rgba(252,244,228,0.68)';
+      this._crosshairEl.style.boxShadow = '0 0 3px rgba(18,12,8,0.42)';
     }
   }
 
@@ -659,11 +673,13 @@ export class GrappleSystem {
       this._anchorPreviewMesh = validCand.mesh || null;
       this._anchorPreviewValid = true;
       posAttr.setXYZ(1, validCand.pos.x, validCand.pos.y, validCand.pos.z);
-      this._anchorLineMat.color.setHex(0x2ee59d);
-      this._anchorLineMat.opacity = 0.92;
+      this._anchorLineMat.color.setHex(0xf4e8ce);
+      this._anchorLineMat.opacity = 0.88;
       this.reticleGroup.visible = true;
       this.reticleGroup.position.copy(validCand.pos).addScaledVector(validCand.normal, 0.05);
-      this.reticleGroup.scale.setScalar(0.8);
+      camera.getWorldPosition(_camPos);
+      this.reticleGroup.lookAt(_camPos);
+      this.reticleGroup.scale.setScalar(0.75);
     } else {
       camera.getWorldDirection(_dir).normalize();
       this._anchorPreviewValid = false;

@@ -1010,7 +1010,14 @@ export class SpiderController {
       return;
     }
     if (!this.isRappelling && !this.isAnchorAiming) {
-      this.grappleSystem.updateAvailability(t, this.pos, i.camera, this.swingReleaseCooldown > 0, this.surfaceNormal);
+      this.grappleSystem.updateAvailability(
+        t,
+        this.pos,
+        i.camera,
+        this.swingReleaseCooldown > 0,
+        this.surfaceNormal,
+        this.grounded,
+      );
     }
     if (!this.grounded && (this.isRappelling || this.isTethered) && this._computeDraglineSwingViable(i)) {
       this.grappleSystem.isReady = true;
