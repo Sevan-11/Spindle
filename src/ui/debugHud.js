@@ -7,10 +7,10 @@ export function createDebugHud({ spider, grappleSystem, scene = null, walkables 
     'position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));z-index:21;display:none;flex-direction:column;align-items:flex-start;gap:6px;font-family:monospace;font-size:12px;pointer-events:none;';
 
   const row = document.createElement('div');
-  row.style.cssText = 'display:flex;gap:8px;pointer-events:auto;';
+  row.style.cssText = 'display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:auto;';
 
   const dbgBtnCss =
-    'min-height:34px;padding:6px 12px;border:1px solid rgba(255,255,255,0.38);border-radius:4px;background:rgba(10,14,20,0.82);color:#e8f6ff;font:600 12px monospace;cursor:pointer;touch-action:none;';
+    'min-height:32px;padding:5px 10px;border:1px solid rgba(255,255,255,0.38);border-radius:4px;background:rgba(10,14,20,0.84);color:#e8f6ff;font:600 11px monospace;cursor:pointer;touch-action:none;';
 
   const btnToggle = document.createElement('button');
   btnToggle.id = 'btn-dbg-toggle';
@@ -19,24 +19,30 @@ export function createDebugHud({ spider, grappleSystem, scene = null, walkables 
   btnToggle.className = 'dbg-btn';
   btnToggle.style.cssText = dbgBtnCss;
 
+  const drawerActions = document.createElement('div');
+  drawerActions.id = 'dbg-drawer-actions';
+  drawerActions.style.cssText =
+    'display:none;flex-direction:column;align-items:flex-start;gap:4px;margin-top:56px;pointer-events:auto;';
+
   const btnReset = document.createElement('button');
   btnReset.type = 'button';
   btnReset.textContent = '[Reset]';
   btnReset.className = 'dbg-btn';
-  btnReset.style.cssText = dbgBtnCss + 'display:none;';
+  btnReset.style.cssText = dbgBtnCss;
 
   const btnColliders = document.createElement('button');
   btnColliders.id = 'btn-dbg-colliders';
   btnColliders.type = 'button';
   btnColliders.textContent = '[COLLIDERS]';
   btnColliders.className = 'dbg-btn';
-  btnColliders.style.cssText = dbgBtnCss + 'display:none;';
+  btnColliders.style.cssText = dbgBtnCss;
 
   const panel = document.createElement('pre');
   panel.style.cssText =
-    'margin:0;padding:6px 8px;border-radius:3px;background:rgba(8,12,18,0.72);color:#d7f2ff;border:1px solid rgba(255,255,255,0.2);line-height:1.35;pointer-events:none;display:none;white-space:pre;';
+    'margin:0;padding:6px 8px;border-radius:3px;background:rgba(8,12,18,0.78);color:#d7f2ff;border:1px solid rgba(255,255,255,0.2);line-height:1.35;pointer-events:none;display:none;white-space:pre;';
 
-  row.append(btnToggle, btnReset, btnColliders);
+  drawerActions.append(btnReset, btnColliders);
+  row.append(btnToggle, drawerActions);
   wrap.append(row, panel);
   document.body.appendChild(wrap);
 
@@ -55,9 +61,9 @@ export function createDebugHud({ spider, grappleSystem, scene = null, walkables 
     colliderGroup.name = 'DebugWalkableColliders';
     colliderGroup.userData.noCameraOcclude = true;
     const wireMat = new LineBasicMaterial({
-      color: 0x62f5a2,
+      color: 0x38ff8c,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.85,
       depthWrite: false,
     });
     for (let i = 0; i < walkables.length; i++) {
@@ -69,7 +75,7 @@ export function createDebugHud({ spider, grappleSystem, scene = null, walkables 
       lines.matrixAutoUpdate = false;
       m.updateMatrixWorld(true);
       lines.matrix.copy(m.matrixWorld);
-      lines.matrixWorldNeedsUpdate = true;
+      lines.matrixWorld.copy(m.matrixWorld);
       colliderGroup.add(lines);
       colliderPairs.push({ src: m, lines });
     }
@@ -88,8 +94,7 @@ export function createDebugHud({ spider, grappleSystem, scene = null, walkables 
   const toggleExpanded = () => {
     expanded = !expanded;
     panel.style.display = expanded ? 'block' : 'none';
-    btnReset.style.display = expanded ? 'inline-block' : 'none';
-    btnColliders.style.display = expanded ? 'inline-block' : 'none';
+    drawerActions.style.display = expanded ? 'flex' : 'none';
   };
   btnToggle.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -149,7 +154,7 @@ export function createDebugHud({ spider, grappleSystem, scene = null, walkables 
         for (let i = 0; i < colliderPairs.length; i++) {
           const pair = colliderPairs[i];
           pair.lines.matrix.copy(pair.src.matrixWorld);
-          pair.lines.matrixWorldNeedsUpdate = true;
+          pair.lines.matrixWorld.copy(pair.src.matrixWorld);
         }
       }
       frames++;

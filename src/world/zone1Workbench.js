@@ -230,21 +230,41 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   }
 
   // =========================================================================
+  // SHARED EAST CASEMENT WINDOW CONSTANTS (Single-Coordinate Assembly)
+  // =========================================================================
+  const WINDOW_X = 31.4;
+  const WALL_THICK = 2.4;
+  const SILL_Y = 10.0;
+  const SILL_H = 0.9;
+  const SILL_TOP_Y = SILL_Y + SILL_H * 0.5; // 10.45
+  const WINDOW_W = 18.0; // Clear bay Z in [-9.0, +9.0]
+  const WINDOW_H = 19.6; // Clear bay Y in [10.45, 30.05]
+  const WINDOW_TOP_Y = SILL_TOP_Y + WINDOW_H; // 30.05
+  const WINDOW_Z_MIN = -WINDOW_W * 0.5; // -9.0
+  const WINDOW_Z_MAX = WINDOW_W * 0.5; // +9.0
+  const FRAME_THICK = 0.9;
+  const FRAME_DEPTH = 1.25;
+  const GLASS_THICK = 0.85;
+  const GLASS_INSET = 0.2;
+  const MULLION_Z = 3.4;
+  const TRANSOM_Y = 18.55;
+
+  // =========================================================================
   // 1. WATERTIGHT ARCHITECTURAL ROOM SHELL, WORKBENCH & SOLID CATCH-APRON
   // =========================================================================
   // Solid oak tabletop (y: -1.6..0.0, top surface at y = 0)
   addBox(0, -0.8, 0, 64, 1.6, 30, 'oakWood', true, { noEdgeWrap: true }, false);
   // Solid under-desk cabinet fascia & backing sealing the entire tabletop underside down to y = -4.8
-  addBox(-19.2, -3.1, 0, 25.8, 3.4, 30.2, 'oakWood', true, { noEdgeWrap: true }, false);
-  addBox(19.2, -3.1, 0, 25.8, 3.4, 30.2, 'oakWood', true, { noEdgeWrap: true }, false);
-  addBox(0, -3.1, -0.4, 13.4, 3.4, 29.4, 'oakWood', true, { noEdgeWrap: true }, false);
-  // Continuous leather catch-apron safety bed & workshop subfloor spanning full room (y = -4.0 top)
+  addBox(-19.2, -3.1, 0, 25.8, 3.4, 30.0, 'oakWood', true, { noEdgeWrap: true }, false);
+  addBox(19.2, -3.1, 0, 25.8, 3.4, 30.0, 'oakWood', true, { noEdgeWrap: true }, false);
+  addBox(0, -3.1, -0.4, 13.4, 3.4, 29.2, 'oakWood', true, { noEdgeWrap: true }, false);
+  // Continuous flat solid trough floor at y = -4.0 (>= 1.6u thick extending downward)
   addBox(0, -4.8, 6.0, 69.0, 1.6, 48.0, 'leather', true, { noEdgeWrap: true }, false);
 
   // Raised watchmaker's wooden gallery curb (~1.4u tall) on West, North, East rims
   addBox(-31.4, 0.7, 0, 1.2, 1.4, 30.0, 'oakWood', true);
   addBox(0, 0.7, -14.4, 61.6, 1.4, 1.2, 'oakWood', true);
-  addBox(31.4, 0.7, 0, 1.2, 1.4, 30.0, 'oakWood', true);
+  addBox(WINDOW_X - WALL_THICK * 0.5 - 0.1, 0.7, 0, 1.2, 1.4, 30.0, 'oakWood', true);
 
   // Watertight workshop enclosing walls (>= 1.6u thick, overlapping corners, extending y: -6..35)
   // West wall (covers entire bench + apron + back room depth z: -17..+29)
@@ -254,21 +274,60 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   // South workshop back wall (seals behind watch-box, drawer, and apron — zero sky gap looking South!)
   addBox(0, 14.5, 27.6, 68.4, 41.0, 1.6, 'paintedPlaster', false, { noCameraOcclude: true }, false);
   addBox(0, 2.5, 26.9, 66.8, 17.0, 0.6, 'oakWood', false, { noCameraOcclude: true }, false);
-  // East wall around casement window bay (opening: z in [-9, +9], y in [10.0, 30.0]) — strictly non-overlapping slabs (zero Z-fighting!)
-  addBox(31.8, 2.0, 5.9, 2.4, 16.0, 45.0, 'oakWood', true, { noEdgeWrap: true }, false);
-  addBox(31.8, 22.5, -12.8, 2.4, 25.0, 7.6, 'paintedPlaster', true, { noEdgeWrap: true }, false);
-  addBox(31.8, 22.5, 18.7, 2.4, 25.0, 19.4, 'paintedPlaster', true, { noEdgeWrap: true }, false);
-  addBox(31.8, 32.5, 0, 2.4, 5.0, 18.0, 'paintedPlaster', true, { noEdgeWrap: true }, false);
-  // Exterior workshop wall cheeks & under-sill masonry apron (prevents seeing hollow undersides from exterior sill)
-  addBox(33.3, 2.0, 0, 1.2, 16.4, 46.0, 'weatheredStone', false, { noCameraOcclude: true }, false);
-  addBox(33.3, 22.5, -16.5, 1.2, 25.0, 15.0, 'paintedPlaster', false, { noCameraOcclude: true }, false);
-  addBox(33.3, 22.5, 16.5, 1.2, 25.0, 15.0, 'paintedPlaster', false, { noCameraOcclude: true }, false);
-  addBox(33.3, 33.0, 0, 1.2, 6.0, 46.0, 'oakWood', false, { noCameraOcclude: true }, false);
+
+  // East wall cutout derived from shared WINDOW_X / WINDOW_Z_MIN / WINDOW_Z_MAX / SILL_Y / WINDOW_TOP_Y
+  const eastSouthLen = 28.4 - WINDOW_Z_MAX;
+  const eastNorthLen = WINDOW_Z_MIN - -16.6;
+  const eastHeaderBot = WINDOW_TOP_Y - 0.15;
+  const eastHeaderH = 35.0 - eastHeaderBot;
+  addBox(WINDOW_X, 2.0, 5.9, WALL_THICK, 16.0, 45.0, 'oakWood', true, { noEdgeWrap: true }, false);
+  addBox(
+    WINDOW_X,
+    22.5,
+    -16.6 + eastNorthLen * 0.5,
+    WALL_THICK,
+    25.0,
+    eastNorthLen,
+    'paintedPlaster',
+    true,
+    { noEdgeWrap: true },
+    false,
+  );
+  addBox(
+    WINDOW_X,
+    22.5,
+    WINDOW_Z_MAX + eastSouthLen * 0.5,
+    WALL_THICK,
+    25.0,
+    eastSouthLen,
+    'paintedPlaster',
+    true,
+    { noEdgeWrap: true },
+    false,
+  );
+  addBox(
+    WINDOW_X,
+    eastHeaderBot + eastHeaderH * 0.5,
+    0,
+    WALL_THICK,
+    eastHeaderH,
+    WINDOW_W,
+    'paintedPlaster',
+    true,
+    { noEdgeWrap: true },
+    false,
+  );
+  // Exterior workshop wall cheeks & under-sill masonry apron aligned to WINDOW_X
+  const extWallX = WINDOW_X + WALL_THICK * 0.5 + 0.55;
+  addBox(extWallX, 2.0, 5.9, 1.2, 16.0, 45.0, 'weatheredStone', false, { noCameraOcclude: true }, false);
+  addBox(extWallX, 22.5, WINDOW_Z_MIN - 7.5, 1.2, 25.0, 15.0, 'paintedPlaster', false, { noCameraOcclude: true }, false);
+  addBox(extWallX, 22.5, WINDOW_Z_MAX + 7.5, 1.2, 25.0, 15.0, 'paintedPlaster', false, { noCameraOcclude: true }, false);
+  addBox(extWallX, eastHeaderBot + eastHeaderH * 0.5, 0, 1.2, eastHeaderH, 45.0, 'oakWood', false, { noCameraOcclude: true }, false);
   // Overlapping interior corner timber pilasters (seals vertical wall corners completely)
   addBox(-31.9, 17.0, -14.9, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
-  addBox(30.7, 17.0, -14.9, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
+  addBox(WINDOW_X - WALL_THICK * 0.5 + 0.1, 17.0, -14.9, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
   addBox(-31.9, 17.0, 26.6, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
-  addBox(30.7, 17.0, 26.6, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
+  addBox(WINDOW_X - WALL_THICK * 0.5 + 0.1, 17.0, 26.6, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
 
   // Overhead oak rafters for high-altitude swing anchors
   addBox(-18, 33.4, 0, 1.2, 1.2, 31.6, 'oakWood', true);
@@ -277,42 +336,54 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   // Full watertight workshop timber ceiling resting atop rafters & overlapping all 4 walls
   addBox(0, 34.5, 6.0, 69.0, 1.2, 46.4, 'oakWood', false, { noCameraOcclude: true }, false);
 
-  // South Watchmaker's Leather Catch-Apron flanking the central half-pulled drawer
-  // Floor-anchored solid overlapping steps (>= 0.9u thick down to y = -4.6) prevent any backface Normal.y = -1 flip!
+  // South Watchmaker's Leather Catch-Apron: ONE solid tilted slab per side (ZERO stair boxes, ZERO trough protrusions!)
+  // Top face runs flush from desk lip (z=15.0, y=-0.005) down through trough floor (z=21.8, y=-4.0) to (z=22.0, y=-4.12).
+  // Bottom/back faces are tucked strictly behind the desk & below y=-4.0 so nothing protrudes into the open trough.
   function addApronSlope(cx, width) {
-    const slopeGeo = applyWorldBoxUVs(new BoxGeometry(width, 0.36, 7.7), width, 0.36, 7.7, 4.8);
+    const z0 = 15.0;
+    const y0 = -0.005;
+    const z1 = 22.0;
+    const y1 = -4.12;
+    const dz = z1 - z0;
+    const dy = y0 - y1;
+    const slopeAngle = Math.atan2(dy, dz);
+    const slopeLen = Math.hypot(dz, dy);
+    const slabThick = 1.2;
+    const midY = (y0 + y1) * 0.5;
+    const midZ = (z0 + z1) * 0.5;
+    const ny = Math.cos(slopeAngle);
+    const nz = Math.sin(slopeAngle);
+
+    const slopeGeo = applyWorldBoxUVs(
+      new BoxGeometry(width, slabThick, slopeLen),
+      width,
+      slabThick,
+      slopeLen,
+      4.8,
+    );
     const slopeMesh = new Mesh(slopeGeo, sb.leather);
-    slopeMesh.position.set(cx, -2.08, 18.2);
-    slopeMesh.rotation.x = Math.atan2(3.8, 6.4);
+    slopeMesh.name = cx < 0 ? 'CatchApronSlopeW' : 'CatchApronSlopeE';
+    slopeMesh.position.set(cx, midY - ny * slabThick * 0.5, midZ - nz * slabThick * 0.5);
+    slopeMesh.rotation.x = slopeAngle;
     markNoOcclude(addInkEdges(slopeMesh, 30, 0.2));
-    decorGroup.add(slopeMesh);
+    root.add(slopeMesh);
+    collisionWorld.addOrientedBox(slopeMesh, {
+      halfW: width * 0.5,
+      halfH: slabThick * 0.5,
+      halfD: slopeLen * 0.5,
+      climbable: true,
+      surfaceMaterial: 'leather',
+    });
     collisionWorld.cameraOccluders.push(slopeMesh);
-    const floorY = -4.6;
-    for (let i = 0; i < 10; i++) {
-      const f = (i + 0.5) / 10;
-      const topY = -0.15 - f * 3.72;
-      const blockH = Math.max(0.95, topY - floorY);
-      const centerY = floorY + blockH * 0.5;
-      addBox(
-        cx,
-        centerY,
-        14.95 + f * 6.45,
-        width,
-        blockH,
-        1.1,
-        'leather',
-        true,
-        { isRampStep: true },
-        false,
-      ).visible = false;
-    }
+    walkables.push(slopeMesh);
+    return slopeMesh;
   }
-  addApronSlope(-19.0, 26.4);
-  addApronSlope(19.0, 26.4);
-  // Outer rolled leather catch lip & solid side cheeks (>= 1.1u thick)
+  addApronSlope(-19.35, 25.7);
+  addApronSlope(19.35, 25.7);
+  // Outer rolled leather catch lip & solid side cheeks (>= 1.1u thick, overlapping floor & walls)
   addBox(0, -2.6, 25.9, 65.8, 3.2, 1.2, 'leather', true);
-  addBox(-32.2, -1.9, 20.5, 1.1, 5.2, 12.0, 'leather', true);
-  addBox(32.2, -1.9, 20.5, 1.1, 5.2, 12.0, 'leather', true);
+  addBox(-32.2, -2.0, 20.5, 1.1, 4.4, 12.2, 'leather', true);
+  addBox(32.2, -2.0, 20.5, 1.1, 4.4, 12.2, 'leather', true);
 
   // =========================================================================
   // 2. WEST CORNER — SPINDLE'S NEST & FRAME 1 SIGHTLINE (x: -30 to -12)
@@ -627,39 +698,68 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   seatProp(addBox(9.5, 28.46, -12.8, 4.4, 2.3, 3.2, 'sageTimber', true), 27.325, 'UpperBoxR');
 
   // =========================================================================
-  // 5. EAST BAY — BALANCE SCALE, CASEMENT WINDOW & VALLEY VISTA (x: +14..+32)
+  // 5. EAST BAY — SINGLE-COORDINATE CASEMENT WINDOW, SCALE & VALLEY VISTA
   // =========================================================================
-  // Deep timber window sill (y = 10.0, top y = 10.25, x: 26.8..34.0) & thick solid mullions (>= 0.9u)
-  addBox(30.4, 10.0, 0, 7.2, 0.9, 18.8, 'oakWood', true);
-  const sillTopY = 10.45;
-  addBox(31.0, 20.1, -9.15, 1.25, 20.2, 0.95, 'oakWood', true);
-  addBox(31.0, 20.1, 9.15, 1.25, 20.2, 0.95, 'oakWood', true);
-  addBox(30.85, 20.1, -3.55, 1.0, 20.2, 0.9, 'oakWood', true);
-  addBox(30.85, 20.1, 3.55, 1.0, 20.2, 0.9, 'oakWood', true);
-  // Outer upper transom bar (>= 0.9u thick, framing casement bay cleanly)
-  addBox(31.0, 18.6, 0, 1.0, 0.85, 18.6, 'oakWood', true);
-  // Thick solid fixed glass window panes (>= 0.95u thick, tagged isWindowGlass so Spindle never clips and camera never parks behind glass)
-  for (const pz of [-6.35, 6.35]) {
+  const sillTopY = SILL_TOP_Y;
+  // Deep timber window sill (x: 27.0..34.2, top y = SILL_TOP_Y = 10.45)
+  addBox(30.6, SILL_Y, 0, 7.2, SILL_H, WINDOW_W + FRAME_THICK, 'oakWood', true);
+
+  // Outer perimeter jambs & head rail overlapping wall cutout by 0.2u (zero daylight cracks!)
+  const jambH = WINDOW_H + 0.6;
+  const jambCenterY = SILL_Y + jambH * 0.5;
+  const jambZ = WINDOW_Z_MAX - FRAME_THICK * 0.5 + 0.2; // 8.75 (outer face +9.2 inside wall, inner face +8.3)
+  const jambInnerZ = jambZ - FRAME_THICK * 0.5; // 8.3
+  const headY = WINDOW_TOP_Y - FRAME_THICK * 0.5; // 29.6 (top 30.05 overlapping wall header)
+  const headInnerY = headY - FRAME_THICK * 0.5; // 29.15
+  addBox(WINDOW_X, jambCenterY, -jambZ, FRAME_DEPTH, jambH, FRAME_THICK, 'oakWood', true);
+  addBox(WINDOW_X, jambCenterY, jambZ, FRAME_DEPTH, jambH, FRAME_THICK, 'oakWood', true);
+  addBox(WINDOW_X, headY, 0, FRAME_DEPTH, FRAME_THICK, WINDOW_W + 0.4, 'oakWood', true);
+
+  // Twin vertical mullions at +/- MULLION_Z and horizontal transom bar at TRANSOM_Y
+  const mullionH = headInnerY - SILL_TOP_Y + 0.2;
+  const mullionCenterY = (SILL_TOP_Y + headInnerY) * 0.5;
+  addBox(WINDOW_X, mullionCenterY, -MULLION_Z, FRAME_DEPTH, mullionH, FRAME_THICK, 'oakWood', true);
+  addBox(WINDOW_X, mullionCenterY, MULLION_Z, FRAME_DEPTH, mullionH, FRAME_THICK, 'oakWood', true);
+  addBox(WINDOW_X, TRANSOM_Y, 0, FRAME_DEPTH, FRAME_THICK, WINDOW_W, 'oakWood', true);
+
+  // Fixed glass panes: GLASS_THICK (0.85) recessed 0.2u INSIDE FRAME_DEPTH (1.25) so glass never overhangs posts,
+  // with GLASS_INSET (0.2) perimeter overlap into jambs/mullions/sill/header (zero daylight cracks, 100% walkable).
+  const mullionOuterZ = MULLION_Z + FRAME_THICK * 0.5; // 3.85
+  const mullionInnerZ = MULLION_Z - FRAME_THICK * 0.5; // 2.95
+  const sidePaneZMin = mullionOuterZ - GLASS_INSET; // 3.65
+  const sidePaneZMax = jambInnerZ + GLASS_INSET; // 8.50
+  const sidePaneD = sidePaneZMax - sidePaneZMin; // 4.85
+  const sidePaneCenterZ = (sidePaneZMin + sidePaneZMax) * 0.5; // 6.075
+  const sidePaneYMin = SILL_TOP_Y - GLASS_INSET; // 10.25
+  const sidePaneYMax = headInnerY + GLASS_INSET; // 29.35
+  const sidePaneH = sidePaneYMax - sidePaneYMin; // 19.10
+  const sidePaneCenterY = (sidePaneYMin + sidePaneYMax) * 0.5; // 19.80
+  for (const sign of [-1, 1]) {
     addBox(
-      31.05,
-      20.1,
-      pz,
-      1.0,
-      19.8,
-      5.6,
+      WINDOW_X,
+      sidePaneCenterY,
+      sign * sidePaneCenterZ,
+      GLASS_THICK,
+      sidePaneH,
+      sidePaneD,
       'windowGlass',
       true,
       { noCameraOcclude: true, isWindowGlass: true },
       false,
     );
   }
+  const transomTopY = TRANSOM_Y + FRAME_THICK * 0.5; // 19.0
+  const upperPaneYMin = transomTopY - GLASS_INSET; // 18.8
+  const upperPaneYMax = headInnerY + GLASS_INSET; // 29.35
+  const upperPaneH = upperPaneYMax - upperPaneYMin; // 10.55
+  const upperPaneD = (mullionInnerZ + GLASS_INSET) * 2; // 6.30
   addBox(
-    31.05,
-    24.4,
+    WINDOW_X,
+    (upperPaneYMin + upperPaneYMax) * 0.5,
     0,
-    1.0,
-    11.4,
-    6.9,
+    GLASS_THICK,
+    upperPaneH,
+    upperPaneD,
     'windowGlass',
     true,
     { noCameraOcclude: true, isWindowGlass: true },
@@ -668,13 +768,13 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
 
   // Exterior potted ivy: smooth clay pot seated flush on sillTopY; ZERO ghost ivy colliders!
   seatProp(
-    addCyl(32.5, sillTopY + 0.7, 1.9, 1.0, 0.74, 1.4, 'terracottaPot', true, 16),
+    addCyl(32.8, sillTopY + 0.7, 1.9, 1.0, 0.74, 1.4, 'terracottaPot', true, 16),
     sillTopY,
     'TerracottaPot',
   );
   const potRim = markNoOcclude(new Mesh(new TorusGeometry(1.01, 0.09, 8, 18), sb.terracottaPot));
   potRim.rotation.x = Math.PI * 0.5;
-  potRim.position.set(32.5, sillTopY + 1.33, 1.9);
+  potRim.position.set(32.8, sillTopY + 1.33, 1.9);
   decorGroup.add(potRim);
 
   const ivyCardGeo = new PlaneGeometry(1, 1);
@@ -689,24 +789,24 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     return card;
   };
   // Lush 3-way crossed foliage crown bursting from terracotta pot (visual-only in decorGroup)
-  addIvyCard(32.5, sillTopY + 1.87, 1.9, 2.9, 2.7, 0.14, -Math.PI * 0.5, 0.05, 0.2);
-  addIvyCard(32.55, sillTopY + 1.85, 1.95, 2.8, 2.6, 0.16, -Math.PI * 0.22, -0.06, 1.1);
-  addIvyCard(32.55, sillTopY + 1.85, 1.85, 2.8, 2.6, 0.16, -Math.PI * 0.78, 0.06, 2.0);
+  addIvyCard(32.8, sillTopY + 1.87, 1.9, 2.9, 2.7, 0.14, -Math.PI * 0.5, 0.05, 0.2);
+  addIvyCard(32.85, sillTopY + 1.85, 1.95, 2.8, 2.6, 0.16, -Math.PI * 0.22, -0.06, 1.1);
+  addIvyCard(32.85, sillTopY + 1.85, 1.85, 2.8, 2.6, 0.16, -Math.PI * 0.78, 0.06, 2.0);
   // Crossed multi-angle trailing vines draping naturally OVER the outer wooden sill lip (zero ghost colliders)
-  addIvyCard(33.35, sillTopY + 0.37, 0.35, 2.8, 2.6, 0.62, -Math.PI * 0.36, -0.06, 2.6);
-  addIvyCard(33.4, sillTopY + 0.35, 0.25, 2.8, 2.6, 0.62, -Math.PI * 0.64, 0.06, 3.2);
-  addIvyCard(33.45, sillTopY + 0.23, -0.95, 2.6, 2.5, 0.66, -Math.PI * 0.34, 0.08, 3.9);
-  addIvyCard(33.5, sillTopY + 0.21, -1.05, 2.6, 2.5, 0.66, -Math.PI * 0.66, -0.08, 4.5);
+  addIvyCard(33.55, sillTopY + 0.37, 0.35, 2.8, 2.6, 0.62, -Math.PI * 0.36, -0.06, 2.6);
+  addIvyCard(33.6, sillTopY + 0.35, 0.25, 2.8, 2.6, 0.62, -Math.PI * 0.64, 0.06, 3.2);
+  addIvyCard(33.65, sillTopY + 0.23, -0.95, 2.6, 2.5, 0.66, -Math.PI * 0.34, 0.08, 3.9);
+  addIvyCard(33.7, sillTopY + 0.21, -1.05, 2.6, 2.5, 0.66, -Math.PI * 0.66, -0.08, 4.5);
   // Crossed trailing cascades hanging gracefully below the outer sill edge
-  addIvyCard(33.92, sillTopY - 1.3, 0.9, 2.8, 3.8, 0.2, -Math.PI * 0.38, 0.05, 0.7);
-  addIvyCard(33.92, sillTopY - 1.3, 0.9, 2.8, 3.8, 0.2, -Math.PI * 0.62, -0.05, 1.5);
-  addIvyCard(33.92, sillTopY - 1.4, -1.1, 2.7, 3.7, 0.22, -Math.PI * 0.36, -0.05, 2.3);
-  addIvyCard(33.92, sillTopY - 1.4, -1.1, 2.7, 3.7, 0.22, -Math.PI * 0.64, 0.05, 3.1);
+  addIvyCard(34.12, sillTopY - 1.3, 0.9, 2.8, 3.8, 0.2, -Math.PI * 0.38, 0.05, 0.7);
+  addIvyCard(34.12, sillTopY - 1.3, 0.9, 2.8, 3.8, 0.2, -Math.PI * 0.62, -0.05, 1.5);
+  addIvyCard(34.12, sillTopY - 1.4, -1.1, 2.7, 3.7, 0.22, -Math.PI * 0.36, -0.05, 2.3);
+  addIvyCard(34.12, sillTopY - 1.4, -1.1, 2.7, 3.7, 0.22, -Math.PI * 0.64, 0.05, 3.1);
   // Crossed upper window-frame corner ivy garlands framing the mullions
-  addIvyCard(31.45, 17.7, 3.1, 2.4, 2.8, 0.14, -Math.PI * 0.36, 0.12, 4.2);
-  addIvyCard(31.45, 17.7, 3.1, 2.4, 2.8, 0.14, -Math.PI * 0.64, -0.08, 4.8);
-  addIvyCard(31.45, 17.6, -3.15, 2.3, 2.7, 0.14, -Math.PI * 0.36, -0.1, 5.4);
-  addIvyCard(31.45, 17.6, -3.15, 2.3, 2.7, 0.14, -Math.PI * 0.64, 0.08, 6.0);
+  addIvyCard(WINDOW_X + 0.65, 17.7, 3.0, 2.4, 2.8, 0.14, -Math.PI * 0.36, 0.12, 4.2);
+  addIvyCard(WINDOW_X + 0.65, 17.7, 3.0, 2.4, 2.8, 0.14, -Math.PI * 0.64, -0.08, 4.8);
+  addIvyCard(WINDOW_X + 0.65, 17.6, -3.0, 2.3, 2.7, 0.14, -Math.PI * 0.36, -0.1, 5.4);
+  addIvyCard(WINDOW_X + 0.65, 17.6, -3.0, 2.3, 2.7, 0.14, -Math.PI * 0.64, 0.08, 6.0);
 
   // Antique brass balance scale assembly (every static component seated flush via seatProp)
   seatProp(addBox(19.5, 0.1, 4.2, 3.4, 0.28, 6.8, 'cedarWood', true), 0, 'ScaleBase');
@@ -769,17 +869,21 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     gramWeight.mesh.add(knob);
     markNoOcclude(addInkEdges(gramWeight.mesh, 30, 0.28));
 
-    // Puzzle 2 — Brass Casement Latch (PullLever -> Smoothly Hinged Oak-Framed Glass Sash sealing y: 10.45..18.55, z: -3.4..+3.4)
+    // Puzzle 2 — Brass Casement Latch (PullLever -> Smoothly Hinged Oak-Framed Glass Sash derived from exact bay opening)
+    const transomBotY = TRANSOM_Y - FRAME_THICK * 0.5; // 18.10
+    const sashH = transomBotY - SILL_TOP_Y + 0.12; // 7.77 (overlaps sill & transom cleanly)
+    const sashCenterY = (SILL_TOP_Y + transomBotY) * 0.5; // 14.275
+    const sashD = mullionInnerZ * 2 + 0.12; // 6.02 (seals inner faces of North & South mullions cleanly)
     casementGate = puzzleSystem.addMovingGate({
-      x: 30.85,
-      y: 14.5,
+      x: WINDOW_X,
+      y: sashCenterY,
       z: 0,
-      w: 0.96,
-      h: 8.1,
-      d: 6.8,
+      w: GLASS_THICK,
+      h: sashH,
+      d: sashD,
       openMode: 'hinge',
       openDuration: 1.0,
-      hingeOffset: [0, 0, -3.4],
+      hingeOffset: [0, 0, -sashD * 0.5],
       hingeAxis: 'y',
       openAngle: Math.PI * 0.54,
       material: sb.windowGlass,
@@ -793,23 +897,24 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       casementGate.collider.puzzleGateRef = casementGate;
     }
     walkables.push(casementGate.mesh);
-    // Crisp oak sash frame & muntin crossbars orbiting smoothly with the hinged casement!
-    const topRail = new Mesh(new BoxGeometry(0.98, 0.36, 6.82), sb.oakWood);
-    topRail.position.y = 3.88;
-    const botRail = new Mesh(new BoxGeometry(0.98, 0.36, 6.82), sb.oakWood);
-    botRail.position.y = -3.88;
-    const midBarH = new Mesh(new BoxGeometry(0.94, 0.22, 6.76), sb.oakWood);
-    const midBarV = new Mesh(new BoxGeometry(0.94, 8.0, 0.22), sb.oakWood);
-    const leftStile = new Mesh(new BoxGeometry(0.98, 8.1, 0.34), sb.oakWood);
-    leftStile.position.z = -3.23;
-    const rightStile = new Mesh(new BoxGeometry(0.98, 8.1, 0.34), sb.oakWood);
-    rightStile.position.z = 3.23;
+    // Crisp oak sash frame & muntin crossbars orbiting smoothly with the hinged casement (recessed inside FRAME_DEPTH)
+    const sashFrameW = GLASS_THICK + 0.08;
+    const topRail = new Mesh(new BoxGeometry(sashFrameW, 0.34, sashD), sb.oakWood);
+    topRail.position.y = sashH * 0.5 - 0.17;
+    const botRail = new Mesh(new BoxGeometry(sashFrameW, 0.34, sashD), sb.oakWood);
+    botRail.position.y = -sashH * 0.5 + 0.17;
+    const midBarH = new Mesh(new BoxGeometry(sashFrameW - 0.02, 0.22, sashD - 0.1), sb.oakWood);
+    const midBarV = new Mesh(new BoxGeometry(sashFrameW - 0.02, sashH - 0.1, 0.22), sb.oakWood);
+    const leftStile = new Mesh(new BoxGeometry(sashFrameW, sashH, 0.32), sb.oakWood);
+    leftStile.position.z = -sashD * 0.5 + 0.16;
+    const rightStile = new Mesh(new BoxGeometry(sashFrameW, sashH, 0.32), sb.oakWood);
+    rightStile.position.z = sashD * 0.5 - 0.16;
     casementGate.mesh.add(topRail, botRail, midBarH, midBarV, leftStile, rightStile);
 
     const casementLever = puzzleSystem.addPullLever({
-      x: 29.8,
-      y: 17.0,
-      z: -3.55,
+      x: WINDOW_X - FRAME_DEPTH * 0.5 - 0.04,
+      y: 16.5,
+      z: -MULLION_Z,
       facing: new Vector3(-1, 0, 0),
       targets: [casementGate],
       baseMaterial: sb.darkIron,
@@ -1015,7 +1120,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       if (spider && spider.pos) {
         const sp = spider.pos;
         if (sp.x > 34.4 || (sp.x > 33.4 && sp.y < 8.8)) {
-          sp.set(32.0, sillTopY + 0.14, -0.4);
+          sp.set(32.6, sillTopY + 0.14, -0.4);
           if (spider.vel) spider.vel.set(0, 0, 0);
           if (spider.surfaceNormal) spider.surfaceNormal.set(0, 1, 0);
           spider.grounded = true;

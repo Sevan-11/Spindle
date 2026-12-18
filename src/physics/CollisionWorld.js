@@ -1,12 +1,18 @@
-import { Vector3 } from 'three';
+import { Matrix3, Vector3 } from 'three';
 const _vec1 = new Vector3();
 const _vec2 = new Vector3();
 const _vec3 = new Vector3();
 const _vec4 = new Vector3();
 const _vec5 = new Vector3();
+const _obbOrig = new Vector3();
+const _obbDir = new Vector3();
+const _obbLocal = new Vector3();
+const _obbNrm = new Vector3();
+const _obbDown = new Vector3(0, -1, 0);
 export class CollisionWorld {
   constructor() {
     this.boxes = [];
+    this.orientedBoxes = [];
     this.gears = [];
     this.silkBridges = [];
     this.anchorPins = [];
@@ -98,6 +104,95 @@ export class CollisionWorld {
     this.boxes.push(t);
     this._insertBoxToGrid(t);
     return t;
+  }
+  addOrientedBox(mesh, { halfW, halfH, halfD, climbable = true, surfaceMaterial = 'leather', ...rest } = {}) {
+    mesh.updateMatrixWorld(true);
+    const invMatrixWorld = mesh.matrixWorld.clone().invert();
+    const normalMatrix = new Matrix3().getNormalMatrix(mesh.matrixWorld);
+    const obb = {
+      mesh,
+      halfW,
+      halfH,
+      halfD,
+      matrixWorld: mesh.matrixWorld.clone(),
+      invMatrixWorld,
+      normalMatrix,
+      climbable: climbable !== false,
+      surfaceMaterial,
+      userData: {
+        climbable: climbable !== false,
+        surfaceMaterial,
+      },
+      ...rest,
+    };
+    this.orientedBoxes.push(obb);
+    return obb;
+  }
+  _raycastOrientedBox(obb, origin, dir, maxDist) {
+    _obbOrig.copy(origin).applyMatrix4(obb.invMatrixWorld);
+    _obbDir.copy(dir).transformDirection(obb.invMatrixWorld);
+    let tMin = 0;
+    let tMax = maxDist;
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+
+    // X slab
+    if (Math.abs(_obbDir.x) < 1e-8) {
+      if (_obbOrig.x < -obb.halfW || _obbOrig.x > obb.halfW) return null;
+    } else {
+      const inv = 1 / _obbDir.x;
+      let t1 = (-obb.halfW - _obbOrig.x) * inv;
+      let t2 = (obb.halfW - _obbOrig.x) * inv;
+      let s = -1;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
+      if (t1 > tMin) { tMin = t1; nx = s; ny = 0; nz = 0; }
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    }
+    // Y slab
+    if (Math.abs(_obbDir.y) < 1e-8) {
+      if (_obbOrig.y < -obb.halfH || _obbOrig.y > obb.halfH) return null;
+    } else {
+      const inv = 1 / _obbDir.y;
+      let t1 = (-obb.halfH - _obbOrig.y) * inv;
+      let t2 = (obb.halfH - _obbOrig.y) * inv;
+      let s = -1;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
+      if (t1 > tMin) { tMin = t1; nx = 0; ny = s; nz = 0; }
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    }
+    // Z slab
+    if (Math.abs(_obbDir.z) < 1e-8) {
+      if (_obbOrig.z < -obb.halfD || _obbOrig.z > obb.halfD) return null;
+    } else {
+      const inv = 1 / _obbDir.z;
+      let t1 = (-obb.halfD - _obbOrig.z) * inv;
+      let t2 = (obb.halfD - _obbOrig.z) * inv;
+      let s = -1;
+      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
+      if (t1 > tMin) { tMin = t1; nx = 0; ny = 0; nz = s; }
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    }
+
+    if ((nx === 0 && ny === 0 && nz === 0) || tMin < 0 || tMin > maxDist) return null;
+    _obbNrm.set(nx, ny, nz).applyMatrix3(obb.normalMatrix).normalize();
+    return {
+      distance: tMin,
+      point: new Vector3(
+        origin.x + dir.x * tMin,
+        origin.y + dir.y * tMin,
+        origin.z + dir.z * tMin,
+      ),
+      normal: _obbNrm.clone(),
+      type: 'box',
+      ref: obb,
+      climbable: obb.climbable,
+      surfaceMaterial: obb.surfaceMaterial,
+      userData: obb.userData,
+    };
   }
   _insertBoxToGrid(b) {
     const cs = this.cellSize;
@@ -337,6 +432,15 @@ export class CollisionWorld {
         }
       }
     }
+    for (let f = 0; f < this.orientedBoxes.length; f++) {
+      const obb = this.orientedBoxes[f];
+      if (obb.disabled) continue;
+      const hit = this._raycastOrientedBox(obb, t, e, a);
+      if (hit && hit.distance <= a) {
+        a = hit.distance;
+        r = hit;
+      }
+    }
     return r;
   }
   raycastSurface(t, e, n, i = 0.12, r = 0, a = 0) {
@@ -497,6 +601,22 @@ export class CollisionWorld {
         }
       }
     }
+    for (let h = 0; h < this.orientedBoxes.length; h++) {
+      const obb = this.orientedBoxes[h];
+      if (obb.disabled || !obb.climbable) continue;
+      _vec1.set(t, c, n);
+      const hit = this._raycastOrientedBox(obb, _vec1, _obbDown, c - l);
+      if (hit && hit.normal.y > 0.2 && hit.point.y <= c && hit.point.y >= l && (!o || hit.point.y > o.y)) {
+        o = {
+          type: 'box',
+          y: hit.point.y,
+          ref: obb,
+          normal: hit.normal,
+          climbable: true,
+          surfaceMaterial: obb.surfaceMaterial,
+        };
+      }
+    }
     for (let h = 0; h < this.gears.length; h++) {
       const u = this.gears[h];
       if (u.topY <= c && u.topY >= l && this.isPointOnGear(u, t, n, i) && (!o || u.topY > o.y)) {
@@ -569,6 +689,21 @@ export class CollisionWorld {
             surfaceMaterial: o.surfaceMaterial || 'timber',
           };
         }
+      }
+    }
+    for (let a = 0; a < this.orientedBoxes.length; a++) {
+      const obb = this.orientedBoxes[a];
+      if (obb.disabled) continue;
+      _vec1.set(t, e + 0.12, n);
+      const hit = this._raycastOrientedBox(obb, _vec1, _obbDown, 16);
+      if (hit && hit.normal.y > 0.2 && hit.point.y <= e + 0.12 && (!r || hit.point.y > r.y)) {
+        r = {
+          type: 'box',
+          y: hit.point.y,
+          ref: obb,
+          climbable: obb.climbable,
+          surfaceMaterial: obb.surfaceMaterial,
+        };
       }
     }
     for (let a = 0; a < this.gears.length; a++) {
@@ -662,6 +797,29 @@ export class CollisionWorld {
             t.z = r.maxZ + e;
           }
         }
+      }
+    }
+    for (let i = 0; i < this.orientedBoxes.length; i++) {
+      const obb = this.orientedBoxes[i];
+      if (obb.disabled) continue;
+      _obbLocal.copy(t).applyMatrix4(obb.invMatrixWorld);
+      if (
+        Math.abs(_obbLocal.x) < obb.halfW + e &&
+        Math.abs(_obbLocal.z) < obb.halfD + e &&
+        _obbLocal.y > -obb.halfH &&
+        _obbLocal.y < obb.halfH + 0.12
+      ) {
+        const penTop = obb.halfH + 0.12 - _obbLocal.y;
+        const penX = obb.halfW + e - Math.abs(_obbLocal.x);
+        const penZ = obb.halfD + e - Math.abs(_obbLocal.z);
+        if (penTop <= penX && penTop <= penZ && _obbLocal.y > -obb.halfH * 0.25) {
+          _obbLocal.y = obb.halfH + 0.12;
+        } else if (penX <= penZ) {
+          _obbLocal.x = (_obbLocal.x >= 0 ? 1 : -1) * (obb.halfW + e);
+        } else {
+          _obbLocal.z = (_obbLocal.z >= 0 ? 1 : -1) * (obb.halfD + e);
+        }
+        t.copy(_obbLocal).applyMatrix4(obb.matrixWorld);
       }
     }
   }
