@@ -13,6 +13,7 @@ import {
   DoubleSide,
   EdgesGeometry,
   Fog,
+  Group,
   HemisphereLight,
   LineBasicMaterial,
   LineSegments,
@@ -30,6 +31,7 @@ import {
   TextureLoader,
   Vector3,
 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 let _cachedMaterials = null;
 let _cachedTextures = null;
@@ -967,4 +969,180 @@ export function createCurvedHorizonVista(
   mesh.raycast = () => {};
   return mesh;
 }
+
+const _gltfLoader = new GLTFLoader();
+const _modelBox = new Box3();
+const _modelSize = new Vector3();
+const _modelCenter = new Vector3();
+
+function _upgradeModelMaterial(mat, wcOpts) {
+  if (!mat) return mat;
+  if (mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) {
+    applyWatercolorShader(mat, wcOpts);
+    return mat;
+  }
+  const std = new MeshStandardMaterial({
+    color: mat.color ? mat.color.clone() : new Color(0xffffff),
+    map: mat.map || null,
+    vertexColors: Boolean(mat.vertexColors),
+    transparent: Boolean(mat.transparent),
+    opacity: mat.opacity !== undefined ? mat.opacity : 1,
+    alphaTest: mat.alphaTest || 0,
+    side: mat.side !== undefined ? mat.side : 0,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
+  applyWatercolorShader(std, wcOpts);
+  return std;
+}
+
+function _disposeFallbackObject(obj) {
+  if (!obj) return;
+  obj.traverse((child) => {
+    if (child.isMesh && child.geometry && !child.userData?.sharedGeometry) {
+      child.geometry.dispose();
+    }
+  });
+}
+
+/**
+ * Reusable Hybrid 3D Prop Loader (Zones 1–5):
+ * - Mounts `fallbackMesh` immediately in `decorGroup` (zero load stall, never in `walkables`).
+ * - Resolves `${import.meta.env.BASE_URL}assets/models/${path}` safely for GitHub Pages subpath hosting.
+ * - Silently keeps `fallbackMesh` with zero console error spam when `.glb` is not yet uploaded.
+ * - When `.glb` exists, injects watercolor shading while preserving baked textures/colors,
+ *   normalizes scale to `targetHeight`, centers X/Z, seats flush onto `surfaceY`, swaps cleanly,
+ *   and disposes the fallback geometry.
+ */
+export function loadStorybookModel({
+  path,
+  fallbackMesh,
+  targetHeight = 1.0,
+  targetPos = null,
+  rotationY = 0,
+  surfaceY = null,
+  sinkEpsilon = 0.01,
+  parent = null,
+  decorGroup = null,
+  onLoaded = null,
+  watercolorOptions = null,
+} = {}) {
+  const container = decorGroup || parent;
+  const holder = new Group();
+  holder.name = `StorybookModel:${path || 'unnamed'}`;
+  holder.userData.noCameraOcclude = true;
+  if (targetPos) {
+    if (Array.isArray(targetPos)) {
+      holder.position.set(targetPos[0], targetPos[1], targetPos[2]);
+    } else {
+      holder.position.copy(targetPos);
+    }
+  }
+  holder.rotation.y = rotationY || 0;
+
+  if (fallbackMesh) {
+    fallbackMesh.traverse((child) => {
+      child.userData = child.userData || {};
+      child.userData.noCameraOcclude = true;
+      if (child.isMesh) child.raycast = () => {};
+    });
+    holder.add(fallbackMesh);
+  }
+
+  if (container) container.add(holder);
+  if (surfaceY !== null && surfaceY !== undefined) {
+    seatOnSurface(holder, surfaceY, sinkEpsilon);
+  }
+
+  if (!path || typeof fetch !== 'function') {
+    return holder;
+  }
+
+  const base =
+    typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL
+      ? import.meta.env.BASE_URL
+      : './';
+  const cleanBase = base.endsWith('/') ? base : `${base}/`;
+  const cleanRel = String(path).replace(/^\/+/, '');
+  const url = `${cleanBase}assets/models/${cleanRel}`;
+
+  const wcOpts = watercolorOptions || {
+    shadowStrength: 0.74,
+    rimStrength: 0.34,
+    paperScale: 0.48,
+    paperStrength: 0.036,
+    litLift: 0.36,
+  };
+
+  fetch(url)
+    .then((res) => {
+      if (!res.ok) return null;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) return null;
+      return res.arrayBuffer();
+    })
+    .then((buf) => {
+      if (!buf || buf.byteLength < 12) return;
+      // Validate GLB binary magic header ('glTF' = 0x67 0x6C 0x54 0x46) so SPA HTML fallbacks never throw
+      const head = new Uint8Array(buf, 0, 4);
+      if (head[0] !== 0x67 || head[1] !== 0x6c || head[2] !== 0x54 || head[3] !== 0x46) {
+        return;
+      }
+      _gltfLoader.parse(
+        buf,
+        '',
+        (gltf) => {
+          const model = gltf && gltf.scene;
+          if (!model) return;
+          model.traverse((child) => {
+            child.userData = child.userData || {};
+            child.userData.noCameraOcclude = true;
+            if (child.isMesh) {
+              child.raycast = () => {};
+              if (Array.isArray(child.material)) {
+                child.material = child.material.map((m) => _upgradeModelMaterial(m, wcOpts));
+              } else if (child.material) {
+                child.material = _upgradeModelMaterial(child.material, wcOpts);
+              }
+            }
+          });
+
+          model.updateMatrixWorld(true);
+          _modelBox.setFromObject(model);
+          _modelBox.getSize(_modelSize);
+          if (targetHeight > 0 && _modelSize.y > 1e-4) {
+            const s = targetHeight / _modelSize.y;
+            model.scale.multiplyScalar(s);
+            model.updateMatrixWorld(true);
+            _modelBox.setFromObject(model);
+          }
+          _modelBox.getCenter(_modelCenter);
+          model.position.x -= _modelCenter.x;
+          model.position.z -= _modelCenter.z;
+          model.position.y -= _modelBox.min.y;
+
+          if (fallbackMesh && fallbackMesh.parent === holder) {
+            holder.remove(fallbackMesh);
+            _disposeFallbackObject(fallbackMesh);
+          }
+          holder.add(model);
+          if (surfaceY !== null && surfaceY !== undefined) {
+            seatOnSurface(holder, surfaceY, sinkEpsilon);
+          }
+          if (typeof onLoaded === 'function') {
+            onLoaded(model, holder);
+          }
+        },
+        () => {
+          // Silent fallback on parse error
+        },
+      );
+    })
+    .catch(() => {
+      // Silent fallback on missing/offline asset (zero console error spam)
+    });
+
+  return holder;
+}
+
 

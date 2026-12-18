@@ -95,14 +95,26 @@ export class PuzzleSystem {
     this._flashTo = new Vector3();
   }
 
-  addPhysicsBlock({ x, y, z, size = 0.55, material = null }) {
-    const mesh = new Mesh(new BoxGeometry(size, size, size), material || this._blockMat);
+  addPhysicsBlock({ x, y, z, size = 0.55, material = null, visualChild = null }) {
+    const proxyMat = visualChild
+      ? new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      : material || this._blockMat;
+    const mesh = new Mesh(new BoxGeometry(size, size, size), proxyMat);
     mesh.position.set(x, y, z);
+    if (visualChild) {
+      visualChild.position.y = -size * 0.5;
+      visualChild.traverse((child) => {
+        child.userData = child.userData || {};
+        child.userData.noCameraOcclude = true;
+      });
+      mesh.add(visualChild);
+    }
     this.root.add(mesh);
 
     const block = {
       type: 'block',
       mesh,
+      visualChild,
       size,
       radius: size * 0.5,
       spawnPos: new Vector3(x, y, z),
@@ -167,6 +179,11 @@ export class PuzzleSystem {
     baseMaterial = null,
     armMaterial = null,
     workshopStyle = true,
+    locked = false,
+    unlockSources = [],
+    lockBoltMesh = null,
+    lockBoltRetractOffset = null,
+    lockDuration = 0.8,
   }) {
     const group = new Group();
     group.position.set(x, y, z);
@@ -206,6 +223,7 @@ export class PuzzleSystem {
     group.add(base, pivot, hitMesh);
     this.root.add(group);
 
+    const isLocked = Boolean(locked);
     const lever = {
       type: 'lever',
       group,
@@ -216,9 +234,23 @@ export class PuzzleSystem {
       workshopStyle: Boolean(workshopStyle),
       pos: new Vector3(x, y, z),
       active: false,
+      locked: isLocked,
+      initiallyLocked: isLocked,
+      unlockSources: Array.isArray(unlockSources) ? [...unlockSources] : [],
+      unlockT: isLocked ? 0 : 1,
+      lockDuration: Math.max(0.3, lockDuration || 0.8),
+      lockBoltMesh: lockBoltMesh || null,
+      lockBoltClosedPos: lockBoltMesh ? lockBoltMesh.position.clone() : null,
+      lockBoltRetractOffset: lockBoltRetractOffset
+        ? lockBoltRetractOffset.clone()
+        : new Vector3(0, 1.1, 0),
+      jamTimer: 0,
       animT: 0,
       targets: [],
       interactable: { mesh: ring, type: 'lever', isActive: false },
+      setUnlocked(unlocked) {
+        this.locked = !unlocked;
+      },
     };
     hitMesh.userData.puzzleType = 'lever';
     hitMesh.userData.puzzleRef = lever;
@@ -227,6 +259,18 @@ export class PuzzleSystem {
     this._baseInteractables.push(lever.interactable);
     for (let i = 0; i < targets.length; i++) {
       this.link(lever, targets[i]);
+    }
+    for (let i = 0; i < lever.unlockSources.length; i++) {
+      const src = lever.unlockSources[i];
+      if (src && src.mesh) {
+        this._links.push({
+          trigger: src,
+          gate: lever,
+          fromMesh: src.mesh,
+          toMesh: lever.mesh,
+          isActive: !!src.active,
+        });
+      }
     }
     return lever;
   }
@@ -453,6 +497,10 @@ export class PuzzleSystem {
 
     if (target.type === 'lever') {
       const lev = target.ref;
+      if (lev.locked) {
+        lev.jamTimer = 0.42;
+        return true;
+      }
       lev.active = !lev.active;
       return true;
     }
@@ -783,16 +831,50 @@ export class PuzzleSystem {
       }
     }
 
-    // 3. Update Silk-Pull Levers (diegetic warm brass motion, zero neon outside Focus Mode)
+    // 3. Update Silk-Pull Levers (diegetic warm brass motion, mechanical lock bolt, jam rattle)
     for (let i = 0; i < this.levers.length; i++) {
       const l = this.levers[i];
+      if (l.unlockSources && l.unlockSources.length > 0 && !l.active) {
+        let allActive = true;
+        for (let s = 0; s < l.unlockSources.length; s++) {
+          if (!l.unlockSources[s].active) {
+            allActive = false;
+            break;
+          }
+        }
+        l.locked = !allActive;
+      }
+      const unlockGoal = l.locked ? 0 : 1;
+      const unlockStep = Math.min(1, stepDt / l.lockDuration);
+      l.unlockT =
+        l.unlockT < unlockGoal
+          ? Math.min(unlockGoal, l.unlockT + unlockStep)
+          : Math.max(unlockGoal, l.unlockT - unlockStep);
+      if (l.lockBoltMesh && l.lockBoltClosedPos) {
+        const easedUnlock = l.unlockT * l.unlockT * (3 - 2 * l.unlockT);
+        l.lockBoltMesh.position
+          .copy(l.lockBoltClosedPos)
+          .addScaledVector(l.lockBoltRetractOffset, easedUnlock);
+      }
+
+      if (l.jamTimer > 0) {
+        l.jamTimer = Math.max(0, l.jamTimer - stepDt);
+      }
+      const jamDecay = l.jamTimer > 0 ? l.jamTimer / 0.42 : 0;
+      const jamWiggle = jamDecay > 0 ? Math.sin(l.jamTimer * 48) * 0.16 * jamDecay : 0;
+
       l.interactable.isActive = l.active;
       const goal = l.active ? 1 : 0;
       l.animT += (goal - l.animT) * Math.min(1, stepDt * 10);
-      l.pivot.rotation.x = -0.55 + l.animT * 1.1;
+      l.pivot.rotation.x = -0.55 + l.animT * 1.1 + jamWiggle;
+      l.pivot.rotation.z = jamWiggle * 0.65;
       if (l.armMat.emissive) {
-        l.armMat.emissive.setHex(l.active ? 0x261808 : 0x452d0d);
-        l.armMat.emissiveIntensity = l.active ? 0.1 : 0.14 + 0.06 * Math.sin(this._time * 2.1 + i);
+        l.armMat.emissive.setHex(l.active ? 0x261808 : l.locked ? 0x1c1208 : 0x452d0d);
+        l.armMat.emissiveIntensity = l.active
+          ? 0.1
+          : l.locked
+            ? 0.06
+            : 0.14 + 0.06 * Math.sin(this._time * 2.1 + i);
       }
     }
 
@@ -900,8 +982,17 @@ export class PuzzleSystem {
       this.plates[i].active = false;
     }
     for (let i = 0; i < this.levers.length; i++) {
-      this.levers[i].active = false;
-      this.levers[i].animT = 0;
+      const l = this.levers[i];
+      l.active = false;
+      l.animT = 0;
+      l.jamTimer = 0;
+      l.locked = l.initiallyLocked;
+      l.unlockT = l.initiallyLocked ? 0 : 1;
+      l.pivot.rotation.x = -0.55;
+      l.pivot.rotation.z = 0;
+      if (l.lockBoltMesh && l.lockBoltClosedPos) {
+        l.lockBoltMesh.position.copy(l.lockBoltClosedPos);
+      }
     }
     for (let i = 0; i < this.gates.length; i++) {
       const g = this.gates[i];
