@@ -1,67 +1,65 @@
 import { MathUtils, Matrix4, Quaternion, Raycaster, Vector3 } from 'three';
-const _vec42 = new Vector3(0, 1, 0);
-const _vec43 = new Vector3(1, 0, 0);
-const _vec44 = new Vector3(0, 1, 0);
-const _vec45 = new Vector3(0, 0, -1);
-const _tmp3 = MathUtils.degToRad(-55);
-const _tmp4 = MathUtils.degToRad(75);
-const CONST_9 = 2.5;
-const _tmp5 = MathUtils.degToRad(30);
-const CONST_10 = 0.2;
-const CONST_11 = 0.65;
-const _tmp6 = MathUtils.degToRad(25);
-const CONST_12 = -22.5;
-const _vec46 = new Vector3();
-const _vec47 = new Vector3();
-const _vec48 = new Vector3();
-const _vec49 = new Vector3();
-const _vec50 = new Vector3();
-const _vec51 = new Vector3();
-const _vec52 = new Vector3();
-const _vec53 = new Vector3();
-const _vec54 = new Vector3();
-const _vec55 = new Vector3();
-const _quat4 = new Quaternion();
-const _quat5 = new Quaternion();
-const _quat6 = new Quaternion();
-const _quat7 = new Quaternion();
-const _quat8 = new Quaternion();
-const _mat2 = new Matrix4();
-const _quat9 = new Quaternion();
-const _vec56 = new Vector3();
-const _vec57 = new Vector3();
-const _vec58 = new Vector3();
-const _vec59 = new Vector3();
-const _mat3 = new Matrix4();
-const _vec60 = new Vector3();
-const _vec61 = new Vector3();
-const _vec62 = new Vector3();
-const _vec63 = new Vector3();
-const _vec64 = new Vector3();
-const _vec65 = new Vector3();
-const _quat10 = new Quaternion();
-const _WHISKER_OFFSETS = [
+
+const WORLD_UP = new Vector3(0, 1, 0);
+const BASIS_RIGHT = new Vector3(1, 0, 0);
+const BASIS_UP = new Vector3(0, 1, 0);
+const BASIS_FORWARD = new Vector3(0, 0, -1);
+
+const MIN_PITCH_RAD = MathUtils.degToRad(-55);
+const MAX_PITCH_RAD = MathUtils.degToRad(75);
+const MANUAL_ORBIT_HOLD_SEC = 2.5;
+const MAJOR_ROLL_THRESHOLD_RAD = MathUtils.degToRad(25);
+const TRAJ_GRAVITY = -22.5;
+
+const _rightVec = new Vector3();
+const _upVec = new Vector3();
+const _fwdVec = new Vector3();
+const _desiredPos = new Vector3();
+const _desiredLookAt = new Vector3();
+const _whiskerOrigin = new Vector3();
+const _whiskerDir = new Vector3();
+const _spiderCenter = new Vector3();
+const _resolvedPos = new Vector3();
+const _targetSurfaceNormal = new Vector3();
+
+const _basisForward = new Vector3();
+const _basisRight = new Vector3();
+const _basisUp = new Vector3();
+const _basisBack = new Vector3();
+const _pivotPos = new Vector3();
+const _camOffset = new Vector3();
+const _aimDir = new Vector3();
+const _focusTarget = new Vector3();
+const _autoYawDir = new Vector3();
+const _autoYawCross = new Vector3();
+
+const _alignDeltaQuat = new Quaternion();
+const _targetBasisQuat = new Quaternion();
+const _orbitQuat = new Quaternion();
+const _pitchQuat = new Quaternion();
+const _lookQuat = new Quaternion();
+const _autoYawQuat = new Quaternion();
+const _lookMatrix = new Matrix4();
+const _basisMatrix = new Matrix4();
+
+const WHISKER_OFFSETS = [
   [0, 0, 0, 0],
   [0.08, 0, 0.28, 0],
   [-0.08, 0, -0.28, 0],
   [0, 0.06, 0, 0.24],
   [0, -0.06, 0, -0.2],
 ];
-const _SLIDE_OFFSETS = [
-  [0, 0.75, 0.55],
-  [0.85, 0.35, 0.45],
-  [-0.85, 0.35, 0.45],
-  [0, 1.1, 0.25],
-  [0, 0.15, 1.55],
-  [0.8, 0.25, 1.35],
-  [-0.8, 0.25, 1.35],
-];
+
+/**
+ * Third-person follow camera supporting 360° surface-aligned comfort banking,
+ * horizon-lock mode, whisker occlusion avoidance, speed FOV punch, and entry/victory orbits.
+ */
 export class FollowCamera {
-  constructor(t, e, { cameraMode: n = 'surface-aligned' } = {}) {
-    this.camera = t;
-    this.collisionWorld = e;
+  constructor(camera, collisionWorld, { cameraMode = 'surface-aligned' } = {}) {
+    this.camera = camera;
+    this.collisionWorld = collisionWorld;
     this.raycaster = new Raycaster();
-    this.cameraMode = n;
+    this.cameraMode = cameraMode;
     this.basisQuat = new Quaternion();
     this.pitchAngle = 0;
     this._manualOrbitHoldTimer = 0;
@@ -91,54 +89,61 @@ export class FollowCamera {
       minZ: -136,
       maxZ: 136,
     };
-    this.isPortrait = window.innerHeight > window.innerWidth;
+
+    const initW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const initH = typeof window !== 'undefined' ? window.innerHeight : 720;
+    this.isPortrait = initH > initW;
+
     this._camScratchA = new Vector3();
     this._camScratchB = new Vector3();
     this._camScratchC = new Vector3();
-    this._camScratchD = new Vector3();
     this._whiskerOut = { dist: 3.85, occluded: false, hitGear: false };
-    this._whiskerSlideOut = { dist: 3.85, occluded: false, hitGear: false };
-    this.applyViewport(window.innerWidth, window.innerHeight);
+    this.applyViewport(initW, initH);
   }
+
   get pitchOffset() {
     return this.pitchAngle;
   }
-  set pitchOffset(t) {
-    this.pitchAngle = Math.max(_tmp3, Math.min(_tmp4, Number(t) || 0));
+
+  set pitchOffset(val) {
+    this.pitchAngle = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, Number(val) || 0));
   }
-  setMode(t) {
-    if (!(t !== 'surface-aligned' && t !== 'world-horizon')) {
-      if (this.cameraMode !== t) {
-        this.cameraMode = t;
-        this._hasPendingNormal = false;
-        this._pendingTimer = 0;
-        this._rollVel = 0;
-        if (t === 'world-horizon') {
-          this._committedNormal.copy(_vec42);
-          this._majorRollActive = false;
-          this.rollAngularSpeed = 0;
-          this.rollComfortIntensity = 0;
-        }
-      }
+
+  setMode(mode) {
+    if (mode !== 'surface-aligned' && mode !== 'world-horizon') return;
+    if (this.cameraMode === mode) return;
+    this.cameraMode = mode;
+    this._hasPendingNormal = false;
+    this._pendingTimer = 0;
+    this._rollVel = 0;
+    if (mode === 'world-horizon') {
+      this._committedNormal.copy(WORLD_UP);
+      this._majorRollActive = false;
+      this.rollAngularSpeed = 0;
+      this.rollComfortIntensity = 0;
     }
   }
+
   get yaw() {
-    _vec48.copy(_vec45).applyQuaternion(this.basisQuat);
-    return Math.atan2(-_vec48.x, -_vec48.z);
+    _fwdVec.copy(BASIS_FORWARD).applyQuaternion(this.basisQuat);
+    return Math.atan2(-_fwdVec.x, -_fwdVec.z);
   }
-  applyViewport(t, e) {
-    const n = t / Math.max(1, e);
-    this.isPortrait = n < 0.85;
-    this.camera.aspect = n;
+
+  applyViewport(width, height) {
+    const aspect = width / Math.max(1, height);
+    this.isPortrait = aspect < 0.85;
+    this.camera.aspect = aspect;
     this.camera.near = 0.09;
     this.camera.fov = this.isPortrait ? 68 : 62;
     this.camera.updateProjectionMatrix();
   }
-  getBasisVectors(t, e, n) {
-    t.copy(_vec43).applyQuaternion(this.basisQuat).normalize();
-    e.copy(_vec44).applyQuaternion(this.basisQuat).normalize();
-    n.copy(_vec45).applyQuaternion(this.basisQuat).normalize();
+
+  getBasisVectors(rightOut, upOut, forwardOut) {
+    rightOut.copy(BASIS_RIGHT).applyQuaternion(this.basisQuat).normalize();
+    upOut.copy(BASIS_UP).applyQuaternion(this.basisQuat).normalize();
+    forwardOut.copy(BASIS_FORWARD).applyQuaternion(this.basisQuat).normalize();
   }
+
   _isOccludingObject(obj) {
     let cur = obj;
     while (cur) {
@@ -153,6 +158,7 @@ export class FollowCamera {
     }
     return true;
   }
+
   _castWhiskers(origin, desiredPos, rightVec, upVec, out) {
     const dir = this._camScratchA.subVectors(desiredPos, origin);
     const fullDist = dir.length();
@@ -163,8 +169,8 @@ export class FollowCamera {
       return out;
     }
     let minAllowed = fullDist;
-    for (let k = 0; k < _WHISKER_OFFSETS.length; k++) {
-      const off = _WHISKER_OFFSETS[k];
+    for (let k = 0; k < WHISKER_OFFSETS.length; k++) {
+      const off = WHISKER_OFFSETS[k];
       const rayOrig = this._camScratchB
         .copy(origin)
         .addScaledVector(rightVec, off[0])
@@ -199,77 +205,81 @@ export class FollowCamera {
     out.dist = Math.max(0.25, minAllowed);
     return out;
   }
+
   _pushOutOfSolidBoxes(pos, pad = 0.14) {
     const boxes = this.collisionWorld && this.collisionWorld.boxes;
     if (!boxes || boxes.length === 0) return;
     for (let pass = 0; pass < 2; pass++) {
       let pushed = false;
       for (let i = 0; i < boxes.length; i++) {
-        const b = boxes[i];
-        if (b.noCameraOcclude || b.isRampStep) continue;
-        if (b.mesh && !this._isOccludingObject(b.mesh)) continue;
+        const box = boxes[i];
+        if (box.noCameraOcclude || box.isRampStep) continue;
+        if (box.mesh && !this._isOccludingObject(box.mesh)) continue;
         if (
-          pos.x > b.minX - pad &&
-          pos.x < b.maxX + pad &&
-          pos.y > b.minY - pad &&
-          pos.y < b.maxY + pad &&
-          pos.z > b.minZ - pad &&
-          pos.z < b.maxZ + pad
+          pos.x > box.minX - pad &&
+          pos.x < box.maxX + pad &&
+          pos.y > box.minY - pad &&
+          pos.y < box.maxY + pad &&
+          pos.z > box.minZ - pad &&
+          pos.z < box.maxZ + pad
         ) {
-          const dxNeg = pos.x - (b.minX - pad);
-          const dxPos = b.maxX + pad - pos.x;
-          const dyNeg = pos.y - (b.minY - pad);
-          const dyPos = b.maxY + pad - pos.y;
-          const dzNeg = pos.z - (b.minZ - pad);
-          const dzPos = b.maxZ + pad - pos.z;
+          const dxNeg = pos.x - (box.minX - pad);
+          const dxPos = box.maxX + pad - pos.x;
+          const dyNeg = pos.y - (box.minY - pad);
+          const dyPos = box.maxY + pad - pos.y;
+          const dzNeg = pos.z - (box.minZ - pad);
+          const dzPos = box.maxZ + pad - pos.z;
           let minPen = dxNeg;
           let axis = 0;
           if (dxPos < minPen) { minPen = dxPos; axis = 1; }
           if (dyNeg < minPen) { minPen = dyNeg; axis = 2; }
           if (dyPos < minPen) { minPen = dyPos; axis = 3; }
           if (dzNeg < minPen) { minPen = dzNeg; axis = 4; }
-          if (dzPos < minPen) { minPen = dzPos; axis = 5; }
-          if (axis === 0) pos.x = b.minX - pad;
-          else if (axis === 1) pos.x = b.maxX + pad;
-          else if (axis === 2) pos.y = b.minY - pad;
-          else if (axis === 3) pos.y = b.maxY + pad;
-          else if (axis === 4) pos.z = b.minZ - pad;
-          else pos.z = b.maxZ + pad;
+          if (dzPos < minPen) axis = 5;
+          if (axis === 0) pos.x = box.minX - pad;
+          else if (axis === 1) pos.x = box.maxX + pad;
+          else if (axis === 2) pos.y = box.minY - pad;
+          else if (axis === 3) pos.y = box.maxY + pad;
+          else if (axis === 4) pos.z = box.minZ - pad;
+          else pos.z = box.maxZ + pad;
           pushed = true;
         }
       }
       if (!pushed) break;
     }
   }
-  orbitBy(t, e = 0) {
-    if (Math.abs(t) > 1e-7) {
-      _vec47.copy(_vec44).applyQuaternion(this.basisQuat).normalize();
-      _quat6.setFromAxisAngle(_vec47, t);
-      this.basisQuat.premultiply(_quat6).normalize();
+
+  orbitBy(yawDelta, pitchDelta = 0) {
+    if (Math.abs(yawDelta) > 1e-7) {
+      _upVec.copy(BASIS_UP).applyQuaternion(this.basisQuat).normalize();
+      _orbitQuat.setFromAxisAngle(_upVec, yawDelta);
+      this.basisQuat.premultiply(_orbitQuat).normalize();
     }
-    if (Math.abs(e) > 1e-7) {
-      this.pitchAngle = Math.max(_tmp3, Math.min(_tmp4, this.pitchAngle + e));
+    if (Math.abs(pitchDelta) > 1e-7) {
+      this.pitchAngle = Math.max(MIN_PITCH_RAD, Math.min(MAX_PITCH_RAD, this.pitchAngle + pitchDelta));
     }
-    this._manualOrbitHoldTimer = CONST_9;
+    this._manualOrbitHoldTimer = MANUAL_ORBIT_HOLD_SEC;
   }
-  _setBasisFromUpForward(t, e) {
-    _vec58.copy(t).normalize();
-    _vec56.copy(e).addScaledVector(_vec58, -e.dot(_vec58));
-    if (_vec56.lengthSq() < 1e-5) {
-      _vec56.set(0, 0, -1).addScaledVector(_vec58, _vec58.z);
-      if (_vec56.lengthSq() < 1e-5) {
-        _vec56.set(1, 0, 0).addScaledVector(_vec58, -_vec58.x);
+
+  _setBasisFromUpForward(up, forward) {
+    _basisUp.copy(up).normalize();
+    _basisForward.copy(forward).addScaledVector(_basisUp, -forward.dot(_basisUp));
+    if (_basisForward.lengthSq() < 1e-5) {
+      _basisForward.set(0, 0, -1).addScaledVector(_basisUp, _basisUp.z);
+      if (_basisForward.lengthSq() < 1e-5) {
+        _basisForward.set(1, 0, 0).addScaledVector(_basisUp, -_basisUp.x);
       }
     }
-    _vec56.normalize();
-    _vec59.copy(_vec56).negate();
-    _vec57.crossVectors(_vec58, _vec59).normalize();
-    _mat3.makeBasis(_vec57, _vec58, _vec59);
-    this.basisQuat.setFromRotationMatrix(_mat3).normalize();
+    _basisForward.normalize();
+    _basisBack.copy(_basisForward).negate();
+    _basisRight.crossVectors(_basisUp, _basisBack).normalize();
+    _basisMatrix.makeBasis(_basisRight, _basisUp, _basisBack);
+    this.basisQuat.setFromRotationMatrix(_basisMatrix).normalize();
   }
-  snapToStart(t, e = _vec42, n = _vec45) {
-    const i = this.cameraMode === 'world-horizon' ? _vec42 : e;
-    this._setBasisFromUpForward(i, n);
+
+  snapToStart(spiderPos, surfaceNormal = WORLD_UP, forward = BASIS_FORWARD) {
+    const startUp = this.cameraMode === 'world-horizon' ? WORLD_UP : surfaceNormal;
+    this._setBasisFromUpForward(startUp, forward);
     this.pitchAngle = 0;
     this._manualOrbitHoldTimer = 0;
     this._focusBlend = 0;
@@ -279,371 +289,398 @@ export class FollowCamera {
     this.camera.fov = this.isPortrait ? 68 : 62;
     this.camera.updateProjectionMatrix();
     this.currentDist = this.isPortrait ? 3.85 : 3.55;
-    this.currentUp.copy(i).normalize();
-    this._committedNormal.copy(i).normalize();
-    this._pendingNormal.copy(i).normalize();
+    this.currentUp.copy(startUp).normalize();
+    this._committedNormal.copy(startUp).normalize();
+    this._pendingNormal.copy(startUp).normalize();
     this._pendingTimer = 0;
     this._hasPendingNormal = false;
     this._rollVel = 0;
     this.rollAngularSpeed = 0;
     this._majorRollActive = false;
     this.rollComfortIntensity = 0;
-    this._computeDesired(t, i, null, _vec49, _vec50, true);
-    _vec51.copy(t).addScaledVector(i, 0.55);
-    this.getBasisVectors(_vec46, _vec47, _vec48);
-    const res = this._castWhiskers(_vec51, _vec49, _vec46, _vec47, this._whiskerOut);
-    _vec52.subVectors(_vec49, _vec51);
-    const r = _vec52.length();
-    if (r > 0.05) {
-      _vec52.divideScalar(r);
-      this.currentDist = res.occluded ? Math.max(0.75, res.dist) : r;
-      _vec49.copy(_vec51).addScaledVector(_vec52, this.currentDist);
+
+    this._computeDesired(spiderPos, startUp, null, _desiredPos, _desiredLookAt, true);
+    _whiskerOrigin.copy(spiderPos).addScaledVector(startUp, 0.55);
+    this.getBasisVectors(_rightVec, _upVec, _fwdVec);
+    const res = this._castWhiskers(_whiskerOrigin, _desiredPos, _rightVec, _upVec, this._whiskerOut);
+    _whiskerDir.subVectors(_desiredPos, _whiskerOrigin);
+    const fullDist = _whiskerDir.length();
+    if (fullDist > 0.05) {
+      _whiskerDir.divideScalar(fullDist);
+      this.currentDist = res.occluded ? Math.max(0.75, res.dist) : fullDist;
+      _desiredPos.copy(_whiskerOrigin).addScaledVector(_whiskerDir, this.currentDist);
     }
-    this._clampToShaft(_vec49, t, false);
-    this.currentPos.copy(_vec49);
-    if (i && i.y > 0.7) {
-      this.currentPos.y = Math.max(this.currentPos.y, t.y + 0.35);
+    this._clampToBounds(_desiredPos);
+    this.currentPos.copy(_desiredPos);
+    if (startUp && startUp.y > 0.7) {
+      this.currentPos.y = Math.max(this.currentPos.y, spiderPos.y + 0.35);
     }
-    this.currentLookAt.copy(_vec50);
+    this.currentLookAt.copy(_desiredLookAt);
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
-  _computeDesired(t, e, n, i, r, grounded = true) {
-    const a = this.isPortrait ? 4.1 : 3.7;
-    const o = 1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity + 0.22 * this._speedZoom;
-    const c = a * o;
-    this.getBasisVectors(_vec46, _vec47, _vec48);
-    const surfN = grounded && e ? e : _vec47;
-    const ceilingFactor = grounded && e ? Math.max(0, Math.min(1, (-e.y - 0.25) / 0.5)) : 0;
+
+  _computeDesired(spiderPos, surfaceNormal, focusPounce, outPos, outLookAt, grounded = true) {
+    const baseDist = this.isPortrait ? 4.1 : 3.7;
+    const zoomScale =
+      1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity + 0.22 * this._speedZoom;
+    const desiredDist = baseDist * zoomScale;
+    this.getBasisVectors(_rightVec, _upVec, _fwdVec);
+
+    const surfNormal = grounded && surfaceNormal ? surfaceNormal : _upVec;
+    const ceilingFactor =
+      grounded && surfaceNormal ? Math.max(0, Math.min(1, (-surfaceNormal.y - 0.25) / 0.5)) : 0;
     const upPitch = (1 - ceilingFactor) * Math.max(0, Math.min(1, this.pitchAngle / 1.1));
     const liftUp = MathUtils.lerp(0.26, -0.18, ceilingFactor);
 
-    // Strict Center Lock: anchor orbit/look pivot strictly to spiderPos + surfaceNormal * 0.45 (zero lateral shift)
-    if (grounded && e) {
-      _vec60.copy(t).addScaledVector(surfN, 0.45);
-    } else {
-      _vec60.copy(t).addScaledVector(_vec47, 0.45);
-    }
+    // Strict Center Lock: anchor orbit/look pivot strictly to spiderPos + surfaceNormal * 0.45
+    _pivotPos.copy(spiderPos).addScaledVector(grounded && surfaceNormal ? surfNormal : _upVec, 0.45);
 
     // Apply matched pitchAngle to both camera position and look direction around the pivot
-    _quat7.setFromAxisAngle(_vec46, this.pitchAngle);
-    _vec62.copy(_vec48).applyQuaternion(_quat7).normalize();
-    _vec61
-      .copy(_vec62)
-      .multiplyScalar(-c)
-      .addScaledVector(_vec47, liftUp + this.gearLiftOffset);
-    i.copy(_vec60).add(_vec61);
+    _pitchQuat.setFromAxisAngle(_rightVec, this.pitchAngle);
+    _aimDir.copy(_fwdVec).applyQuaternion(_pitchQuat).normalize();
+    _camOffset
+      .copy(_aimDir)
+      .multiplyScalar(-desiredDist)
+      .addScaledVector(_upVec, liftUp + this.gearLiftOffset);
+    outPos.copy(_pivotPos).add(_camOffset);
 
-    // Prevent floor/surface look-up collapse: glide smoothly above horizontal tabletops/sills instead of plunging below them
-    if (grounded && e && e.y > 0.35) {
-      const planeH =
-        (i.x - t.x) * e.x + (i.y - t.y) * e.y + (i.z - t.z) * e.z;
+    // Prevent floor/surface look-up collapse: glide smoothly above horizontal tabletops/sills
+    if (grounded && surfaceNormal && surfaceNormal.y > 0.35) {
+      const planeHeight =
+        (outPos.x - spiderPos.x) * surfaceNormal.x +
+        (outPos.y - spiderPos.y) * surfaceNormal.y +
+        (outPos.z - spiderPos.z) * surfaceNormal.z;
       const minSurfaceClearance = 0.38 + 0.18 * upPitch;
-      if (planeH < minSurfaceClearance) {
-        const liftDelta = minSurfaceClearance - planeH;
-        i.addScaledVector(e, liftDelta);
-        // Subtle natural zoom-in as upward gaze flattens over the desk (never closer than 1.65u)
-        _vec61.subVectors(i, _vec60);
-        const curLen = _vec61.length();
-        const targetLen = Math.max(1.65, c - liftDelta * 0.45);
+      if (planeHeight < minSurfaceClearance) {
+        const liftDelta = minSurfaceClearance - planeHeight;
+        outPos.addScaledVector(surfaceNormal, liftDelta);
+        _camOffset.subVectors(outPos, _pivotPos);
+        const curLen = _camOffset.length();
+        const targetLen = Math.max(1.65, desiredDist - liftDelta * 0.45);
         if (curLen > targetLen && curLen > 0.1) {
-          i.copy(_vec60).addScaledVector(_vec61, targetLen / curLen);
+          outPos.copy(_pivotPos).addScaledVector(_camOffset, targetLen / curLen);
         }
       }
     }
 
     // Look straight through the pivot along the pitched aim ray
-    r.copy(_vec60).addScaledVector(_vec62, 10.5);
-    if (n && n.isActive) {
-      if (n.hasLanding && n.landingPos) {
-        _vec63.copy(t).lerp(n.landingPos, 0.32);
-        _vec63.addScaledVector(_vec42, 0.35);
-      } else if (n.launchVel) {
-        _vec63.set(
-          t.x + n.launchVel.x * 0.52,
-          t.y + n.launchVel.y * 0.52 + 0.5 * CONST_12 * 0.52 * 0.52,
-          t.z + n.launchVel.z * 0.52,
+    outLookAt.copy(_pivotPos).addScaledVector(_aimDir, 10.5);
+    if (focusPounce && focusPounce.isActive) {
+      if (focusPounce.hasLanding && focusPounce.landingPos) {
+        _focusTarget.copy(spiderPos).lerp(focusPounce.landingPos, 0.32);
+        _focusTarget.addScaledVector(WORLD_UP, 0.35);
+      } else if (focusPounce.launchVel) {
+        _focusTarget.set(
+          spiderPos.x + focusPounce.launchVel.x * 0.52,
+          spiderPos.y + focusPounce.launchVel.y * 0.52 + 0.5 * TRAJ_GRAVITY * 0.52 * 0.52,
+          spiderPos.z + focusPounce.launchVel.z * 0.52,
         );
-        _vec63.lerp(t, 0.66);
+        _focusTarget.lerp(spiderPos, 0.66);
       } else {
-        _vec63.copy(r);
+        _focusTarget.copy(outLookAt);
       }
-      this._lastTrajTarget.copy(_vec63);
+      this._lastTrajTarget.copy(_focusTarget);
       this._hasLastTrajTarget = true;
     }
     if (this._focusBlend > 0.001 && this._hasLastTrajTarget) {
-      _vec63.copy(this._lastTrajTarget);
+      _focusTarget.copy(this._lastTrajTarget);
       if (Math.abs(this.pitchAngle) > 1e-4) {
-        _vec63.addScaledVector(_vec47, Math.sin(this.pitchAngle) * 4.2);
+        _focusTarget.addScaledVector(_upVec, Math.sin(this.pitchAngle) * 4.2);
       }
-      r.lerp(_vec63, 0.78 * this._focusBlend);
+      outLookAt.lerp(_focusTarget, 0.78 * this._focusBlend);
     }
-    return c;
+    return desiredDist;
   }
-  _clampToShaft(t) {
-    const i = this.cameraBounds;
-    t.x = Math.max(i.minX, Math.min(i.maxX, t.x));
-    t.y = Math.max(i.minY, Math.min(i.maxY, t.y));
-    t.z = Math.max(i.minZ, Math.min(i.maxZ, t.z));
+
+  _clampToBounds(pos) {
+    const b = this.cameraBounds;
+    pos.x = Math.max(b.minX, Math.min(b.maxX, pos.x));
+    pos.y = Math.max(b.minY, Math.min(b.maxY, pos.y));
+    pos.z = Math.max(b.minZ, Math.min(b.maxZ, pos.z));
   }
-  _applyCameraTransform(t, e, n) {
-    this.camera.position.copy(t);
-    this.camera.up.copy(n).normalize();
-    _mat2.lookAt(t, e, this.camera.up);
-    _quat9.setFromRotationMatrix(_mat2);
-    this.camera.quaternion.copy(_quat9);
+
+  _applyCameraTransform(pos, lookAt, up) {
+    this.camera.position.copy(pos);
+    this.camera.up.copy(up).normalize();
+    _lookMatrix.lookAt(pos, lookAt, this.camera.up);
+    _lookQuat.setFromRotationMatrix(_lookMatrix);
+    this.camera.quaternion.copy(_lookQuat);
   }
-  _updateSurfaceNormalCommitment(t, e, n) {
-    // Keep camera horizon readable: never flip sideways (90°) or upside-down (180°) on walls,
-    // lampposts, or ledge undersides. Allow only a gentle <=16° bank on sloped surfaces in surface-aligned mode.
-    if (this.cameraMode === 'world-horizon' || n.y < 0.25) {
-      this._committedNormal.copy(_vec42);
+
+  _updateSurfaceNormalCommitment(dt, surfaceNormal) {
+    // Keep camera horizon readable: never flip sideways (90°) or upside-down (180°) on walls
+    // or ledge undersides. Allow only a gentle <=16° bank on sloped surfaces in surface-aligned mode.
+    if (this.cameraMode === 'world-horizon' || surfaceNormal.y < 0.25) {
+      this._committedNormal.copy(WORLD_UP);
       this._hasPendingNormal = false;
       this._pendingTimer = 0;
       this._majorRollActive = false;
       return;
     }
-    _vec62.copy(_vec42).lerp(n, 0.22).normalize();
-    this._committedNormal.lerp(_vec62, 1 - Math.exp(-6.5 * t)).normalize();
+    _aimDir.copy(WORLD_UP).lerp(surfaceNormal, 0.22).normalize();
+    this._committedNormal.lerp(_aimDir, 1 - Math.exp(-6.5 * dt)).normalize();
     this._hasPendingNormal = false;
     this._pendingTimer = 0;
     this._majorRollActive = false;
   }
-  update(t, e, n, i) {
-    const r = e.pos;
-    const a = e.surfaceNormal || _vec42;
-    const o = e.grounded !== void 0 ? e.grounded : true;
-    const c = !!e.isSwinging;
-    const l = typeof n == 'boolean' ? n : !!(n && n.isActive);
-    const h = n && typeof n == 'object' ? n : null;
-    const u = l ? 1 : 0;
-    const d = l ? 7.5 : 5.5;
-    this._focusBlend += (u - this._focusBlend) * (1 - Math.exp(-d * t));
-    if (this._focusBlend < 0.001 && !l) {
+
+  update(dt, spider, focusPounceOrFlag, isOrbiting) {
+    const spiderPos = spider.pos;
+    const surfaceNormal = spider.surfaceNormal || WORLD_UP;
+    const isGrounded = spider.grounded !== undefined ? spider.grounded : true;
+    const isSwinging = Boolean(spider.isSwinging);
+    const focusActive =
+      typeof focusPounceOrFlag === 'boolean'
+        ? focusPounceOrFlag
+        : Boolean(focusPounceOrFlag && focusPounceOrFlag.isActive);
+    const focusPounce =
+      focusPounceOrFlag && typeof focusPounceOrFlag === 'object' ? focusPounceOrFlag : null;
+
+    const focusGoal = focusActive ? 1 : 0;
+    const focusRate = focusActive ? 7.5 : 5.5;
+    this._focusBlend += (focusGoal - this._focusBlend) * (1 - Math.exp(-focusRate * dt));
+    if (this._focusBlend < 0.001 && !focusActive) {
       this._focusBlend = 0;
       this._hasLastTrajTarget = false;
     }
-    if (i) {
-      this._manualOrbitHoldTimer = CONST_9;
+
+    if (isOrbiting) {
+      this._manualOrbitHoldTimer = MANUAL_ORBIT_HOLD_SEC;
     } else if (this._manualOrbitHoldTimer > 0) {
-      this._manualOrbitHoldTimer = Math.max(0, this._manualOrbitHoldTimer - t);
+      this._manualOrbitHoldTimer = Math.max(0, this._manualOrbitHoldTimer - dt);
     }
+
+    // Auto-follow yaw while swinging or sprinting/scuttling forward
     if (
-      !i &&
-      !l &&
+      !isOrbiting &&
+      !focusActive &&
       this._manualOrbitHoldTimer <= 0 &&
-      c &&
-      e.vel &&
-      Math.hypot(e.vel.x, e.vel.z) > 2.0
+      isSwinging &&
+      spider.vel &&
+      Math.hypot(spider.vel.x, spider.vel.z) > 2.0
     ) {
-      this.getBasisVectors(_vec46, _vec47, _vec48);
-      _vec64.set(e.vel.x, 0, e.vel.z).normalize();
-      const dotFwd = Math.max(-1, Math.min(1, _vec48.dot(_vec64)));
+      this.getBasisVectors(_rightVec, _upVec, _fwdVec);
+      _autoYawDir.set(spider.vel.x, 0, spider.vel.z).normalize();
+      const dotFwd = Math.max(-1, Math.min(1, _fwdVec.dot(_autoYawDir)));
       if (dotFwd > -0.6 && dotFwd < 0.9995) {
-        _vec65.crossVectors(_vec48, _vec64);
-        const sign = _vec65.dot(_vec47) >= 0 ? 1 : -1;
+        _autoYawCross.crossVectors(_fwdVec, _autoYawDir);
+        const sign = _autoYawCross.dot(_upVec) >= 0 ? 1 : -1;
         const ang = Math.acos(dotFwd) * sign;
-        const maxStep = 1.45 * t;
-        const step = Math.max(-maxStep, Math.min(maxStep, ang * (1 - Math.exp(-2.2 * t))));
+        const maxStep = 1.45 * dt;
+        const step = Math.max(-maxStep, Math.min(maxStep, ang * (1 - Math.exp(-2.2 * dt))));
         if (Math.abs(step) > 1e-6) {
-          _quat10.setFromAxisAngle(_vec47, step);
-          this.basisQuat.premultiply(_quat10).normalize();
+          _autoYawQuat.setFromAxisAngle(_upVec, step);
+          this.basisQuat.premultiply(_autoYawQuat).normalize();
         }
       }
-      // Gently ease pitch back near horizontal while swinging
-      this.pitchAngle += (0.06 - this.pitchAngle) * (1 - Math.exp(-2.4 * t));
+      this.pitchAngle += (0.06 - this.pitchAngle) * (1 - Math.exp(-2.4 * dt));
     } else if (
-      !i &&
-      !l &&
+      !isOrbiting &&
+      !focusActive &&
       this._manualOrbitHoldTimer <= 0 &&
-      o &&
-      (e.groundSpeed || 0) > 0.35 &&
-      e.forward &&
-      (this.getBasisVectors(_vec46, _vec47, _vec48),
-      _vec64.copy(e.forward).addScaledVector(_vec47, -e.forward.dot(_vec47)),
-      _vec64.lengthSq() > 1e-4)
+      isGrounded &&
+      (spider.groundSpeed || 0) > 0.35 &&
+      spider.forward
     ) {
-      _vec64.normalize();
-      const P = Math.max(-1, Math.min(1, _vec48.dot(_vec64)));
-      if (P > -0.72 && P < 0.9995) {
-        _vec65.crossVectors(_vec48, _vec64);
-        const F = _vec65.dot(_vec47) >= 0 ? 1 : -1;
-        const N = Math.acos(P) * F;
-        const q = 0.85 * t;
-        const $ = Math.max(-q, Math.min(q, N * (1 - Math.exp(-0.95 * t))));
-        if (Math.abs($) > 1e-6) {
-          _quat10.setFromAxisAngle(_vec47, $);
-          this.basisQuat.premultiply(_quat10).normalize();
+      this.getBasisVectors(_rightVec, _upVec, _fwdVec);
+      _autoYawDir.copy(spider.forward).addScaledVector(_upVec, -spider.forward.dot(_upVec));
+      if (_autoYawDir.lengthSq() > 1e-4) {
+        _autoYawDir.normalize();
+        const dotFwd = Math.max(-1, Math.min(1, _fwdVec.dot(_autoYawDir)));
+        if (dotFwd > -0.72 && dotFwd < 0.9995) {
+          _autoYawCross.crossVectors(_fwdVec, _autoYawDir);
+          const sign = _autoYawCross.dot(_upVec) >= 0 ? 1 : -1;
+          const ang = Math.acos(dotFwd) * sign;
+          const maxStep = 0.85 * dt;
+          const step = Math.max(-maxStep, Math.min(maxStep, ang * (1 - Math.exp(-0.95 * dt))));
+          if (Math.abs(step) > 1e-6) {
+            _autoYawQuat.setFromAxisAngle(_upVec, step);
+            this.basisQuat.premultiply(_autoYawQuat).normalize();
+          }
         }
       }
     }
-    _vec55.copy(o && !e.isRappelling ? a : _vec42).normalize();
-    this._updateSurfaceNormalCommitment(t, r, _vec55, o && !e.isRappelling);
-    const f = this.cameraMode === 'world-horizon' ? _vec42 : this._committedNormal;
-    this.getBasisVectors(_vec46, _vec47, _vec48);
-    const g = Math.max(-1, Math.min(1, _vec47.dot(f)));
-    let v = 0;
-    if (g < 0.99996) {
-      if (g < -0.9995) {
-        _quat4.setFromAxisAngle(_vec46, Math.PI);
+
+    _targetSurfaceNormal.copy(isGrounded && !spider.isRappelling ? surfaceNormal : WORLD_UP).normalize();
+    this._updateSurfaceNormalCommitment(dt, _targetSurfaceNormal);
+    const targetUp = this.cameraMode === 'world-horizon' ? WORLD_UP : this._committedNormal;
+
+    this.getBasisVectors(_rightVec, _upVec, _fwdVec);
+    const upDot = Math.max(-1, Math.min(1, _upVec.dot(targetUp)));
+    let remainingRollAngle = 0;
+    if (upDot < 0.99996) {
+      if (upDot < -0.9995) {
+        _alignDeltaQuat.setFromAxisAngle(_rightVec, Math.PI);
       } else {
-        _quat4.setFromUnitVectors(_vec47, f);
+        _alignDeltaQuat.setFromUnitVectors(_upVec, targetUp);
       }
-      _quat5.copy(_quat4).multiply(this.basisQuat).normalize();
-      const P = Math.acos(g);
-      if (P >= _tmp6 && this.cameraMode === 'surface-aligned') {
+      _targetBasisQuat.copy(_alignDeltaQuat).multiply(this.basisQuat).normalize();
+      const angle = Math.acos(upDot);
+      if (angle >= MAJOR_ROLL_THRESHOLD_RAD && this.cameraMode === 'surface-aligned') {
         this._majorRollActive = true;
       }
-      const F = o ? 4.4 : 3.4;
-      const N = Math.max(-F * P, Math.min(0, this._rollVel));
-      const q = Math.exp(-F * t);
-      const $ = N + F * P;
-      const U = Math.max(0, (P + $ * t) * q);
-      const Y = (N - F * $ * t) * q;
-      const B = Math.max(0, P - U);
-      this._rollVel = Y;
-      this.rollAngularSpeed = B / Math.max(1e-4, t);
-      v = U;
-      if (B > 1e-6) {
-        this.basisQuat.rotateTowards(_quat5, B).normalize();
+      const springFreq = isGrounded ? 4.4 : 3.4;
+      const clampedVel = Math.max(-springFreq * angle, Math.min(0, this._rollVel));
+      const decay = Math.exp(-springFreq * dt);
+      const springCoeff = clampedVel + springFreq * angle;
+      const nextAngle = Math.max(0, (angle + springCoeff * dt) * decay);
+      const nextVel = (clampedVel - springFreq * springCoeff * dt) * decay;
+      const deltaAngle = Math.max(0, angle - nextAngle);
+      this._rollVel = nextVel;
+      this.rollAngularSpeed = deltaAngle / Math.max(1e-4, dt);
+      remainingRollAngle = nextAngle;
+      if (deltaAngle > 1e-6) {
+        this.basisQuat.rotateTowards(_targetBasisQuat, deltaAngle).normalize();
       }
     } else {
       this._rollVel = 0;
       this.rollAngularSpeed = 0;
       this._majorRollActive = false;
-      v = 0;
     }
-    this.getBasisVectors(_vec46, _vec47, _vec48);
+
+    this.getBasisVectors(_rightVec, _upVec, _fwdVec);
     if (this.cameraMode === 'world-horizon') {
-      this.currentUp.copy(_vec42);
+      this.currentUp.copy(WORLD_UP);
       this._majorRollActive = false;
       this.rollAngularSpeed = 0;
       this.rollComfortIntensity = 0;
     } else {
-      this.currentUp.lerp(_vec47, 1 - Math.exp(-16 * t)).normalize();
-      if (v < 0.06 && this.rollAngularSpeed < 0.16) {
+      this.currentUp.lerp(_upVec, 1 - Math.exp(-16 * dt)).normalize();
+      if (remainingRollAngle < 0.06 && this.rollAngularSpeed < 0.16) {
         this._majorRollActive = false;
       }
-      let P = 0;
+      let targetComfort = 0;
       if (this._majorRollActive) {
-        const N = Math.max(0, Math.min(1, (this.rollAngularSpeed - 0.12) / 1.75));
-        const q = Math.max(0, Math.min(1, v / 0.55));
-        P = Math.min(1, Math.max(N, q * 0.85));
+        const velFactor = Math.max(0, Math.min(1, (this.rollAngularSpeed - 0.12) / 1.75));
+        const angleFactor = Math.max(0, Math.min(1, remainingRollAngle / 0.55));
+        targetComfort = Math.min(1, Math.max(velFactor, angleFactor * 0.85));
       }
-      const F = P > this.rollComfortIntensity ? 7.5 : 4.2;
-      this.rollComfortIntensity += (P - this.rollComfortIntensity) * (1 - Math.exp(-F * t));
-      if (this.rollComfortIntensity < 0.002 && P === 0) {
+      const comfortRate = targetComfort > this.rollComfortIntensity ? 7.5 : 4.2;
+      this.rollComfortIntensity +=
+        (targetComfort - this.rollComfortIntensity) * (1 - Math.exp(-comfortRate * dt));
+      if (this.rollComfortIntensity < 0.002 && targetComfort === 0) {
         this.rollComfortIntensity = 0;
       }
     }
-    const spd = e.vel ? Math.hypot(e.vel.x, e.vel.y, e.vel.z) : 0;
-    const swingZoom = !o || c ? Math.min(1, Math.max(0, (spd - 5) / 16)) : 0;
-    const sprintZoom = e.isSprinting ? 0.44 : 0; // +5.3 deg FOV, +9.7% pull-back
+
+    const speed = spider.vel ? Math.hypot(spider.vel.x, spider.vel.y, spider.vel.z) : 0;
+    const swingZoom = !isGrounded || isSwinging ? Math.min(1, Math.max(0, (speed - 5) / 16)) : 0;
+    const sprintZoom = spider.isSprinting ? 0.44 : 0;
     const targetZoom = Math.max(swingZoom, sprintZoom);
-    this._speedZoom += (targetZoom - this._speedZoom) * (1 - Math.exp(-5.5 * t));
-    const m = (this.isPortrait ? 68 : 62) + 12 * this._speedZoom + (e.pounceState === 'aim' ? -5 : 0);
-    if (Math.abs(this.camera.fov - m) > 0.05) {
-      this.camera.fov += (m - this.camera.fov) * Math.min(1, t * 8);
+    this._speedZoom += (targetZoom - this._speedZoom) * (1 - Math.exp(-5.5 * dt));
+
+    const targetFov =
+      (this.isPortrait ? 68 : 62) + 12 * this._speedZoom + (spider.pounceState === 'aim' ? -5 : 0);
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
       this.camera.updateProjectionMatrix();
     }
-    this._computeDesired(r, a, h, _vec49, _vec50, o);
-    const surfN = o ? a : _vec47;
-    // Start occlusion whiskers cleanly off the spider's surface so tabletop/wall faces don't self-hit
-    _vec51.copy(r).addScaledVector(surfN, 0.45);
-    const res = this._castWhiskers(_vec51, _vec49, _vec46, _vec47, this._whiskerOut);
-    const bestTarget = _vec49;
-    const bestDist = res.dist;
-    const isOccluded = res.occluded;
-    const hitGear = res.hitGear;
 
-    _vec52.subVectors(bestTarget, _vec51);
-    const S = _vec52.length();
-    if (S > 0.05) {
-      _vec52.divideScalar(S);
+    this._computeDesired(spiderPos, surfaceNormal, focusPounce, _desiredPos, _desiredLookAt, isGrounded);
+    const surfNormal = isGrounded ? surfaceNormal : _upVec;
+    _whiskerOrigin.copy(spiderPos).addScaledVector(surfNormal, 0.45);
+    const whisker = this._castWhiskers(
+      _whiskerOrigin,
+      _desiredPos,
+      _rightVec,
+      _upVec,
+      this._whiskerOut,
+    );
+
+    _whiskerDir.subVectors(_desiredPos, _whiskerOrigin);
+    const desiredLen = _whiskerDir.length();
+    if (desiredLen > 0.05) {
+      _whiskerDir.divideScalar(desiredLen);
     } else {
-      _vec52.copy(_vec48).negate();
+      _whiskerDir.copy(_fwdVec).negate();
     }
 
-    const C = hitGear && !o ? 0.45 : 0;
-    this.gearLiftOffset += (C - this.gearLiftOffset) * Math.min(1, t * 8);
+    const targetGearLift = whisker.hitGear && !isGrounded ? 0.45 : 0;
+    this.gearLiftOffset += (targetGearLift - this.gearLiftOffset) * Math.min(1, dt * 8);
 
-    // Enforce clean minimum standoff (>= 1.15u when geometry permits, hard floor 0.75u)
-    const minFloor = isOccluded ? 0.75 : 1.15;
-    const targetDist = Math.max(minFloor, Math.min(S, bestDist));
-
-    // Asymmetric damping: pull in immediately on real occlusion, spring back smoothly on clearance
-    if (isOccluded && targetDist < this.currentDist) {
+    const minFloor = whisker.occluded ? 0.75 : 1.15;
+    const targetDist = Math.max(minFloor, Math.min(desiredLen, whisker.dist));
+    if (whisker.occluded && targetDist < this.currentDist) {
       this.currentDist = targetDist;
     } else {
-      this.currentDist += (targetDist - this.currentDist) * (1 - Math.exp(-4.8 * t));
+      this.currentDist += (targetDist - this.currentDist) * (1 - Math.exp(-4.8 * dt));
     }
     this.currentDist = Math.max(0.75, this.currentDist);
-    _vec54.copy(_vec51).addScaledVector(_vec52, this.currentDist);
-    this._pushOutOfSolidBoxes(_vec54, 0.14);
+
+    _resolvedPos.copy(_whiskerOrigin).addScaledVector(_whiskerDir, this.currentDist);
+    this._pushOutOfSolidBoxes(_resolvedPos, 0.14);
 
     // Hard spider bounding-sphere protection (never pierce Spindle's mesh < 0.75u)
-    _vec53.copy(r).addScaledVector(surfN, 0.18);
-    const spiderDist = _vec54.distanceTo(_vec53);
+    _spiderCenter.copy(spiderPos).addScaledVector(surfNormal, 0.18);
+    const spiderDist = _resolvedPos.distanceTo(_spiderCenter);
     if (spiderDist < 0.75) {
       if (spiderDist > 0.02) {
-        _vec54.sub(_vec53).multiplyScalar(0.75 / spiderDist).add(_vec53);
+        _resolvedPos.sub(_spiderCenter).multiplyScalar(0.75 / spiderDist).add(_spiderCenter);
       } else {
-        _vec54.copy(_vec53).addScaledVector(surfN, 0.75);
+        _resolvedPos.copy(_spiderCenter).addScaledVector(surfNormal, 0.75);
       }
-      this._pushOutOfSolidBoxes(_vec54, 0.12);
+      this._pushOutOfSolidBoxes(_resolvedPos, 0.12);
     }
 
-    const R = c || r.y >= 13;
-    this._clampToShaft(_vec54, r, R);
-    if (!o || c || i || isOccluded) {
-      // Lock pivot tightly during swings, airtime, manual orbiting, and solid wall occlusion
-      this.currentPos.copy(_vec54);
-      this.currentLookAt.copy(_vec50);
+    this._clampToBounds(_resolvedPos);
+    if (!isGrounded || isSwinging || isOrbiting || whisker.occluded) {
+      this.currentPos.copy(_resolvedPos);
+      this.currentLookAt.copy(_desiredLookAt);
     } else {
-      const b = 14;
-      const x = 16;
-      this.currentPos.lerp(_vec54, 1 - Math.exp(-b * t));
-      this.currentLookAt.lerp(_vec50, 1 - Math.exp(-x * t));
+      this.currentPos.lerp(_resolvedPos, 1 - Math.exp(-14 * dt));
+      this.currentLookAt.lerp(_desiredLookAt, 1 - Math.exp(-16 * dt));
       this._pushOutOfSolidBoxes(this.currentPos, 0.12);
     }
-    if (o && a.y > 0.7) {
-      this.currentPos.y = Math.max(this.currentPos.y, r.y + 0.35);
+    if (isGrounded && surfaceNormal.y > 0.7) {
+      this.currentPos.y = Math.max(this.currentPos.y, spiderPos.y + 0.35);
       this._pushOutOfSolidBoxes(this.currentPos, 0.12);
     }
 
-    // Never turn Spindle invisible: keep opacity 1.0 normally; clamp >= 0.50 only on ultra-close occlusion
-    if (typeof e.setVisualOpacity === 'function') {
-      const finalSpiderDist = this.currentPos.distanceTo(_vec53);
-      if (isOccluded && finalSpiderDist < 0.85) {
+    // Keep Spindle visible: opacity 1.0 normally; clamp >= 0.50 only on ultra-close occlusion
+    if (typeof spider.setVisualOpacity === 'function') {
+      const finalSpiderDist = this.currentPos.distanceTo(_spiderCenter);
+      if (whisker.occluded && finalSpiderDist < 0.85) {
         const fade = Math.max(0.5, Math.min(1, (finalSpiderDist - 0.5) / 0.35));
-        e.setVisualOpacity(fade);
+        spider.setVisualOpacity(fade);
       } else {
-        e.setVisualOpacity(1);
+        spider.setVisualOpacity(1);
       }
     }
 
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
-  updateTitleOrbit(t) {
-    const e = this.isPortrait ? 66 : 56;
-    if (Math.abs(this.camera.fov - e) > 0.05) {
-      this.camera.fov = e;
+
+  updateTitleOrbit(elapsedSec) {
+    const targetFov = this.isPortrait ? 66 : 56;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = targetFov;
       this.camera.updateProjectionMatrix();
     }
-    const n = Math.sin(t * 0.18) * (this.isPortrait ? 4.5 : 8.5);
-    const i = 9.2 + Math.sin(t * 0.14 + 0.4) * 1.1;
-    const r = 27.5 + Math.cos(t * 0.16) * 2.2;
-    this.currentPos.set(n, i, r);
-    this.currentLookAt.set(Math.sin(t * 0.12) * 1.4, 15.5 + Math.cos(t * 0.11) * 0.8, -36);
-    this.currentUp.copy(_vec42);
+    const x = Math.sin(elapsedSec * 0.18) * (this.isPortrait ? 4.5 : 8.5);
+    const y = 9.2 + Math.sin(elapsedSec * 0.14 + 0.4) * 1.1;
+    const z = 27.5 + Math.cos(elapsedSec * 0.16) * 2.2;
+    this.currentPos.set(x, y, z);
+    this.currentLookAt.set(
+      Math.sin(elapsedSec * 0.12) * 1.4,
+      15.5 + Math.cos(elapsedSec * 0.11) * 0.8,
+      -36,
+    );
+    this.currentUp.copy(WORLD_UP);
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
-  startEntryGlide(t, e = _vec42, n = _vec45, { cinematicPan = false, beaconPos = null } = {}) {
+
+  startEntryGlide(
+    spiderPos,
+    surfaceNormal = WORLD_UP,
+    forward = BASIS_FORWARD,
+    { cinematicPan = false, beaconPos = null } = {},
+  ) {
     this._entryStartPos = this.currentPos.clone();
     this._entryStartLook = this.currentLookAt.clone();
     this._entryStartUp = this.currentUp.clone();
     this._entryStartFov = this.camera.fov;
-    const i = this.cameraMode === 'world-horizon' ? _vec42 : e;
-    this._setBasisFromUpForward(i, n);
+    const startUp = this.cameraMode === 'world-horizon' ? WORLD_UP : surfaceNormal;
+    this._setBasisFromUpForward(startUp, forward);
     this.pitchAngle = 0;
     this._manualOrbitHoldTimer = 0;
     this._focusBlend = 0;
@@ -651,19 +688,21 @@ export class FollowCamera {
     this.gearLiftOffset = 0;
     this._speedZoom = 0;
     this.currentDist = this.isPortrait ? 3.85 : 3.55;
-    this._committedNormal.copy(i).normalize();
-    this._pendingNormal.copy(i).normalize();
+    this._committedNormal.copy(startUp).normalize();
+    this._pendingNormal.copy(startUp).normalize();
     this._pendingTimer = 0;
     this._hasPendingNormal = false;
     this._rollVel = 0;
     this.rollAngularSpeed = 0;
     this._majorRollActive = false;
     this.rollComfortIntensity = 0;
+
     this._entryEndPos = new Vector3();
     this._entryEndLook = new Vector3();
-    this._computeDesired(t, i, null, this._entryEndPos, this._entryEndLook, true);
-    this._clampToShaft(this._entryEndPos, t, false);
-    this._entryCinematic = !!cinematicPan;
+    this._computeDesired(spiderPos, startUp, null, this._entryEndPos, this._entryEndLook, true);
+    this._clampToBounds(this._entryEndPos);
+
+    this._entryCinematic = Boolean(cinematicPan);
     if (this._entryCinematic) {
       const targetBeacon = beaconPos || new Vector3(0, 26, -44);
       this._entryMidPos = new Vector3(
@@ -686,68 +725,73 @@ export class FollowCamera {
     this._entryStartTimeMs = performance.now();
     this.isGliding = true;
   }
+
   skipEntryGlide() {
     if (!this.isGliding) return;
-    const r = this.isPortrait ? 68 : 62;
+    const targetFov = this.isPortrait ? 68 : 62;
     this.isGliding = false;
-    this.camera.fov = r;
+    this.camera.fov = targetFov;
     this.camera.updateProjectionMatrix();
     this.currentPos.copy(this._entryEndPos);
     this.currentLookAt.copy(this._entryEndLook);
-    this.currentUp.copy(_vec42);
+    this.currentUp.copy(WORLD_UP);
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
-  stepEntryGlide(t) {
-    if (!this.isGliding) {
-      return true;
-    }
-    const e = (performance.now() - this._entryStartTimeMs) / 1e3;
-    this._entryElapsed = Math.max(this._entryElapsed + t, e);
-    const n = Math.min(1, this._entryElapsed / this._entryDuration);
-    const i = n * n * n * (n * (n * 6 - 15) + 10);
-    const r = this.isPortrait ? 68 : 62;
-    this.camera.fov = this._entryStartFov + (r - this._entryStartFov) * i;
+
+  stepEntryGlide(dt) {
+    if (!this.isGliding) return true;
+    const wallElapsed = (performance.now() - this._entryStartTimeMs) / 1000;
+    this._entryElapsed = Math.max(this._entryElapsed + dt, wallElapsed);
+    const t = Math.min(1, this._entryElapsed / this._entryDuration);
+    const smooth = t * t * t * (t * (t * 6 - 15) + 10);
+    const targetFov = this.isPortrait ? 68 : 62;
+    this.camera.fov = this._entryStartFov + (targetFov - this._entryStartFov) * smooth;
     this.camera.updateProjectionMatrix();
+
     if (this._entryCinematic && this._entryMidPos && this._entryMidLook) {
-      if (i < 0.52) {
-        const k = i / 0.52;
+      if (smooth < 0.52) {
+        const k = smooth / 0.52;
         const ks = k * k * (3 - 2 * k);
         this.currentPos.lerpVectors(this._entryStartPos, this._entryMidPos, ks);
         this.currentLookAt.lerpVectors(this._entryStartLook, this._entryMidLook, ks);
       } else {
-        const k = (i - 0.52) / 0.48;
+        const k = (smooth - 0.52) / 0.48;
         const ks = k * k * (3 - 2 * k);
         this.currentPos.lerpVectors(this._entryMidPos, this._entryEndPos, ks);
         this.currentLookAt.lerpVectors(this._entryMidLook, this._entryEndLook, ks);
       }
     } else {
-      this.currentPos.lerpVectors(this._entryStartPos, this._entryEndPos, i);
-      this.currentLookAt.lerpVectors(this._entryStartLook, this._entryEndLook, i);
+      this.currentPos.lerpVectors(this._entryStartPos, this._entryEndPos, smooth);
+      this.currentLookAt.lerpVectors(this._entryStartLook, this._entryEndLook, smooth);
     }
-    this.currentUp.lerpVectors(this._entryStartUp, _vec42, i).normalize();
+    this.currentUp.lerpVectors(this._entryStartUp, WORLD_UP, smooth).normalize();
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
-    return n >= 1
-      ? ((this.isGliding = false),
-        (this.camera.fov = r),
-        this.camera.updateProjectionMatrix(),
-        this.currentPos.copy(this._entryEndPos),
-        this.currentLookAt.copy(this._entryEndLook),
-        this.currentUp.copy(_vec42),
-        true)
-      : false;
+
+    if (t >= 1) {
+      this.isGliding = false;
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+      this.currentPos.copy(this._entryEndPos);
+      this.currentLookAt.copy(this._entryEndLook);
+      this.currentUp.copy(WORLD_UP);
+      return true;
+    }
+    return false;
   }
-  updateVictoryOrbit(t, e, n) {
-    const i = Math.sin(e * 0.34) * 0.58;
-    const r = this.isPortrait ? 4.4 : 4.1;
-    _vec49.set(
-      n.x + Math.sin(i) * r,
-      n.y + 1.65 + Math.sin(e * 0.45) * 0.28,
-      Math.max(this.cameraBounds.minZ, n.z + Math.cos(i) * r),
+
+  updateVictoryOrbit(dt, elapsedSec, spiderPos) {
+    const orbitAngle = Math.sin(elapsedSec * 0.34) * 0.52;
+    const radius = this.isPortrait ? 4.4 : 4.1;
+    // Frame Spindle on the sunlit eastern sill overlooking the painted valley
+    _desiredPos.set(
+      spiderPos.x - Math.cos(orbitAngle) * radius,
+      spiderPos.y + 1.55 + Math.sin(elapsedSec * 0.45) * 0.25,
+      spiderPos.z + Math.sin(orbitAngle) * radius,
     );
-    _vec50.set(n.x * 0.5, n.y + 2.4, -24);
-    this.currentPos.lerp(_vec49, 1 - Math.exp(-3.2 * t));
-    this.currentLookAt.lerp(_vec50, 1 - Math.exp(-3.6 * t));
-    this.currentUp.lerp(_vec42, 1 - Math.exp(-4 * t)).normalize();
+    _desiredLookAt.set(spiderPos.x + 14, spiderPos.y + 1.4, spiderPos.z);
+    this.currentPos.lerp(_desiredPos, 1 - Math.exp(-3.2 * dt));
+    this.currentLookAt.lerp(_desiredLookAt, 1 - Math.exp(-3.6 * dt));
+    this.currentUp.lerp(WORLD_UP, 1 - Math.exp(-4 * dt)).normalize();
     this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
   }
 }

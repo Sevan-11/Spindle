@@ -1,14 +1,17 @@
 import { Matrix3, Vector3 } from 'three';
-const _vec1 = new Vector3();
-const _vec2 = new Vector3();
-const _vec3 = new Vector3();
-const _vec4 = new Vector3();
-const _vec5 = new Vector3();
+
+const _silkSampleA = new Vector3();
+const _silkSampleB = new Vector3();
 const _obbOrig = new Vector3();
 const _obbDir = new Vector3();
 const _obbLocal = new Vector3();
-const _obbNrm = new Vector3();
+const _obbNormal = new Vector3();
 const _obbDown = new Vector3(0, -1, 0);
+
+/**
+ * Spatial-hash accelerated collision world supporting AABBs, oriented boxes (OBBs),
+ * rotating clockwork gears, and catenary silk bridges.
+ */
 export class CollisionWorld {
   constructor() {
     this.boxes = [];
@@ -33,49 +36,56 @@ export class CollisionWorld {
     this.tetherLevers = [];
     this.worldChunks = [];
   }
-  addTetherLever(t) {
-    this.tetherLevers.push(t);
-    return t;
+
+  addTetherLever(lever) {
+    this.tetherLevers.push(lever);
+    return lever;
   }
-  addChunk(t) {
-    this.worldChunks.push(t);
-    return t;
+
+  addChunk(chunk) {
+    this.worldChunks.push(chunk);
+    return chunk;
   }
-  updateChunkCulling(t) {
-    for (let e = 0; e < this.worldChunks.length; e++) {
-      const n = this.worldChunks[e];
-      const i = t.x - n.center.x;
-      const r = t.y - n.center.y;
-      const a = t.z - n.center.z;
-      const o = Math.hypot(i, r, a);
-      const c = o <= n.radius + 78;
-      if (n.group && n.group.visible !== c) {
-        n.group.visible = c;
+
+  updateChunkCulling(playerPos) {
+    for (let idx = 0; idx < this.worldChunks.length; idx++) {
+      const chunk = this.worldChunks[idx];
+      const dx = playerPos.x - chunk.center.x;
+      const dy = playerPos.y - chunk.center.y;
+      const dz = playerPos.z - chunk.center.z;
+      const dist = Math.hypot(dx, dy, dz);
+      const shouldShow = dist <= chunk.radius + 78;
+      if (chunk.group && chunk.group.visible !== shouldShow) {
+        chunk.group.visible = shouldShow;
       }
-      const l = o <= n.radius + 38;
-      if (n.boxes) {
-        for (let h = 0; h < n.boxes.length; h++) {
-          const u = n.boxes[h];
-          u.chunkCulled = !l;
+      const colliderActive = dist <= chunk.radius + 38;
+      if (chunk.boxes) {
+        for (let b = 0; b < chunk.boxes.length; b++) {
+          chunk.boxes[b].chunkCulled = !colliderActive;
         }
       }
     }
   }
-  addBox(t) {
-    const e = t.climbable !== false;
-    t.climbable = e;
-    t.surfaceMaterial = t.surfaceMaterial || (e ? 'timber' : 'oiled_iron');
-    t.userData = {
-      ...(t.userData || {}),
-      climbable: e,
-      surfaceMaterial: t.surfaceMaterial,
+
+  addBox(box) {
+    const isClimbable = box.climbable !== false;
+    box.climbable = isClimbable;
+    box.surfaceMaterial = box.surfaceMaterial || (isClimbable ? 'timber' : 'oiled_iron');
+    box.userData = {
+      ...(box.userData || {}),
+      climbable: isClimbable,
+      surfaceMaterial: box.surfaceMaterial,
     };
-    t._qStamp = 0;
-    this.boxes.push(t);
-    this._insertBoxToGrid(t);
-    return t;
+    box._qStamp = 0;
+    this.boxes.push(box);
+    this._insertBoxToGrid(box);
+    return box;
   }
-  addOrientedBox(mesh, { halfW, halfH, halfD, climbable = true, surfaceMaterial = 'leather', ...rest } = {}) {
+
+  addOrientedBox(
+    mesh,
+    { halfW, halfH, halfD, climbable = true, surfaceMaterial = 'leather', ...rest } = {},
+  ) {
     mesh.updateMatrixWorld(true);
     const invMatrixWorld = mesh.matrixWorld.clone().invert();
     const normalMatrix = new Matrix3().getNormalMatrix(mesh.matrixWorld);
@@ -98,9 +108,8 @@ export class CollisionWorld {
     this.orientedBoxes.push(obb);
     return obb;
   }
-  _raycastOrientedBox(obb, origin, dir, maxDist) {
-    _obbOrig.copy(origin).applyMatrix4(obb.invMatrixWorld);
-    _obbDir.copy(dir).transformDirection(obb.invMatrixWorld);
+
+  _intersectSlabs(origX, origY, origZ, dirX, dirY, dirZ, minX, maxX, minY, maxY, minZ, maxZ, maxDist) {
     let tMin = 0;
     let tMax = maxDist;
     let nx = 0;
@@ -108,55 +117,113 @@ export class CollisionWorld {
     let nz = 0;
 
     // X slab
-    if (Math.abs(_obbDir.x) < 1e-8) {
-      if (_obbOrig.x < -obb.halfW || _obbOrig.x > obb.halfW) return null;
+    if (Math.abs(dirX) < 1e-8) {
+      if (origX < minX || origX > maxX) return null;
     } else {
-      const inv = 1 / _obbDir.x;
-      let t1 = (-obb.halfW - _obbOrig.x) * inv;
-      let t2 = (obb.halfW - _obbOrig.x) * inv;
-      let s = -1;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
-      if (t1 > tMin) { tMin = t1; nx = s; ny = 0; nz = 0; }
-      if (t2 < tMax) tMax = t2;
-      if (tMin > tMax) return null;
-    }
-    // Y slab
-    if (Math.abs(_obbDir.y) < 1e-8) {
-      if (_obbOrig.y < -obb.halfH || _obbOrig.y > obb.halfH) return null;
-    } else {
-      const inv = 1 / _obbDir.y;
-      let t1 = (-obb.halfH - _obbOrig.y) * inv;
-      let t2 = (obb.halfH - _obbOrig.y) * inv;
-      let s = -1;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
-      if (t1 > tMin) { tMin = t1; nx = 0; ny = s; nz = 0; }
-      if (t2 < tMax) tMax = t2;
-      if (tMin > tMax) return null;
-    }
-    // Z slab
-    if (Math.abs(_obbDir.z) < 1e-8) {
-      if (_obbOrig.z < -obb.halfD || _obbOrig.z > obb.halfD) return null;
-    } else {
-      const inv = 1 / _obbDir.z;
-      let t1 = (-obb.halfD - _obbOrig.z) * inv;
-      let t2 = (obb.halfD - _obbOrig.z) * inv;
-      let s = -1;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; s = 1; }
-      if (t1 > tMin) { tMin = t1; nx = 0; ny = 0; nz = s; }
+      const inv = 1 / dirX;
+      let t1 = (minX - origX) * inv;
+      let t2 = (maxX - origX) * inv;
+      let sign = -1;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+        sign = 1;
+      }
+      if (t1 > tMin) {
+        tMin = t1;
+        nx = sign;
+        ny = 0;
+        nz = 0;
+      }
       if (t2 < tMax) tMax = t2;
       if (tMin > tMax) return null;
     }
 
-    if ((nx === 0 && ny === 0 && nz === 0) || tMin < 0 || tMin > maxDist) return null;
-    _obbNrm.set(nx, ny, nz).applyMatrix3(obb.normalMatrix).normalize();
+    // Y slab
+    if (Math.abs(dirY) < 1e-8) {
+      if (origY < minY || origY > maxY) return null;
+    } else {
+      const inv = 1 / dirY;
+      let t1 = (minY - origY) * inv;
+      let t2 = (maxY - origY) * inv;
+      let sign = -1;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+        sign = 1;
+      }
+      if (t1 > tMin) {
+        tMin = t1;
+        nx = 0;
+        ny = sign;
+        nz = 0;
+      }
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    }
+
+    // Z slab
+    if (Math.abs(dirZ) < 1e-8) {
+      if (origZ < minZ || origZ > maxZ) return null;
+    } else {
+      const inv = 1 / dirZ;
+      let t1 = (minZ - origZ) * inv;
+      let t2 = (maxZ - origZ) * inv;
+      let sign = -1;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+        sign = 1;
+      }
+      if (t1 > tMin) {
+        tMin = t1;
+        nx = 0;
+        ny = 0;
+        nz = sign;
+      }
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    }
+
+    if ((nx === 0 && ny === 0 && nz === 0) || tMin < 0 || tMin > maxDist) {
+      return null;
+    }
+    return { tMin, nx, ny, nz };
+  }
+
+  _raycastOrientedBox(obb, origin, dir, maxDist) {
+    _obbOrig.copy(origin).applyMatrix4(obb.invMatrixWorld);
+    _obbDir.copy(dir).transformDirection(obb.invMatrixWorld);
+
+    const slab = this._intersectSlabs(
+      _obbOrig.x,
+      _obbOrig.y,
+      _obbOrig.z,
+      _obbDir.x,
+      _obbDir.y,
+      _obbDir.z,
+      -obb.halfW,
+      obb.halfW,
+      -obb.halfH,
+      obb.halfH,
+      -obb.halfD,
+      obb.halfD,
+      maxDist,
+    );
+    if (!slab) return null;
+
+    _obbNormal.set(slab.nx, slab.ny, slab.nz).applyMatrix3(obb.normalMatrix).normalize();
     return {
-      distance: tMin,
+      distance: slab.tMin,
       point: new Vector3(
-        origin.x + dir.x * tMin,
-        origin.y + dir.y * tMin,
-        origin.z + dir.z * tMin,
+        origin.x + dir.x * slab.tMin,
+        origin.y + dir.y * slab.tMin,
+        origin.z + dir.z * slab.tMin,
       ),
-      normal: _obbNrm.clone(),
+      normal: _obbNormal.clone(),
       type: 'box',
       ref: obb,
       climbable: obb.climbable,
@@ -164,12 +231,13 @@ export class CollisionWorld {
       userData: obb.userData,
     };
   }
-  _insertBoxToGrid(b) {
+
+  _insertBoxToGrid(box) {
     const cs = this.cellSize;
-    const x0 = Math.floor(b.minX / cs);
-    const x1 = Math.floor(b.maxX / cs);
-    const z0 = Math.floor(b.minZ / cs);
-    const z1 = Math.floor(b.maxZ / cs);
+    const x0 = Math.floor(box.minX / cs);
+    const x1 = Math.floor(box.maxX / cs);
+    const z0 = Math.floor(box.minZ / cs);
+    const z1 = Math.floor(box.maxZ / cs);
     for (let cx = x0; cx <= x1; cx++) {
       for (let cz = z0; cz <= z1; cz++) {
         const key = `${cx},${cz}`;
@@ -178,10 +246,11 @@ export class CollisionWorld {
           cell = [];
           this.spatialGrid.set(key, cell);
         }
-        cell.push(b);
+        cell.push(box);
       }
     }
   }
+
   _queryBoxesAABB(minX, maxX, minZ, maxZ) {
     const cs = this.cellSize;
     const x0 = Math.floor(minX / cs);
@@ -196,16 +265,17 @@ export class CollisionWorld {
         const cell = this.spatialGrid.get(`${cx},${cz}`);
         if (!cell) continue;
         for (let i = 0; i < cell.length; i++) {
-          const b = cell[i];
-          if (b._qStamp !== stamp) {
-            b._qStamp = stamp;
-            out.push(b);
+          const box = cell[i];
+          if (box._qStamp !== stamp) {
+            box._qStamp = stamp;
+            out.push(box);
           }
         }
       }
     }
     return out;
   }
+
   _queryBoxesRay(origin, dir, maxDist, pad = 0) {
     const endX = origin.x + dir.x * maxDist;
     const endZ = origin.z + dir.z * maxDist;
@@ -215,224 +285,154 @@ export class CollisionWorld {
     const maxZ = Math.max(origin.z, endZ) + pad;
     return this._queryBoxesAABB(minX, maxX, minZ, maxZ);
   }
-  addGear(t) {
-    this.gears.push(t);
-    return t;
+
+  addGear(gear) {
+    this.gears.push(gear);
+    return gear;
   }
-  addAnchorPin(t) {
-    this.anchorPins.push(t);
-    return t;
+
+  addAnchorPin(pin) {
+    this.anchorPins.push(pin);
+    return pin;
   }
-  addGrappleHook(t) {
-    this.grappleHooks.push(t);
-    return t;
+
+  addGrappleHook(hook) {
+    this.grappleHooks.push(hook);
+    return hook;
   }
-  addCheckpoint(t) {
-    this.checkpoints.push(t);
-    return t;
+
+  addCheckpoint(checkpoint) {
+    this.checkpoints.push(checkpoint);
+    return checkpoint;
   }
-  addCameraOccluder(t) {
-    if (t && !this.cameraOccluders.includes(t)) {
-      this.cameraOccluders.push(t);
+
+  addCameraOccluder(mesh) {
+    if (mesh && !this.cameraOccluders.includes(mesh)) {
+      this.cameraOccluders.push(mesh);
     }
   }
-  stepGears(t) {
-    for (let e = 0; e < this.gears.length; e++) {
-      const n = this.gears[e];
-      n.angle += n.angularVelocity * t;
-      if (n.mesh) {
-        n.mesh.rotation.y = n.angle;
+
+  stepGears(dt) {
+    for (let idx = 0; idx < this.gears.length; idx++) {
+      const gear = this.gears[idx];
+      gear.angle += gear.angularVelocity * dt;
+      if (gear.mesh) {
+        gear.mesh.rotation.y = gear.angle;
       }
     }
   }
-  evaluateSilkPoint(t, e, n = new Vector3()) {
-    const i = Math.max(0, Math.min(1, e));
-    n.lerpVectors(t.start, t.end, i);
-    const r = t.sag * 4 * i * (1 - i);
-    n.y -= r;
-    return n;
+
+  evaluateSilkPoint(bridge, t, target = new Vector3()) {
+    const clampedT = Math.max(0, Math.min(1, t));
+    target.lerpVectors(bridge.start, bridge.end, clampedT);
+    const sagOffset = bridge.sag * 4 * clampedT * (1 - clampedT);
+    target.y -= sagOffset;
+    return target;
   }
-  isPointOnGear(t, e, n, i = 0.14, r = t.angle) {
-    const a = e - t.cx;
-    const o = n - t.cz;
-    const c = a * a + o * o;
-    const l = t.tipRadius + i * 0.55;
-    if (c > l * l) {
+
+  isPointOnGear(gear, x, z, margin = 0.14, angle = gear.angle) {
+    const dx = x - gear.cx;
+    const dz = z - gear.cz;
+    const distSq = dx * dx + dz * dz;
+    const maxRadius = gear.tipRadius + margin * 0.55;
+    if (distSq > maxRadius * maxRadius) {
       return false;
     }
-    const h = Math.sqrt(c);
-    if (h <= t.hubRadius + i || (h >= t.innerRimRadius - i && h <= l)) {
+    const dist = Math.sqrt(distSq);
+    if (dist <= gear.hubRadius + margin || (dist >= gear.innerRimRadius - margin && dist <= maxRadius)) {
       return true;
     }
-    const u = Math.cos(r);
-    const d = Math.sin(r);
-    const f = a * u - o * d;
-    const g = a * d + o * u;
-    const v = (Math.PI * 2) / t.spokeCount;
-    const m = Math.atan2(g, f);
-    const S = Math.round(m / v) * v;
-    const y = Math.cos(S);
-    const _ = Math.sin(S);
-    const C = f * y + g * _;
-    return C >= 0 && C <= t.outerRadius + i && Math.abs(-f * _ + g * y) <= t.spokeHalfWidth + i;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const localX = dx * cosA - dz * sinA;
+    const localZ = dx * sinA + dz * cosA;
+    const spokeStep = (Math.PI * 2) / gear.spokeCount;
+    const theta = Math.atan2(localZ, localX);
+    const nearestSpokeAngle = Math.round(theta / spokeStep) * spokeStep;
+    const spokeCos = Math.cos(nearestSpokeAngle);
+    const spokeSin = Math.sin(nearestSpokeAngle);
+    const alongSpoke = localX * spokeCos + localZ * spokeSin;
+    const perpDist = Math.abs(-localX * spokeSin + localZ * spokeCos);
+    return alongSpoke >= 0 && alongSpoke <= gear.outerRadius + margin && perpDist <= gear.spokeHalfWidth + margin;
   }
-  raycastBoxes(t, e, n, i = 0) {
-    let r = null;
-    let a = n;
-    const o = t.x;
-    const c = t.y;
-    const l = t.z;
-    const h = e.x;
-    const u = e.y;
-    const d = e.z;
-    const candidates = this._queryBoxesRay(t, e, n, i);
-    for (let f = 0; f < candidates.length; f++) {
-      const g = candidates[f];
-      if (g.disabled || g.chunkCulled) {
-        continue;
-      }
-      const v = g.minX - i;
-      const m = g.maxX + i;
-      const p = g.minY - i;
-      const S = g.maxY + i;
-      const y = g.minZ - i;
-      const _ = g.maxZ + i;
-      let C = 0;
-      let E = a;
-      let R = 0;
-      let D = 0;
-      let b = 0;
-      if (Math.abs(h) < 1e-8) {
-        if (o < v || o > m) {
-          continue;
-        }
-      } else {
-        const x = 1 / h;
-        let P = (v - o) * x;
-        let F = (m - o) * x;
-        let N = -1;
-        if (P > F) {
-          const q = P;
-          P = F;
-          F = q;
-          N = 1;
-        }
-        if (P > C) {
-          C = P;
-          R = N;
-          D = 0;
-          b = 0;
-        }
-        if (F < E) {
-          E = F;
-        }
-        if (C > E) {
-          continue;
-        }
-      }
-      if (Math.abs(u) < 1e-8) {
-        if (c < p || c > S) {
-          continue;
-        }
-      } else {
-        const x = 1 / u;
-        let P = (p - c) * x;
-        let F = (S - c) * x;
-        let N = -1;
-        if (P > F) {
-          const q = P;
-          P = F;
-          F = q;
-          N = 1;
-        }
-        if (P > C) {
-          C = P;
-          R = 0;
-          D = N;
-          b = 0;
-        }
-        if (F < E) {
-          E = F;
-        }
-        if (C > E) {
-          continue;
-        }
-      }
-      if (Math.abs(d) < 1e-8) {
-        if (l < y || l > _) {
-          continue;
-        }
-      } else {
-        const x = 1 / d;
-        let P = (y - l) * x;
-        let F = (_ - l) * x;
-        let N = -1;
-        if (P > F) {
-          const q = P;
-          P = F;
-          F = q;
-          N = 1;
-        }
-        if (P > C) {
-          C = P;
-          R = 0;
-          D = 0;
-          b = N;
-        }
-        if (F < E) {
-          E = F;
-        }
-        if (C > E) {
-          continue;
-        }
-      }
-      if (!(R === 0 && D === 0 && b === 0)) {
-        if (C >= 0 && C <= a) {
-          a = C;
-          r = {
-            distance: C,
-            point: new Vector3(o + h * C, c + u * C, l + d * C),
-            normal: new Vector3(R, D, b),
-            type: 'box',
-            ref: g,
-            climbable: g.climbable !== false,
-            surfaceMaterial: g.surfaceMaterial || 'timber',
-            userData: g.userData,
-          };
-        }
+
+  raycastBoxes(origin, dir, maxDist, padding = 0) {
+    let bestHit = null;
+    let bestDist = maxDist;
+    const candidates = this._queryBoxesRay(origin, dir, maxDist, padding);
+
+    for (let idx = 0; idx < candidates.length; idx++) {
+      const box = candidates[idx];
+      if (box.disabled || box.chunkCulled) continue;
+
+      const slab = this._intersectSlabs(
+        origin.x,
+        origin.y,
+        origin.z,
+        dir.x,
+        dir.y,
+        dir.z,
+        box.minX - padding,
+        box.maxX + padding,
+        box.minY - padding,
+        box.maxY + padding,
+        box.minZ - padding,
+        box.maxZ + padding,
+        bestDist,
+      );
+      if (slab && slab.tMin <= bestDist) {
+        bestDist = slab.tMin;
+        bestHit = {
+          distance: slab.tMin,
+          point: new Vector3(
+            origin.x + dir.x * slab.tMin,
+            origin.y + dir.y * slab.tMin,
+            origin.z + dir.z * slab.tMin,
+          ),
+          normal: new Vector3(slab.nx, slab.ny, slab.nz),
+          type: 'box',
+          ref: box,
+          climbable: box.climbable !== false,
+          surfaceMaterial: box.surfaceMaterial || 'timber',
+          userData: box.userData,
+        };
       }
     }
-    for (let f = 0; f < this.orientedBoxes.length; f++) {
-      const obb = this.orientedBoxes[f];
+
+    for (let idx = 0; idx < this.orientedBoxes.length; idx++) {
+      const obb = this.orientedBoxes[idx];
       if (obb.disabled) continue;
-      const hit = this._raycastOrientedBox(obb, t, e, a);
-      if (hit && hit.distance <= a) {
-        a = hit.distance;
-        r = hit;
+      const hit = this._raycastOrientedBox(obb, origin, dir, bestDist);
+      if (hit && hit.distance <= bestDist) {
+        bestDist = hit.distance;
+        bestHit = hit;
       }
     }
-    return r;
+
+    return bestHit;
   }
-  raycastSurface(t, e, n, i = 0.12, r = 0, a = 0) {
-    let o = this.raycastBoxes(t, e, n, 0);
-    let c = o ? o.distance : n;
-    if (e.y < -0.05) {
-      for (let l = 0; l < this.gears.length; l++) {
-        const h = this.gears[l];
-        const u = (h.topY - t.y) / e.y;
-        if (u >= 0 && u <= c) {
-          const d = t.x + e.x * u;
-          const f = t.z + e.z * u;
-          const g = a > 0 ? r + u * a : r;
-          const v = h.angle + h.angularVelocity * g;
-          if (this.isPointOnGear(h, d, f, i, v)) {
-            c = u;
-            o = {
-              distance: u,
-              point: new Vector3(d, h.topY, f),
+
+  raycastSurface(origin, dir, maxDist, gearMargin = 0.12, timeOffset = 0, timePerUnit = 0) {
+    let bestHit = this.raycastBoxes(origin, dir, maxDist, 0);
+    let bestDist = bestHit ? bestHit.distance : maxDist;
+
+    if (dir.y < -0.05) {
+      for (let idx = 0; idx < this.gears.length; idx++) {
+        const gear = this.gears[idx];
+        const hitT = (gear.topY - origin.y) / dir.y;
+        if (hitT >= 0 && hitT <= bestDist) {
+          const hitX = origin.x + dir.x * hitT;
+          const hitZ = origin.z + dir.z * hitT;
+          const predictTime = timePerUnit > 0 ? timeOffset + hitT * timePerUnit : timeOffset;
+          const predictedAngle = gear.angle + gear.angularVelocity * predictTime;
+          if (this.isPointOnGear(gear, hitX, hitZ, gearMargin, predictedAngle)) {
+            bestDist = hitT;
+            bestHit = {
+              distance: hitT,
+              point: new Vector3(hitX, gear.topY, hitZ),
               normal: new Vector3(0, 1, 0),
               type: 'gear',
-              ref: h,
+              ref: gear,
               climbable: true,
               surfaceMaterial: 'brass',
               userData: {
@@ -444,41 +444,46 @@ export class CollisionWorld {
         }
       }
     }
-    if (e.y < 0.1) {
-      for (let l = 0; l < this.silkBridges.length; l++) {
-        const h = this.silkBridges[l];
-        if (!h.active || h.progress < 0.85) {
-          continue;
-        }
-        const u = h.end.x - h.start.x;
-        const d = h.end.z - h.start.z;
-        const f = u * u + d * d;
-        if (f < 0.001) {
-          continue;
-        }
-        const g = Math.min(c, n) * 0.5;
-        const v = t.x + e.x * g;
-        const m = t.z + e.z * g;
-        const p = Math.max(0, Math.min(1, ((v - h.start.x) * u + (m - h.start.z) * d) / f));
-        const S = this.evaluateSilkPoint(h, p, _vec1);
-        const y = Math.abs(e.y) > 0.05 ? (S.y - t.y) / e.y : g;
-        if (y >= 0 && y <= c) {
-          const _ = t.x + e.x * y;
-          const C = t.y + e.y * y;
-          const E = t.z + e.z * y;
-          const R = Math.max(0, Math.min(1, ((_ - h.start.x) * u + (E - h.start.z) * d) / f));
-          const D = this.evaluateSilkPoint(h, R, _vec2);
-          if (Math.hypot(_ - D.x, E - D.z) <= 0.48 && Math.abs(C - D.y) <= 0.32) {
-            c = y;
-            o = {
-              distance: y,
-              point: new Vector3(_, D.y, E),
+
+    if (dir.y < 0.1) {
+      for (let idx = 0; idx < this.silkBridges.length; idx++) {
+        const bridge = this.silkBridges[idx];
+        if (!bridge.active || bridge.progress < 0.85) continue;
+
+        const spanX = bridge.end.x - bridge.start.x;
+        const spanZ = bridge.end.z - bridge.start.z;
+        const spanLenSq = spanX * spanX + spanZ * spanZ;
+        if (spanLenSq < 0.001) continue;
+
+        const midDist = Math.min(bestDist, maxDist) * 0.5;
+        const midX = origin.x + dir.x * midDist;
+        const midZ = origin.z + dir.z * midDist;
+        const roughT = Math.max(
+          0,
+          Math.min(1, ((midX - bridge.start.x) * spanX + (midZ - bridge.start.z) * spanZ) / spanLenSq),
+        );
+        const approxPt = this.evaluateSilkPoint(bridge, roughT, _silkSampleA);
+        const hitT = Math.abs(dir.y) > 0.05 ? (approxPt.y - origin.y) / dir.y : midDist;
+        if (hitT >= 0 && hitT <= bestDist) {
+          const hitX = origin.x + dir.x * hitT;
+          const hitY = origin.y + dir.y * hitT;
+          const hitZ = origin.z + dir.z * hitT;
+          const refinedT = Math.max(
+            0,
+            Math.min(1, ((hitX - bridge.start.x) * spanX + (hitZ - bridge.start.z) * spanZ) / spanLenSq),
+          );
+          const silkPt = this.evaluateSilkPoint(bridge, refinedT, _silkSampleB);
+          if (Math.hypot(hitX - silkPt.x, hitZ - silkPt.z) <= 0.48 && Math.abs(hitY - silkPt.y) <= 0.32) {
+            bestDist = hitT;
+            bestHit = {
+              distance: hitT,
+              point: new Vector3(hitX, silkPt.y, hitZ),
               normal: new Vector3(0, 1, 0),
               type: 'silk',
-              ref: h,
-              silkT: R,
-              snapX: D.x,
-              snapZ: D.z,
+              ref: bridge,
+              silkT: refinedT,
+              snapX: silkPt.x,
+              snapZ: silkPt.z,
               climbable: true,
               surfaceMaterial: 'silk',
               userData: {
@@ -490,43 +495,46 @@ export class CollisionWorld {
         }
       }
     }
-    return o;
+
+    return bestHit;
   }
-  findSupport(t, e, n, i = 0.14, r = 0.45, a = 0.65) {
-    let o = null;
-    const c = e + r;
-    const l = e - a;
-    const boxCandidates = this._queryBoxesAABB(t - i, t + i, n - i, n + i);
-    for (let h = 0; h < boxCandidates.length; h++) {
-      const u = boxCandidates[h];
-      if (!(u.disabled || u.chunkCulled || !u.climbable)) {
-        if (
-          t >= u.minX - i &&
-          t <= u.maxX + i &&
-          n >= u.minZ - i &&
-          n <= u.maxZ + i &&
-          u.maxY <= c &&
-          u.maxY >= l &&
-          (!o || u.maxY > o.y)
-        ) {
-          o = {
-            type: 'box',
-            y: u.maxY,
-            ref: u,
-            normal: new Vector3(0, 1, 0),
-            climbable: true,
-            surfaceMaterial: u.surfaceMaterial || 'timber',
-          };
-        }
+
+  findSupport(x, y, z, footprint = 0.14, maxStepUp = 0.45, maxStepDown = 0.65) {
+    let best = null;
+    const upperY = y + maxStepUp;
+    const lowerY = y - maxStepDown;
+
+    const boxCandidates = this._queryBoxesAABB(x - footprint, x + footprint, z - footprint, z + footprint);
+    for (let idx = 0; idx < boxCandidates.length; idx++) {
+      const box = boxCandidates[idx];
+      if (box.disabled || box.chunkCulled || !box.climbable) continue;
+      if (
+        x >= box.minX - footprint &&
+        x <= box.maxX + footprint &&
+        z >= box.minZ - footprint &&
+        z <= box.maxZ + footprint &&
+        box.maxY <= upperY &&
+        box.maxY >= lowerY &&
+        (!best || box.maxY > best.y)
+      ) {
+        best = {
+          type: 'box',
+          y: box.maxY,
+          ref: box,
+          normal: new Vector3(0, 1, 0),
+          climbable: true,
+          surfaceMaterial: box.surfaceMaterial || 'timber',
+        };
       }
     }
-    for (let h = 0; h < this.orientedBoxes.length; h++) {
-      const obb = this.orientedBoxes[h];
+
+    for (let idx = 0; idx < this.orientedBoxes.length; idx++) {
+      const obb = this.orientedBoxes[idx];
       if (obb.disabled || !obb.climbable) continue;
-      _vec1.set(t, c, n);
-      const hit = this._raycastOrientedBox(obb, _vec1, _obbDown, c - l);
-      if (hit && hit.normal.y > 0.2 && hit.point.y <= c && hit.point.y >= l && (!o || hit.point.y > o.y)) {
-        o = {
+      _silkSampleA.set(x, upperY, z);
+      const hit = this._raycastOrientedBox(obb, _silkSampleA, _obbDown, upperY - lowerY);
+      if (hit && hit.normal.y > 0.2 && hit.point.y <= upperY && hit.point.y >= lowerY && (!best || hit.point.y > best.y)) {
+        best = {
           type: 'box',
           y: hit.point.y,
           ref: obb,
@@ -536,47 +544,46 @@ export class CollisionWorld {
         };
       }
     }
-    for (let h = 0; h < this.gears.length; h++) {
-      const u = this.gears[h];
-      if (u.topY <= c && u.topY >= l && this.isPointOnGear(u, t, n, i) && (!o || u.topY > o.y)) {
-        o = {
+
+    for (let idx = 0; idx < this.gears.length; idx++) {
+      const gear = this.gears[idx];
+      if (gear.topY <= upperY && gear.topY >= lowerY && this.isPointOnGear(gear, x, z, footprint) && (!best || gear.topY > best.y)) {
+        best = {
           type: 'gear',
-          y: u.topY,
-          ref: u,
+          y: gear.topY,
+          ref: gear,
           normal: new Vector3(0, 1, 0),
           climbable: true,
           surfaceMaterial: 'brass',
         };
       }
     }
-    for (let h = 0; h < this.silkBridges.length; h++) {
-      const u = this.silkBridges[h];
-      if (!u.active || u.progress < 0.85) {
-        continue;
-      }
-      const d = u.start.x;
-      const f = u.start.z;
-      const g = u.end.x;
-      const v = u.end.z;
-      const m = g - d;
-      const p = v - f;
-      const S = m * m + p * p;
-      if (S < 0.001) {
-        continue;
-      }
-      const y = Math.max(0, Math.min(1, ((t - d) * m + (n - f) * p) / S));
-      const _ = d + m * y;
-      const C = f + p * y;
-      if (Math.hypot(t - _, n - C) <= 0.48) {
-        const R = this.evaluateSilkPoint(u, y, _vec1);
-        if (R.y <= c + 0.15 && R.y >= l - 0.15 && (!o || R.y > o.y)) {
-          o = {
+
+    for (let idx = 0; idx < this.silkBridges.length; idx++) {
+      const bridge = this.silkBridges[idx];
+      if (!bridge.active || bridge.progress < 0.85) continue;
+
+      const spanX = bridge.end.x - bridge.start.x;
+      const spanZ = bridge.end.z - bridge.start.z;
+      const spanLenSq = spanX * spanX + spanZ * spanZ;
+      if (spanLenSq < 0.001) continue;
+
+      const silkT = Math.max(
+        0,
+        Math.min(1, ((x - bridge.start.x) * spanX + (z - bridge.start.z) * spanZ) / spanLenSq),
+      );
+      const snapX = bridge.start.x + spanX * silkT;
+      const snapZ = bridge.start.z + spanZ * silkT;
+      if (Math.hypot(x - snapX, z - snapZ) <= 0.48) {
+        const silkPt = this.evaluateSilkPoint(bridge, silkT, _silkSampleA);
+        if (silkPt.y <= upperY + 0.15 && silkPt.y >= lowerY - 0.15 && (!best || silkPt.y > best.y)) {
+          best = {
             type: 'silk',
-            y: R.y,
-            ref: u,
-            silkT: y,
-            snapX: _,
-            snapZ: C,
+            y: silkPt.y,
+            ref: bridge,
+            silkT,
+            snapX,
+            snapZ,
             normal: new Vector3(0, 1, 0),
             climbable: true,
             surfaceMaterial: 'silk',
@@ -584,39 +591,42 @@ export class CollisionWorld {
         }
       }
     }
-    return o;
+
+    return best;
   }
-  sampleSurfaceBelow(t, e, n, i = 0.14) {
-    let r = null;
-    const boxCandidates = this._queryBoxesAABB(t - i, t + i, n - i, n + i);
-    for (let a = 0; a < boxCandidates.length; a++) {
-      const o = boxCandidates[a];
-      if (!(o.disabled || o.chunkCulled)) {
-        if (
-          t >= o.minX - i &&
-          t <= o.maxX + i &&
-          n >= o.minZ - i &&
-          n <= o.maxZ + i &&
-          o.maxY <= e + 0.12 &&
-          (!r || o.maxY > r.y)
-        ) {
-          r = {
-            type: 'box',
-            y: o.maxY,
-            ref: o,
-            climbable: o.climbable !== false,
-            surfaceMaterial: o.surfaceMaterial || 'timber',
-          };
-        }
+
+  sampleSurfaceBelow(x, y, z, footprint = 0.14) {
+    let best = null;
+    const boxCandidates = this._queryBoxesAABB(x - footprint, x + footprint, z - footprint, z + footprint);
+
+    for (let idx = 0; idx < boxCandidates.length; idx++) {
+      const box = boxCandidates[idx];
+      if (box.disabled || box.chunkCulled) continue;
+      if (
+        x >= box.minX - footprint &&
+        x <= box.maxX + footprint &&
+        z >= box.minZ - footprint &&
+        z <= box.maxZ + footprint &&
+        box.maxY <= y + 0.12 &&
+        (!best || box.maxY > best.y)
+      ) {
+        best = {
+          type: 'box',
+          y: box.maxY,
+          ref: box,
+          climbable: box.climbable !== false,
+          surfaceMaterial: box.surfaceMaterial || 'timber',
+        };
       }
     }
-    for (let a = 0; a < this.orientedBoxes.length; a++) {
-      const obb = this.orientedBoxes[a];
+
+    for (let idx = 0; idx < this.orientedBoxes.length; idx++) {
+      const obb = this.orientedBoxes[idx];
       if (obb.disabled) continue;
-      _vec1.set(t, e + 0.12, n);
-      const hit = this._raycastOrientedBox(obb, _vec1, _obbDown, 16);
-      if (hit && hit.normal.y > 0.2 && hit.point.y <= e + 0.12 && (!r || hit.point.y > r.y)) {
-        r = {
+      _silkSampleA.set(x, y + 0.12, z);
+      const hit = this._raycastOrientedBox(obb, _silkSampleA, _obbDown, 16);
+      if (hit && hit.normal.y > 0.2 && hit.point.y <= y + 0.12 && (!best || hit.point.y > best.y)) {
+        best = {
           type: 'box',
           y: hit.point.y,
           ref: obb,
@@ -625,117 +635,129 @@ export class CollisionWorld {
         };
       }
     }
-    for (let a = 0; a < this.gears.length; a++) {
-      const o = this.gears[a];
-      if (o.topY <= e + 0.12 && this.isPointOnGear(o, t, n, i) && (!r || o.topY > r.y)) {
-        r = {
+
+    for (let idx = 0; idx < this.gears.length; idx++) {
+      const gear = this.gears[idx];
+      if (gear.topY <= y + 0.12 && this.isPointOnGear(gear, x, z, footprint) && (!best || gear.topY > best.y)) {
+        best = {
           type: 'gear',
-          y: o.topY,
-          ref: o,
+          y: gear.topY,
+          ref: gear,
           climbable: true,
           surfaceMaterial: 'brass',
         };
       }
     }
-    for (let a = 0; a < this.silkBridges.length; a++) {
-      const o = this.silkBridges[a];
-      if (!o.active || o.progress < 0.85) {
-        continue;
-      }
-      const c = o.end.x - o.start.x;
-      const l = o.end.z - o.start.z;
-      const h = c * c + l * l;
-      if (h < 0.001) {
-        continue;
-      }
-      const u = Math.max(0, Math.min(1, ((t - o.start.x) * c + (n - o.start.z) * l) / h));
-      const d = o.start.x + c * u;
-      const f = o.start.z + l * u;
-      if (Math.hypot(t - d, n - f) <= 0.45) {
-        const g = this.evaluateSilkPoint(o, u, _vec1);
-        if (g.y <= e + 0.16 && (!r || g.y > r.y)) {
-          r = {
+
+    for (let idx = 0; idx < this.silkBridges.length; idx++) {
+      const bridge = this.silkBridges[idx];
+      if (!bridge.active || bridge.progress < 0.85) continue;
+
+      const spanX = bridge.end.x - bridge.start.x;
+      const spanZ = bridge.end.z - bridge.start.z;
+      const spanLenSq = spanX * spanX + spanZ * spanZ;
+      if (spanLenSq < 0.001) continue;
+
+      const silkT = Math.max(
+        0,
+        Math.min(1, ((x - bridge.start.x) * spanX + (z - bridge.start.z) * spanZ) / spanLenSq),
+      );
+      const snapX = bridge.start.x + spanX * silkT;
+      const snapZ = bridge.start.z + spanZ * silkT;
+      if (Math.hypot(x - snapX, z - snapZ) <= 0.45) {
+        const silkPt = this.evaluateSilkPoint(bridge, silkT, _silkSampleA);
+        if (silkPt.y <= y + 0.16 && (!best || silkPt.y > best.y)) {
+          best = {
             type: 'silk',
-            y: g.y,
-            ref: o,
+            y: silkPt.y,
+            ref: bridge,
             climbable: true,
             surfaceMaterial: 'silk',
           };
         }
       }
     }
-    return r;
+
+    return best;
   }
-  resolveHorizontalCollisions(t, e = 0.18, n = 0.26) {
-    t.x = Math.max(this.shaftBounds.minX, Math.min(this.shaftBounds.maxX, t.x));
-    t.z = Math.max(this.shaftBounds.minZ, Math.min(this.shaftBounds.maxZ, t.z));
-    const boxCandidates = this._queryBoxesAABB(t.x - e, t.x + e, t.z - e, t.z + e);
-    for (let i = 0; i < boxCandidates.length; i++) {
-      const r = boxCandidates[i];
-      if (r.disabled || r.chunkCulled || t.y + 0.05 <= r.minY || t.y >= r.maxY - 0.02) {
+
+  resolveHorizontalCollisions(pos, radius = 0.18) {
+    pos.x = Math.max(this.shaftBounds.minX, Math.min(this.shaftBounds.maxX, pos.x));
+    pos.z = Math.max(this.shaftBounds.minZ, Math.min(this.shaftBounds.maxZ, pos.z));
+
+    const boxCandidates = this._queryBoxesAABB(
+      pos.x - radius,
+      pos.x + radius,
+      pos.z - radius,
+      pos.z + radius,
+    );
+    for (let idx = 0; idx < boxCandidates.length; idx++) {
+      const box = boxCandidates[idx];
+      if (box.disabled || box.chunkCulled || pos.y + 0.05 <= box.minY || pos.y >= box.maxY - 0.02) {
         continue;
       }
-      const a = Math.max(r.minX, Math.min(t.x, r.maxX));
-      const o = Math.max(r.minZ, Math.min(t.z, r.maxZ));
-      const c = t.x - a;
-      const l = t.z - o;
-      const h = c * c + l * l;
-      if (h < e * e) {
+      const clampedX = Math.max(box.minX, Math.min(pos.x, box.maxX));
+      const clampedZ = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
+      const dx = pos.x - clampedX;
+      const dz = pos.z - clampedZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
         if (
-          t.x >= r.minX + e &&
-          t.x <= r.maxX - e &&
-          t.z >= r.minZ + e &&
-          t.z <= r.maxZ - e &&
-          r.maxY - t.y < 0.25 &&
-          (r.maxY - r.minY >= 0.6 || r.minY < 0)
+          pos.x >= box.minX + radius &&
+          pos.x <= box.maxX - radius &&
+          pos.z >= box.minZ + radius &&
+          pos.z <= box.maxZ - radius &&
+          box.maxY - pos.y < 0.25 &&
+          (box.maxY - box.minY >= 0.6 || box.minY < 0)
         ) {
-          t.y = r.maxY;
+          pos.y = box.maxY;
           continue;
         }
-        if (h > 1e-6) {
-          const u = Math.sqrt(h);
-          const d = e - u;
-          t.x += (c / u) * d;
-          t.z += (l / u) * d;
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          pos.x += (dx / dist) * push;
+          pos.z += (dz / dist) * push;
         } else {
-          const u = Math.abs(t.x - r.minX);
-          const d = Math.abs(r.maxX - t.x);
-          const f = Math.abs(t.z - r.minZ);
-          const g = Math.abs(r.maxZ - t.z);
-          const v = Math.min(u, d, f, g);
-          if (v === u) {
-            t.x = r.minX - e;
-          } else if (v === d) {
-            t.x = r.maxX + e;
-          } else if (v === f) {
-            t.z = r.minZ - e;
+          const penMinX = Math.abs(pos.x - box.minX);
+          const penMaxX = Math.abs(box.maxX - pos.x);
+          const penMinZ = Math.abs(pos.z - box.minZ);
+          const penMaxZ = Math.abs(box.maxZ - pos.z);
+          const minPen = Math.min(penMinX, penMaxX, penMinZ, penMaxZ);
+          if (minPen === penMinX) {
+            pos.x = box.minX - radius;
+          } else if (minPen === penMaxX) {
+            pos.x = box.maxX + radius;
+          } else if (minPen === penMinZ) {
+            pos.z = box.minZ - radius;
           } else {
-            t.z = r.maxZ + e;
+            pos.z = box.maxZ + radius;
           }
         }
       }
     }
-    for (let i = 0; i < this.orientedBoxes.length; i++) {
-      const obb = this.orientedBoxes[i];
+
+    for (let idx = 0; idx < this.orientedBoxes.length; idx++) {
+      const obb = this.orientedBoxes[idx];
       if (obb.disabled) continue;
-      _obbLocal.copy(t).applyMatrix4(obb.invMatrixWorld);
+      _obbLocal.copy(pos).applyMatrix4(obb.invMatrixWorld);
       if (
-        Math.abs(_obbLocal.x) < obb.halfW + e &&
-        Math.abs(_obbLocal.z) < obb.halfD + e &&
+        Math.abs(_obbLocal.x) < obb.halfW + radius &&
+        Math.abs(_obbLocal.z) < obb.halfD + radius &&
         _obbLocal.y > -obb.halfH &&
         _obbLocal.y < obb.halfH + 0.12
       ) {
         const penTop = obb.halfH + 0.12 - _obbLocal.y;
-        const penX = obb.halfW + e - Math.abs(_obbLocal.x);
-        const penZ = obb.halfD + e - Math.abs(_obbLocal.z);
+        const penX = obb.halfW + radius - Math.abs(_obbLocal.x);
+        const penZ = obb.halfD + radius - Math.abs(_obbLocal.z);
         if (penTop <= penX && penTop <= penZ && _obbLocal.y > -obb.halfH * 0.25) {
           _obbLocal.y = obb.halfH + 0.12;
         } else if (penX <= penZ) {
-          _obbLocal.x = (_obbLocal.x >= 0 ? 1 : -1) * (obb.halfW + e);
+          _obbLocal.x = (_obbLocal.x >= 0 ? 1 : -1) * (obb.halfW + radius);
         } else {
-          _obbLocal.z = (_obbLocal.z >= 0 ? 1 : -1) * (obb.halfD + e);
+          _obbLocal.z = (_obbLocal.z >= 0 ? 1 : -1) * (obb.halfD + radius);
         }
-        t.copy(_obbLocal).applyMatrix4(obb.matrixWorld);
+        pos.copy(_obbLocal).applyMatrix4(obb.matrixWorld);
       }
     }
   }
