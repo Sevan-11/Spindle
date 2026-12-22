@@ -1,8 +1,10 @@
-import { GOAL_ELEVATION } from '../config/constants.js';
 import { formatRunTime } from './formatTime.js';
 export class Hud {
   constructor({
     canvas: t,
+    spider = null,
+    camera = null,
+    grappleSystem = null,
     onPounceDown: e,
     onPounceUp: n,
     onPounceCancel: i,
@@ -22,6 +24,9 @@ export class Hud {
     onPauseTap: l,
   }) {
     this.canvas = t;
+    this.spider = spider;
+    this.camera = camera;
+    this.grappleSystem = grappleSystem;
     this.onPounceDown = e;
     this.onPounceUp = n;
     this.onPounceCancel = i;
@@ -401,7 +406,7 @@ export class Hud {
         this._silkLastX = c.clientX;
         this._silkLastY = c.clientY;
         this._silkHoldFired = false;
-        const sp = window.__SPINDLE__?.spider;
+        const sp = this.spider;
         const holdMs = sp && sp.isTethered ? 450 : 250;
         if (this._silkHoldTimer) clearTimeout(this._silkHoldTimer);
         this._silkHoldTimer = setTimeout(() => {
@@ -427,7 +432,7 @@ export class Hud {
       const dy = c.clientY - this._silkLastY;
       this._silkLastX = c.clientX;
       this._silkLastY = c.clientY;
-      const sp = window.__SPINDLE__?.spider;
+      const sp = this.spider;
       if (sp && sp.isAnchorAiming && (Math.abs(dx) > 0 || Math.abs(dy) > 0)) {
         this.isOrbiting = true;
         this.onOrbitDelta(-dx * 0.0068, dy * 0.0056);
@@ -444,8 +449,8 @@ export class Hud {
           this._silkHoldTimer = null;
         }
         this.btnSilk.classList.remove('is-active');
-        const sp = window.__SPINDLE__?.spider;
-        const cam = window.__SPINDLE__?.camera;
+        const sp = this.spider;
+        const cam = this.camera;
         if (this.enabled) {
           if (sp && sp.isAnchorAiming) {
             if (c.type === 'pointerup') {
@@ -627,8 +632,8 @@ export class Hud {
           c.preventDefault();
           if (this.onFocusToggle) this.onFocusToggle();
         } else if (l === 'KeyX' && !c.repeat) {
-          window.__SPINDLE__?.spider?.cutDragline();
-          window.__SPINDLE__?.grappleSystem?.clearAllStrands();
+          this.spider?.cutDragline();
+          this.grappleSystem?.clearAllStrands();
         } else if ((l === 'KeyR' || l === 'Tab') && !c.repeat) {
           c.preventDefault();
           if (this.onSenseTap) {
@@ -642,7 +647,7 @@ export class Hud {
           !c.repeat &&
           !this._swingKeyHeld
         ) {
-          const spPull = window.__SPINDLE__?.spider;
+          const spPull = this.spider;
           if (
             l === 'KeyE' &&
             spPull &&
@@ -651,7 +656,7 @@ export class Hud {
             !spPull.isRappelling &&
             spPull.pullTarget
           ) {
-            spPull.onAnchorQuickTap(window.__SPINDLE__?.camera);
+            spPull.onAnchorQuickTap(this.camera);
             return;
           }
           this._swingKeyHeld = true;
@@ -917,7 +922,7 @@ export class Hud {
   }) {
     const pct = totalClocks > 0 ? Math.round((clocksRestored / totalClocks) * 100) : 0;
     const h = `${clocksRestored}/${totalClocks} · ✦ ${sparksCollected}/${totalSparks}`;
-    if (h !== this._lastElevText) {
+    if (this.elevValueEl && this.elevFillEl && h !== this._lastElevText) {
       this._lastElevText = h;
       this.elevValueEl.textContent = h;
       this.elevFillEl.style.width = `${pct}%`;

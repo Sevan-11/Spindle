@@ -1,7 +1,7 @@
 import { formatRunTime } from './formatTime.js';
 const CAMERA_MODE_CAPTIONS = {
-  'surface-aligned': 'Aligns smoothly with beam sides and undersides for full 360° crawling.',
-  'world-horizon': 'Keeps the tower upright while climbing vertical or inverted timber.',
+  'surface-aligned': 'Aligns smoothly with ledges, walls, and undersides for full 360° crawling.',
+  'world-horizon': 'Keeps the workshop upright while climbing vertical or inverted surfaces.',
 };
 export class DemoShell {
   constructor({
@@ -27,7 +27,7 @@ export class DemoShell {
     this._modalReturnState = 'TITLE';
     this._titleFadeTimer = null;
     this._shareResetTimer = null;
-    this._lastShareText = 'SPINDLE — I reached the Clock Face (16.5m) in 00:00.0.';
+    this._lastShareText = "SPINDLE — I escaped The Clockmaker's Workbench in 00:00.0.";
     this._cacheElements();
     this._syncSettingsUI();
     this._bindEvents();
@@ -346,22 +346,24 @@ export class DemoShell {
     this.titleOverlay.hidden = false;
     this.audio.setPaused(false);
   }
-  showVictory({ elapsedSec: t, silkWoven: e = 0, falls: n = 0 }) {
+  showVictory({ elapsedSec, echoesCollected = 0, totalEchoes = 3, falls = 0 }) {
     this.state = 'VICTORY';
     this.activeModal = null;
     this.pauseOverlay.hidden = true;
     this.settingsOverlay.hidden = true;
     this.controlsOverlay.hidden = true;
     this.titleOverlay.hidden = true;
-    const i = formatRunTime(t);
-    const r = this.settingsStore.recordAscentTime(t);
-    const a = n === 0;
-    this.victoryTimeEl.textContent = i;
-    this.victorySilkEl.textContent = String(Math.max(0, Math.floor(e)));
-    this.victoryFallsEl.textContent = String(Math.max(0, Math.floor(n)));
-    this.victoryBadgeBest.hidden = !r;
-    this.victoryBadgeFlawless.hidden = !a;
-    this._lastShareText = `SPINDLE — I restored all 4 Victorian Clockwork Town clocks in ${i}.`;
+    const formatted = formatRunTime(elapsedSec);
+    const isBest = this.settingsStore.recordAscentTime(elapsedSec);
+    const flawless = falls === 0;
+    const safeEchoes = Math.max(0, Math.floor(echoesCollected));
+    const safeTotal = Math.max(1, Math.floor(totalEchoes));
+    this.victoryTimeEl.textContent = formatted;
+    this.victorySilkEl.textContent = `${safeEchoes} / ${safeTotal}`;
+    this.victoryFallsEl.textContent = String(Math.max(0, Math.floor(falls)));
+    this.victoryBadgeBest.hidden = !isBest;
+    this.victoryBadgeFlawless.hidden = !flawless;
+    this._lastShareText = `SPINDLE — I escaped The Clockmaker's Workbench (${safeEchoes}/${safeTotal} Echoes) in ${formatted}.`;
     this._resetShareButton();
     this.victoryOverlay.hidden = false;
   }
@@ -378,7 +380,7 @@ export class DemoShell {
     if (document.body.classList.contains('is-touch') && typeof navigator.share == 'function') {
       try {
         await navigator.share({
-          title: "SPINDLE — The Clockmaker's Tower",
+          title: "SPINDLE — The Clockmaker's Workbench",
           text: t,
         });
         return;
