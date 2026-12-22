@@ -19,15 +19,6 @@ export class CollisionWorld {
     this.grappleHooks = [];
     this.checkpoints = [];
     this.cameraOccluders = [];
-    this.pendulumHazard = {
-      active: false,
-      pivot: new Vector3(0, 39.5, -5.8),
-      bob: new Vector3(0, 10.3, -5.8),
-      bobVel: new Vector3(),
-      bobRadiusXY: 2.62,
-      bobHalfDepthZ: 1.12,
-      rodRadius: 0.46,
-    };
     this.shaftBounds = {
       minX: -140,
       maxX: 140,
@@ -39,10 +30,8 @@ export class CollisionWorld {
     this.spatialGrid = new Map();
     this._queryStamp = 0;
     this._queryResult = [];
-    this.towerUnlocked = false;
     this.tetherLevers = [];
     this.worldChunks = [];
-    this.belfryNorthParapet = null;
   }
   addTetherLever(t) {
     this.tetherLevers.push(t);
@@ -71,25 +60,6 @@ export class CollisionWorld {
         }
       }
     }
-  }
-  setTowerUnlocked(t) {
-    this.towerUnlocked = !!t;
-    for (let e = 0; e < this.boxes.length; e++) {
-      if (this.boxes[e].isTowerGate) {
-        this.boxes[e].disabled = this.towerUnlocked;
-      }
-    }
-  }
-  isBlockedByBelfryParapet(t, e) {
-    const n = this.belfryNorthParapet;
-    return !(
-      !n ||
-      e < n.minY ||
-      e > n.maxY ||
-      t < n.minX ||
-      t > n.maxX ||
-      (this.towerUnlocked && t >= -3.35 && t <= 3.35)
-    );
   }
   addBox(t) {
     const e = t.climbable !== false;
@@ -522,57 +492,6 @@ export class CollisionWorld {
     }
     return o;
   }
-  checkPendulumHit(t, e = 0.22) {
-    const n = this.pendulumHazard;
-    if (!n.active) {
-      return null;
-    }
-    const i = t.x - n.bob.x;
-    const r = t.y - n.bob.y;
-    const a = t.z - n.bob.z;
-    const o = n.bobRadiusXY + e;
-    const c = n.bobHalfDepthZ + e;
-    if ((i * i + r * r) / (o * o) + (a * a) / (c * c) <= 1) {
-      const u = new Vector3(i, Math.max(0.35, r * 0.4 + 0.5), a + 0.65);
-      if (n.bobVel.lengthSq() > 0.1) {
-        u.addScaledVector(n.bobVel, 0.22);
-      }
-      if (u.lengthSq() < 0.01) {
-        u.set(0, 0.6, 1);
-      }
-      u.normalize();
-      return {
-        hit: true,
-        knockDir: u,
-        isBob: true,
-      };
-    }
-    _vec3.subVectors(n.bob, n.pivot);
-    const h = _vec3.lengthSq();
-    if (h > 0.01) {
-      _vec4.subVectors(t, n.pivot);
-      const u = Math.max(0, Math.min(1, _vec4.dot(_vec3) / h));
-      _vec5.copy(n.pivot).addScaledVector(_vec3, u);
-      if (t.distanceTo(_vec5) <= n.rodRadius + e) {
-        const f = new Vector3().subVectors(t, _vec5);
-        f.y = Math.max(0.35, f.y + 0.4);
-        f.z += 0.5;
-        if (n.bobVel.lengthSq() > 0.1) {
-          f.addScaledVector(n.bobVel, 0.18 * u);
-        }
-        if (f.lengthSq() < 0.01) {
-          f.set(0, 0.6, 1);
-        }
-        f.normalize();
-        return {
-          hit: true,
-          knockDir: f,
-          isBob: false,
-        };
-      }
-    }
-    return null;
-  }
   findSupport(t, e, n, i = 0.14, r = 0.45, a = 0.65) {
     let o = null;
     const c = e + r;
@@ -750,9 +669,6 @@ export class CollisionWorld {
   resolveHorizontalCollisions(t, e = 0.18, n = 0.26) {
     t.x = Math.max(this.shaftBounds.minX, Math.min(this.shaftBounds.maxX, t.x));
     t.z = Math.max(this.shaftBounds.minZ, Math.min(this.shaftBounds.maxZ, t.z));
-    if (this.isBlockedByBelfryParapet(t.x, t.y) && t.z < this.belfryNorthParapet.minZ) {
-      t.z = this.belfryNorthParapet.minZ;
-    }
     const boxCandidates = this._queryBoxesAABB(t.x - e, t.x + e, t.z - e, t.z + e);
     for (let i = 0; i < boxCandidates.length; i++) {
       const r = boxCandidates[i];

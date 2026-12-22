@@ -44,6 +44,12 @@ import {
   createWatchSpring,
   createWireSpool,
 } from './workshopProps.js';
+import {
+  clampExteriorWindowBoundary,
+  createZone1MilestoneState,
+  evaluateZone1Milestones,
+  isZone1VictoryReached,
+} from './zone1Logic.js';
 
 const _tmpBox3 = new Box3();
 
@@ -1203,6 +1209,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   const spawnForward = new Vector3(1, 0, 0);
   let _breezeTime = 0;
   let _scaleBalanceT = 0;
+  let _milestones = createZone1MilestoneState();
 
   return {
     root,
@@ -1222,6 +1229,32 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     spawnForward,
     zoneId: 'zone1_workbench',
     memoryLines: ZONE1_MEMORY_LINES,
+    resetProgress() {
+      _milestones = createZone1MilestoneState();
+      _scaleBalanceT = 0;
+    },
+    checkBoundary(spider, grappleSystem) {
+      return clampExteriorWindowBoundary({ spider, grappleSystem, sillTopY });
+    },
+    evaluateProgress(spiderPos) {
+      const casementOpenT = casementGate ? casementGate.openT : 0;
+      const evaluated = evaluateZone1Milestones({
+        scalePlateActive: Boolean(scalePlate && scalePlate.active),
+        casementLeverActive: Boolean(casementLever && casementLever.active),
+        casementOpenT,
+        state: _milestones,
+      });
+      _milestones = evaluated.state;
+      const events = [...evaluated.events];
+      if (
+        !_milestones.completed &&
+        isZone1VictoryReached({ spiderPos, casementOpenT, sillTopY })
+      ) {
+        _milestones = { ..._milestones, completed: true };
+        events.push('zone_complete');
+      }
+      return events;
+    },
     updateTitleCamera(t, followCam) {
       if (!followCam) return;
       const fov = followCam.isPortrait ? 64 : 54;
@@ -1286,21 +1319,6 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
         mp.colBox.maxY = _tmpBox3.max.y;
         mp.colBox.minZ = _tmpBox3.min.z;
         mp.colBox.maxZ = _tmpBox3.max.z;
-      }
-      // Safe exterior window boundary: gently catch Spindle onto the exterior sill instead of the vista void
-      const dbg = typeof window !== 'undefined' ? window.__SPINDLE__ : null;
-      const spider = dbg && dbg.spider;
-      if (spider && spider.pos) {
-        const sp = spider.pos;
-        if (sp.x > 34.4 || (sp.x > 33.4 && sp.y < 8.8)) {
-          sp.set(32.6, sillTopY + 0.14, -0.4);
-          if (spider.vel) spider.vel.set(0, 0, 0);
-          if (spider.surfaceNormal) spider.surfaceNormal.set(0, 1, 0);
-          spider.grounded = true;
-          if (spider.isSwinging && dbg.grappleSystem && typeof dbg.grappleSystem.detach === 'function') {
-            dbg.grappleSystem.detach();
-          }
-        }
       }
     },
     setDustDensity(density) {

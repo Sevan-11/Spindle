@@ -20,7 +20,7 @@ import { GrappleSystem } from './abilities/GrappleSystem.js';
 import { SilkSystem } from './abilities/SilkSystem.js';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { FollowCamera } from './camera/FollowCamera.js';
-import { GOAL_ELEVATION, SPAWN_POSITION } from './config/constants.js';
+import { SPAWN_POSITION } from './config/constants.js';
 import { ImpactParticles } from './fx/ImpactParticles.js';
 import { CollisionWorld } from './physics/CollisionWorld.js';
 import { createMaterialPalette } from './render/materials.js';
@@ -31,149 +31,152 @@ import { SettingsStore } from './state/SettingsStore.js';
 import { DemoShell } from './ui/DemoShell.js';
 import { Hud } from './ui/Hud.js';
 import { createDebugHud } from './ui/debugHud.js';
-import { buildClockworkTown } from './world/clockworkTown.js';
-import { buildCollectiblesSystem } from './world/collectibles.js';
-import { buildMacroWorld } from './world/macroWorld.js';
-import { buildMechanicsGym } from './world/mechanicsGym.js';
 import { PuzzleSystem } from './world/PuzzleSystem.js';
 import { buildZone1Workbench } from './world/zone1Workbench.js';
 
-const _params = new URLSearchParams(window.location.search);
-const ACTIVE_SCENE =
-  _params.get('gym') === '1'
-    ? 'gym'
-    : _params.get('valley') === '1'
-      ? 'macro'
-      : 'workbench'; // 'workbench' | 'macro' | 'gym' | 'town'
-const isGym = ACTIVE_SCENE === 'gym' || ACTIVE_SCENE === 'macro' || ACTIVE_SCENE === 'workbench';
-function bootstrap() {
-  document.body.classList.toggle('scene-gym', isGym);
-  const s = document.getElementById('game-canvas');
-  const t = document.getElementById('respawn-overlay');
-  const e = new SettingsStore();
-  const n = () => (e.get('graphicsProfile') === 'smooth' ? 1 : 1.5);
-  const i = new WebGLRenderer({
-    canvas: s,
+const params = new URLSearchParams(window.location.search);
+const ACTIVE_SCENE = import.meta.env.DEV && params.get('gym') === '1' ? 'gym' : 'workbench';
+
+async function loadWorld(scene, collisionWorld, puzzleSystem, renderer) {
+  if (import.meta.env.DEV && params.get('gym') === '1') {
+    const { buildMechanicsGym } = await import('./world/mechanicsGym.js');
+    return buildMechanicsGym(scene, collisionWorld, puzzleSystem);
+  }
+  return buildZone1Workbench(scene, collisionWorld, puzzleSystem, renderer);
+}
+
+async function bootstrap() {
+  document.body.classList.add('scene-gym');
+
+  const canvas = document.getElementById('game-canvas');
+  const respawnOverlay = document.getElementById('respawn-overlay');
+  const worldToastEl = document.getElementById('world-toast');
+  const worldToastKickerEl = document.getElementById('world-toast-kicker');
+  const worldToastTitleEl = document.getElementById('world-toast-title');
+
+  const settingsStore = new SettingsStore();
+  const getTargetDpr = () => (settingsStore.get('graphicsProfile') === 'smooth' ? 1 : 1.5);
+
+  const renderer = new WebGLRenderer({
+    canvas,
     antialias: true,
     powerPreference: 'high-performance',
     alpha: false,
   });
-  i.setPixelRatio(Math.min(window.devicePixelRatio || 1, n()));
-  i.setSize(window.innerWidth, window.innerHeight, false);
-  i.toneMapping = ACESFilmicToneMapping;
-  i.toneMappingExposure = 1.08;
-  i.outputColorSpace = SRGBColorSpace;
-  const r = new Scene();
-  const a = new PMREMGenerator(i);
-  r.environment = a.fromScene(new RoomEnvironment(), 0.04).texture;
-  r.environmentIntensity = 0.62;
-  a.dispose();
-  const o = new PerspectiveCamera(
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, getTargetDpr()));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.outputColorSpace = SRGBColorSpace;
+
+  const scene = new Scene();
+  const pmrem = new PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.62;
+  pmrem.dispose();
+
+  const camera = new PerspectiveCamera(
     68,
     window.innerWidth / Math.max(1, window.innerHeight),
     0.12,
     420,
   );
-  const c = new WebGLRenderTarget(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight), {
-    type: HalfFloatType,
-  });
-  const l = new EffectComposer(i, c);
-  l.addPass(new RenderPass(r, o));
-  const h = new UnrealBloomPass(
+  const renderTarget = new WebGLRenderTarget(
+    Math.max(1, window.innerWidth),
+    Math.max(1, window.innerHeight),
+    { type: HalfFloatType },
+  );
+  const composer = new EffectComposer(renderer, renderTarget);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloomPass = new UnrealBloomPass(
     new Vector2(Math.max(1, window.innerWidth), Math.max(1, window.innerHeight)),
     0.34,
     0.3,
     1.04,
   );
-  l.addPass(h);
-  l.addPass(new OutputPass());
-  let u = e.get('graphicsProfile') !== 'smooth';
-  const d = createMaterialPalette();
-  const f = new CollisionWorld();
-  const puzzleSystem = new PuzzleSystem(r, f);
-  const g =
-    ACTIVE_SCENE === 'gym'
-      ? buildMechanicsGym(r, f, puzzleSystem)
-      : ACTIVE_SCENE === 'macro'
-        ? buildMacroWorld(r, f, puzzleSystem, i)
-        : ACTIVE_SCENE === 'workbench'
-          ? buildZone1Workbench(r, f, puzzleSystem, i)
-          : buildClockworkTown(r, d, f);
-  if (g && g.spawnPoint) {
-    SPAWN_POSITION.copy(g.spawnPoint);
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+  let useBloom = settingsStore.get('graphicsProfile') !== 'smooth';
+
+  const palette = createMaterialPalette();
+  const collisionWorld = new CollisionWorld();
+  const puzzleSystem = new PuzzleSystem(scene, collisionWorld);
+  const world = await loadWorld(scene, collisionWorld, puzzleSystem, renderer);
+
+  if (world && world.spawnPoint) {
+    SPAWN_POSITION.copy(world.spawnPoint);
   }
-  const v = { resetCheckpoints() {}, update() {} };
-  const m = { update() {} };
-  if (typeof g.setDustDensity == 'function') {
-    g.setDustDensity(e.get('graphicsProfile') === 'smooth' ? 0.5 : 1);
+  if (typeof world.setDustDensity === 'function') {
+    world.setDustDensity(settingsStore.get('graphicsProfile') === 'smooth' ? 0.5 : 1);
   }
-  const p = new HeroSpindle();
-  r.add(p.root);
-  r.add(p.shadowMesh);
-  const S = new FocusPounce(r, f);
-  const y = new SilkSystem(r, d, f);
-  const _ = new GrappleSystem(r, d, f);
-  const focusSystem = new FocusSystem(r);
-  const C = new SpiderController(p, f, S, y, _);
-  C.puzzleSystem = puzzleSystem;
+
+  const hero = new HeroSpindle();
+  scene.add(hero.root);
+  scene.add(hero.shadowMesh);
+
+  const focusPounce = new FocusPounce(scene, collisionWorld);
+  const silkSystem = new SilkSystem(scene, palette, collisionWorld);
+  const grappleSystem = new GrappleSystem(scene, palette, collisionWorld);
+  const focusSystem = new FocusSystem(scene);
+  const spider = new SpiderController(hero, collisionWorld, focusPounce, silkSystem, grappleSystem);
+  spider.puzzleSystem = puzzleSystem;
+
   const applyWorldSpawnForward = () => {
-    if (g && g.spawnForward) {
-      C.forward.copy(g.spawnForward).normalize();
-      C.lastCheckpointForward.copy(C.forward);
-      C._orthogonalizeForward();
-      C._syncRigTransform(1);
+    if (world && world.spawnForward) {
+      spider.forward.copy(world.spawnForward).normalize();
+      spider.lastCheckpointForward.copy(spider.forward);
+      spider._orthogonalizeForward();
+      spider._syncRigTransform(1);
     }
   };
   applyWorldSpawnForward();
-  const E = new AudioEngine();
-  E.setMasterVolume(e.get('masterVolume'));
-  E.setAmbienceVolume(e.get('ambienceVolume'));
-  const R = new ImpactParticles(r);
-  C.onScuttleStep = (X) => E.playScuttleStep(X);
-  C.onPounceLaunch = () => {
-    E.playPounceLaunch();
-    R.emitBurst(C.pos, 'stone', 6, 1.8, C.surfaceNormal);
+
+  const audio = new AudioEngine();
+  audio.setMasterVolume(settingsStore.get('masterVolume'));
+  audio.setAmbienceVolume(settingsStore.get('ambienceVolume'));
+
+  const particles = new ImpactParticles(scene);
+  spider.onScuttleStep = (mat) => audio.playScuttleStep(mat);
+  spider.onPounceLaunch = () => {
+    audio.playPounceLaunch();
+    particles.emitBurst(spider.pos, 'stone', 6, 1.8, spider.surfaceNormal);
   };
-  C.onLand = (X, Z) => {
-    E.playLand(X, Z);
-    R.emitBurst(C.pos, X, Math.round(6 + Z * 6), 2 + Z * 1.4, C.surfaceNormal);
+  spider.onLand = (mat, intensity) => {
+    audio.playLand(mat, intensity);
+    particles.emitBurst(
+      spider.pos,
+      mat,
+      Math.round(6 + intensity * 6),
+      2 + intensity * 1.4,
+      spider.surfaceNormal,
+    );
   };
-  C.onNonStickSlip = () => E.playNonStickSlip();
-  C.onSilkWeave = () => {
-    E.playSilkWeave();
-    R.emitBurst(C.pos, 'silk', 8, 2.2);
+  spider.onNonStickSlip = () => audio.playNonStickSlip();
+  spider.onSilkWeave = () => {
+    audio.playSilkWeave();
+    particles.emitBurst(spider.pos, 'silk', 8, 2.2);
   };
-  C.onSwingLaunch = () => {
-    E.playSwingLaunch();
-    R.emitBurst(C.pos, 'brass', 6, 3.2, null, 0.3);
+  spider.onSwingLaunch = () => {
+    audio.playSwingLaunch();
+    particles.emitBurst(spider.pos, 'brass', 6, 3.2, null, 0.3);
   };
-  C.onCheckpointActivated = () => E.playCheckpointChime();
-  C.onPendulumImpact = () => E.playPendulumImpact();
-  let collectibles = null;
-  const b = new FollowCamera(o, f, {
-    cameraMode: e.get('cameraMode'),
+  spider.onCheckpointActivated = () => audio.playCheckpointChime();
+
+  const followCamera = new FollowCamera(camera, collisionWorld, {
+    cameraMode: settingsStore.get('cameraMode'),
   });
-  C.onRespawnVisual = (X) => {
-    if (t) {
-      t.classList.toggle('is-fade', X === 'fade');
-      t.classList.toggle('is-impact', X === 'impact');
+  spider.onRespawnVisual = (kind) => {
+    if (respawnOverlay) {
+      respawnOverlay.classList.toggle('is-fade', kind === 'fade');
+      respawnOverlay.classList.toggle('is-impact', kind === 'impact');
     }
   };
-  C.onCameraReset = (X, Z, ot) => {
-    b.snapToStart(X, Z, ot);
+  spider.onCameraReset = (pos, normal, forward) => {
+    followCamera.snapToStart(pos, normal, forward);
   };
-  const introObjectiveEl = document.getElementById('intro-objective');
-  const btnSkipIntro = document.getElementById('btn-skip-intro');
-  const tutorialCardEl = document.getElementById('tutorial-card');
-  const tutorialBadgeEl = document.getElementById('tutorial-step-badge');
-  const tutorialTextEl = document.getElementById('tutorial-step-text');
-  const worldToastEl = document.getElementById('world-toast');
-  const worldToastKickerEl = document.getElementById('world-toast-kicker');
-  const worldToastTitleEl = document.getElementById('world-toast-title');
-  const btnSenseEl = document.getElementById('btn-sense');
 
   let worldToastTimer = null;
-  function showWorldToast(kicker, title, isRestored = false, durationMs = 2800) {
+  function showWorldToast(kicker, title, isHighlight = false, durationMs = 3000) {
     if (!worldToastEl) return;
     if (worldToastTimer) {
       clearTimeout(worldToastTimer);
@@ -181,7 +184,7 @@ function bootstrap() {
     }
     if (worldToastKickerEl) worldToastKickerEl.textContent = kicker;
     if (worldToastTitleEl) worldToastTitleEl.textContent = title;
-    worldToastEl.classList.toggle('is-restored', !!isRestored);
+    worldToastEl.classList.toggle('is-restored', Boolean(isHighlight));
     worldToastEl.classList.remove('is-hidden');
     worldToastTimer = setTimeout(() => {
       worldToastEl.classList.add('is-hidden');
@@ -189,497 +192,328 @@ function bootstrap() {
     }, durationMs);
   }
 
-  let onboardingStep = 0;
-  let wanderIdleSec = 0;
-  let lastSparksCount = 0;
-  let currentDistrict = 'Town Square';
-  let pendingDistrict = 'Town Square';
-  let pendingDistrictTimer = 0;
+  let runElapsedSec = 0;
+  let titleElapsedSec = 0;
+  let victoryElapsedSec = 0;
+  let hudShownAfterGlide = false;
+  let demoShell = null;
 
-  function setOnboardingStep(step) {
-    onboardingStep = step;
-    if (!tutorialCardEl) return;
-    if (step === 1) {
-      if (tutorialBadgeEl) tutorialBadgeEl.textContent = '1/3';
-      if (tutorialTextEl) tutorialTextEl.textContent = 'Tap the Compass to pulse Spider-Sense';
-      tutorialCardEl.classList.remove('is-hidden');
-      if (btnSenseEl) btnSenseEl.classList.add('is-hint-pulse');
-    } else if (step === 2) {
-      if (tutorialBadgeEl) tutorialBadgeEl.textContent = '2/3';
-      if (tutorialTextEl) tutorialTextEl.textContent = 'Hold SWING or Tap to Zip onto the Sundial';
-      tutorialCardEl.classList.remove('is-hidden');
-      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
-    } else if (step === 3) {
-      if (tutorialBadgeEl) tutorialBadgeEl.textContent = '3/3';
-      if (tutorialTextEl) tutorialTextEl.textContent = 'Collect the Luminous Spark on the Sundial';
-      tutorialCardEl.classList.remove('is-hidden');
-      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
-    } else {
-      tutorialCardEl.classList.add('is-hidden');
-      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
-    }
-  }
-
-  let x = 0;
-  let P = 0;
-  let F = 0;
-  let N = false;
-  let q = null;
-  collectibles =
-    isGym
-      ? {
-          getCounts: () => ({ clocksRestored: 0, totalClocks: 4, sparksCollected: 0, totalSparks: 24 }),
-          getDistrictAt: () =>
-            ACTIVE_SCENE === 'workbench'
-              ? "Clockmaker's Workbench"
-              : ACTIVE_SCENE === 'macro'
-                ? 'Spindle Valley'
-                : 'Mechanics Gym',
-          showIntroBeacon: () => null,
-          hideIntroBeacon() {},
-          triggerSense: () => null,
-          isSenseActive: () => false,
-          resetAll() {},
-          update() {},
-        }
-      : buildCollectiblesSystem({
-          scene: r,
-          palette: d,
-          collisionWorld: f,
-          settingsStore: e,
-          audio: E,
-          particles: R,
-          onMainspringRestored: (m, counts) => {
-            wanderIdleSec = 0;
-            if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
-            const rem = counts.totalClocks - counts.clocksRestored;
-            if (rem > 0) {
-              showWorldToast(
-                'CLOCK RESTORED',
-                `${m.district.toUpperCase()} — ${rem} REMAINING`,
-                true,
-                3600,
-              );
-            }
-          },
-          onAllClocksRestored: () => {
-            if (q && q.state === 'PLAYING') {
-              q.showVictory({
-                elapsedSec: x,
-                silkWoven: C.silkWovenCount,
-                falls: C.fallCount,
-              });
-            }
-          },
-        });
   const debugHud = createDebugHud({
-    spider: C,
-    grappleSystem: _,
-    scene: r,
-    walkables: g.walkables || [],
+    spider,
+    grappleSystem,
+    scene,
+    walkables: world.walkables || [],
     onReset: () => {
-      C.reset();
-      applyWorldSpawnForward();
-      puzzleSystem.reset();
-      focusSystem.reset();
-      $.setFocusActive(false);
-      $.hideMemoryLine();
-      $.clearInputs();
-      b.snapToStart(C.pos, C.surfaceNormal, C.forward);
+      resetSession();
+      followCamera.snapToStart(spider.pos, spider.surfaceNormal, spider.forward);
     },
   });
-  const D = collectibles;
-  const $ = new Hud({
-    canvas: s,
-    onPounceDown: () => C.triggerJump(),
-    onPounceUp: () => C.releasePounce(),
-    onPounceCancel: () => C.cancelPounceAim(),
-    onTargetedPounceDown: () => C.beginTargetedPounce(),
-    onTargetedPounceUp: () => C.releaseTargetedPounce(),
-    onTargetedPounceCancel: () => C.cancelTargetedPounce(),
-    onSilkTap: () => C.triggerSilk(),
-    onSilkHold: () => y.cancelOrDissolve(),
-    onSwingTap: () => C.triggerSwing(),
-    onSwingDown: () => C.beginSwing(),
-    onSwingUp: () => C.endSwing(),
-    onWebZip: () => C.triggerWebZip(),
+
+  const hud = new Hud({
+    canvas,
+    spider,
+    camera,
+    grappleSystem,
+    onPounceDown: () => spider.triggerJump(),
+    onPounceUp: () => spider.releasePounce(),
+    onPounceCancel: () => spider.cancelPounceAim(),
+    onTargetedPounceDown: () => spider.beginTargetedPounce(),
+    onTargetedPounceUp: () => spider.releaseTargetedPounce(),
+    onTargetedPounceCancel: () => spider.cancelTargetedPounce(),
+    onSilkTap: () => spider.triggerSilk(),
+    onSilkHold: () => silkSystem.cancelOrDissolve(),
+    onSwingTap: () => spider.triggerSwing(),
+    onSwingDown: () => spider.beginSwing(),
+    onSwingUp: () => spider.endSwing(),
+    onWebZip: () => spider.triggerWebZip(),
     onFocusToggle: () => {
-      const on = focusSystem.toggle(C.pos);
-      $.setFocusActive(on);
+      const active = focusSystem.toggle(spider.pos);
+      hud.setFocusActive(active);
     },
-    onSenseTap: () => {
-      if (isGym) return;
-      wanderIdleSec = 0;
-      if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
-      const res = collectibles.triggerSense(C.pos);
-      if (onboardingStep === 1) {
-        setOnboardingStep(2);
-      } else if (res) {
-        showWorldToast('SPIDER-SENSE', `${res.district.toUpperCase()} · ${res.distance}m`, false, 2200);
-      }
-    },
-    onOrbitDelta: (X, Z) => b.orbitBy(X, Z),
-    onToggleMute: () => E.toggleMute(),
+    onOrbitDelta: (dx, dy) => followCamera.orbitBy(dx, dy),
+    onToggleMute: () => audio.toggleMute(),
     onPauseTap: () => {
-      if (q) {
-        q.handlePauseOrBack();
-      }
+      if (demoShell) demoShell.handlePauseOrBack();
     },
   });
-  $.setMutedState(E.isMuted);
-  $.setTouchLayout(e.get('touchLayout'));
-  $.setGameplayVisible(false);
-  $.setEnabled(false);
-  $.setCollectibleCount(puzzleSystem.collectedCount, puzzleSystem.collectibles.length, false);
+
+  hud.setMutedState(audio.isMuted);
+  hud.setTouchLayout(settingsStore.get('touchLayout'));
+  hud.setGameplayVisible(false);
+  hud.setEnabled(false);
+  hud.setCollectibleCount(puzzleSystem.collectedCount, puzzleSystem.collectibles.length, false);
+
   puzzleSystem.onCollect = (collected, total, item) => {
-    $.setCollectibleCount(collected, total, collected > 0);
+    hud.setCollectibleCount(collected, total, collected > 0);
     if (collected > 0 && item) {
-      if (item.id && typeof e.markZoneEchoCollected === 'function') {
-        e.markZoneEchoCollected(ACTIVE_SCENE, item.id);
+      audio.playCheckpointChime();
+      if (item.id && typeof settingsStore.markZoneEchoCollected === 'function') {
+        settingsStore.markZoneEchoCollected(ACTIVE_SCENE, item.id);
       }
-      if (g && Array.isArray(g.memoryLines) && collected <= g.memoryLines.length) {
-        $.showMemoryLine(g.memoryLines[collected - 1]);
+      if (world && Array.isArray(world.memoryLines) && collected <= world.memoryLines.length) {
+        hud.showMemoryLine(world.memoryLines[collected - 1]);
       }
     }
   };
-  E._onMuteSync = (X) => $.setMutedState(X);
-  const U = document.getElementById('game-root');
-  const Y = () => {
-    const X = Math.max(1, U ? U.clientWidth : window.innerWidth);
-    const Z = Math.max(1, U ? U.clientHeight : window.innerHeight);
-    i.setPixelRatio(Math.min(window.devicePixelRatio || 1, n()));
-    i.setSize(X, Z, false);
-    l.setSize(X, Z);
-    h.resolution.set(X, Z);
-    b.applyViewport(X, Z);
+  audio._onMuteSync = (muted) => hud.setMutedState(muted);
+
+  const gameRoot = document.getElementById('game-root');
+  const handleResize = () => {
+    const width = Math.max(1, gameRoot ? gameRoot.clientWidth : window.innerWidth);
+    const height = Math.max(1, gameRoot ? gameRoot.clientHeight : window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, getTargetDpr()));
+    renderer.setSize(width, height, false);
+    composer.setSize(width, height);
+    bloomPass.resolution.set(width, height);
+    followCamera.applyViewport(width, height);
   };
-  const B = () => {
-    C.reset();
+
+  function resetSession() {
+    spider.reset();
     applyWorldSpawnForward();
     puzzleSystem.reset();
     focusSystem.reset();
-    $.setFocusActive(false);
-    $.hideMemoryLine();
-    v.resetCheckpoints();
-    x = 0;
-    $.clearInputs();
-    const counts = collectibles.getCounts();
-    $.update({
-      elevation: C.pos.y,
+    if (typeof world.resetProgress === 'function') {
+      world.resetProgress();
+    }
+    hud.setFocusActive(false);
+    hud.hideMemoryLine();
+    hud.clearInputs();
+    runElapsedSec = 0;
+    victoryElapsedSec = 0;
+    hud.update({
+      elevation: spider.pos.y,
       elapsedSec: 0,
-      silkCount: y.activeCount,
-      silkReady: y.isReady,
-      swingReady: _.isReady,
+      silkCount: silkSystem.activeCount,
+      silkReady: silkSystem.isReady,
+      swingReady: grappleSystem.isReady,
       focusActive: false,
-      clocksRestored: counts.clocksRestored,
-      totalClocks: counts.totalClocks,
-      sparksCollected: counts.sparksCollected,
-      totalSparks: counts.totalSparks,
     });
-  };
-  q = new DemoShell({
-    settingsStore: e,
-    audio: E,
+  }
+
+  demoShell = new DemoShell({
+    settingsStore,
+    audio,
     onAscend: () => {
-      B();
-      N = false;
-      wanderIdleSec = 0;
-      lastSparksCount = collectibles.getCounts().sparksCollected;
-      currentDistrict = 'Town Square';
-      pendingDistrict = 'Town Square';
-      pendingDistrictTimer = 0;
-      setOnboardingStep(0);
-      $.setGameplayVisible(false);
-      $.setEnabled(false);
-      const isFresh = !isGym && !e.getProgress().onboardingCompleted;
-      const introTarget = isFresh ? collectibles.showIntroBeacon(C.pos) : null;
-      if (introObjectiveEl) {
-        introObjectiveEl.classList.toggle('is-hidden', !isFresh);
-      }
-      b.startEntryGlide(C.pos, C.surfaceNormal, C.forward, {
-        cinematicPan: isFresh,
-        beaconPos: introTarget ? introTarget.pos : null,
+      resetSession();
+      hudShownAfterGlide = false;
+      hud.setGameplayVisible(false);
+      hud.setEnabled(false);
+      followCamera.startEntryGlide(spider.pos, spider.surfaceNormal, spider.forward, {
+        cinematicPan: false,
+        beaconPos: null,
       });
     },
-    onPauseChange: (X) => {
-      if (X) {
-        S.cancel();
-        _.detach();
-        y.cancelPending();
-        $.setEnabled(false);
+    onPauseChange: (paused) => {
+      if (paused) {
+        focusPounce.cancel();
+        grappleSystem.detach();
+        silkSystem.cancelPending();
+        hud.setEnabled(false);
       } else {
-        $.setGameplayVisible(true);
-        $.setEnabled(true);
+        hud.setGameplayVisible(true);
+        hud.setEnabled(true);
       }
     },
     onLastCheckpoint: () => {
-      C.respawnAtLastCheckpoint();
-      $.setGameplayVisible(true);
-      $.setEnabled(true);
+      spider.respawnAtLastCheckpoint();
+      hud.setGameplayVisible(true);
+      hud.setEnabled(true);
     },
     onRestartAscent: () => {
-      B();
-      wanderIdleSec = 0;
-      lastSparksCount = collectibles.getCounts().sparksCollected;
-      currentDistrict = 'Town Square';
-      pendingDistrict = 'Town Square';
-      pendingDistrictTimer = 0;
-      setOnboardingStep(0);
-      if (introObjectiveEl) introObjectiveEl.classList.add('is-hidden');
-      collectibles.hideIntroBeacon();
-      b.snapToStart(C.pos, C.surfaceNormal, C.forward);
-      $.setGameplayVisible(true);
-      $.setEnabled(true);
+      resetSession();
+      followCamera.snapToStart(spider.pos, spider.surfaceNormal, spider.forward);
+      hud.setGameplayVisible(true);
+      hud.setEnabled(true);
     },
     onReturnToTitle: () => {
-      B();
-      setOnboardingStep(0);
-      if (introObjectiveEl) introObjectiveEl.classList.add('is-hidden');
-      collectibles.hideIntroBeacon();
-      $.setGameplayVisible(false);
-      $.setEnabled(false);
-      P = 0;
-      if (typeof g.updateTitleCamera === 'function') g.updateTitleCamera(0, b);
-      else b.updateTitleOrbit(0);
+      resetSession();
+      hud.setGameplayVisible(false);
+      hud.setEnabled(false);
+      titleElapsedSec = 0;
+      if (typeof world.updateTitleCamera === 'function') {
+        world.updateTitleCamera(0, followCamera);
+      } else {
+        followCamera.updateTitleOrbit(0);
+      }
     },
-    onSettingsChange: (X, Z) => {
-      if (X === 'cameraMode') {
-        b.setMode(Z);
-        $.setRollComfort(b.rollComfortIntensity);
-      } else if (X === 'masterVolume') {
-        E.setMasterVolume(Z);
-      } else if (X === 'ambienceVolume') {
-        E.setAmbienceVolume(Z);
-      } else if (X === 'graphicsProfile') {
-        u = Z !== 'smooth';
-        if (typeof g.setDustDensity == 'function') {
-          g.setDustDensity(Z === 'smooth' ? 0.5 : 1);
+    onSettingsChange: (key, value) => {
+      if (key === 'cameraMode') {
+        followCamera.setMode(value);
+        hud.setRollComfort(followCamera.rollComfortIntensity);
+      } else if (key === 'masterVolume') {
+        audio.setMasterVolume(value);
+      } else if (key === 'ambienceVolume') {
+        audio.setAmbienceVolume(value);
+      } else if (key === 'graphicsProfile') {
+        useBloom = value !== 'smooth';
+        if (typeof world.setDustDensity === 'function') {
+          world.setDustDensity(value === 'smooth' ? 0.5 : 1);
         }
-        Y();
-      } else if (X === 'touchLayout') {
-        $.setTouchLayout(Z);
+        handleResize();
+      } else if (key === 'touchLayout') {
+        hud.setTouchLayout(value);
       }
     },
   });
-  C.onTowerCompleted = () => {
-    e.markTowerCompleted();
-    E.playSummitBell();
-  };
-  if (btnSkipIntro) {
-    btnSkipIntro.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      if (q && q.state === 'ENTRY_GLIDE') {
-        b.skipEntryGlide();
-        collectibles.hideIntroBeacon();
-        if (introObjectiveEl) introObjectiveEl.classList.add('is-hidden');
-        q.completeEntryGlide();
-        $.setGameplayVisible(true);
-        $.setEnabled(true);
-        if (!isGym && !e.getProgress().onboardingCompleted) {
-          setOnboardingStep(1);
-        }
+
+  function handleZoneEvents(events) {
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      if (ev === 'lock_retracted') {
+        audio.playCheckpointChime();
+        showWorldToast('SCALE BALANCED', 'CASEMENT LATCH UNLOCKED', true, 3200);
+      } else if (ev === 'window_opened') {
+        audio.playCheckpointChime();
+        showWorldToast('WINDOW OPEN', 'STEP ONTO THE SUNLIT SILL', true, 3400);
+      } else if (ev === 'zone_complete' && demoShell && demoShell.state === 'PLAYING') {
+        focusPounce.cancel();
+        grappleSystem.detach();
+        silkSystem.cancelPending();
+        hud.setGameplayVisible(false);
+        hud.setEnabled(false);
+        settingsStore.markTowerCompleted();
+        audio.playSummitBell();
+        demoShell.showVictory({
+          elapsedSec: runElapsedSec,
+          echoesCollected: puzzleSystem.collectedCount,
+          totalEchoes: puzzleSystem.collectibles.length || 3,
+          falls: spider.fallCount,
+        });
       }
-    });
+    }
   }
-  window.addEventListener('resize', Y);
-  window.addEventListener('orientationchange', () => setTimeout(Y, 80));
-  if (typeof ResizeObserver !== 'undefined' && U) {
-    new ResizeObserver(Y).observe(U);
+
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', () => setTimeout(handleResize, 80));
+  if (typeof ResizeObserver !== 'undefined' && gameRoot) {
+    new ResizeObserver(handleResize).observe(gameRoot);
   }
-  Y();
-  if (typeof g.updateTitleCamera === 'function') g.updateTitleCamera(0, b);
-  else b.updateTitleOrbit(0);
-  window.__SPINDLE__ = {
-    scene: r,
-    camera: o,
-    renderer: i,
-    spider: C,
-    spiderController: C,
-    collisionWorld: f,
-    focusPounce: S,
-    focusSystem,
-    puzzleSystem,
-    silkSystem: y,
-    grappleSystem: _,
-    followCamera: b,
-    hud: $,
-    debugHud,
-    world: g,
-    walkables: g.walkables || [],
-    tower: g,
-    level: v,
-    exterior: m,
-    expansion: D,
-    collectibles,
-    audio: E,
-    settingsStore: e,
-    demoShell: q,
-    GOAL_ELEVATION: GOAL_ELEVATION,
-    getRunElapsedSec: () => x,
-  };
-  let tt = performance.now();
-  function nt(X) {
-    requestAnimationFrame(nt);
-    const Z = Math.min(0.05, Math.max(0.001, (X - tt) / 1e3));
-    tt = X;
-    const ot = q.state;
-    const isActivePlay = ot === 'PLAYING' && !q.activeModal;
-    _.setCrosshairVisible(isActivePlay);
+  handleResize();
+  if (typeof world.updateTitleCamera === 'function') {
+    world.updateTitleCamera(0, followCamera);
+  } else {
+    followCamera.updateTitleOrbit(0);
+  }
+
+  // Dev/QA inspection handle (read-only by convention; game logic never depends on this global)
+  if (import.meta.env.DEV || params.get('debug') === '1') {
+    window.__SPINDLE__ = {
+      scene,
+      camera,
+      renderer,
+      spider,
+      collisionWorld,
+      focusPounce,
+      focusSystem,
+      puzzleSystem,
+      silkSystem,
+      grappleSystem,
+      followCamera,
+      hud,
+      debugHud,
+      world,
+      audio,
+      settingsStore,
+      demoShell,
+      getRunElapsedSec: () => runElapsedSec,
+    };
+  }
+
+  let lastFrameMs = performance.now();
+  function tick(nowMs) {
+    requestAnimationFrame(tick);
+    const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
+    lastFrameMs = nowMs;
+
+    const shellState = demoShell.state;
+    const isActivePlay = shellState === 'PLAYING' && !demoShell.activeModal;
+    grappleSystem.setCrosshairVisible(isActivePlay);
     debugHud.setVisible(isActivePlay);
-    if (ot === 'TITLE') {
-      P += Z;
-      f.stepGears(Z);
-      g.update(Z);
-      v.update(Z);
-      if (typeof g.updateTitleCamera === 'function') g.updateTitleCamera(P, b);
-      else b.updateTitleOrbit(P);
-      E.update(Z, {
-        timeScale: 1,
+
+    if (shellState === 'TITLE') {
+      titleElapsedSec += dt;
+      collisionWorld.stepGears(dt);
+      world.update(dt);
+      if (typeof world.updateTitleCamera === 'function') {
+        world.updateTitleCamera(titleElapsedSec, followCamera);
+      } else {
+        followCamera.updateTitleOrbit(titleElapsedSec);
+      }
+      audio.update(dt, { timeScale: 1, focusActive: false, pendulumDist: 99, pendulumSpeed: 0 });
+    } else if (shellState === 'ENTRY_GLIDE') {
+      collisionWorld.stepGears(dt);
+      world.update(dt);
+      const glideDone = followCamera.stepEntryGlide(dt);
+      if (!hudShownAfterGlide && followCamera._entryElapsed >= 0.7) {
+        hudShownAfterGlide = true;
+        hud.setGameplayVisible(true);
+      }
+      audio.update(dt, { timeScale: 1, focusActive: false, pendulumDist: 99, pendulumSpeed: 0 });
+      hud.update({
+        elevation: spider.pos.y,
+        elapsedSec: 0,
+        silkCount: silkSystem.activeCount,
+        silkReady: silkSystem.isReady,
+        swingReady: grappleSystem.isReady,
         focusActive: false,
+      });
+      if (glideDone) {
+        demoShell.completeEntryGlide();
+        hud.setGameplayVisible(true);
+        hud.setEnabled(true);
+      }
+    } else if (shellState === 'PLAYING') {
+      const rawDt = Math.min(dt, 0.05);
+      const effectiveScale = Math.min(focusPounce.timeScale, spider.hangtimeTimeScale || 1);
+      const scaledDt = rawDt * effectiveScale;
+      runElapsedSec += rawDt;
+
+      collisionWorld.stepGears(scaledDt);
+      world.update(scaledDt);
+      spider.update(rawDt, scaledDt, hud.input, followCamera);
+      if (typeof world.checkBoundary === 'function') {
+        world.checkBoundary(spider, grappleSystem);
+      }
+      puzzleSystem.update(scaledDt, spider.pos, grappleSystem);
+      focusSystem.update(scaledDt, spider.pos, puzzleSystem, camera);
+      if (typeof world.evaluateProgress === 'function') {
+        handleZoneEvents(world.evaluateProgress(spider.pos));
+      }
+      particles.update(rawDt);
+      followCamera.update(rawDt, spider, focusPounce, hud.isOrbiting);
+      audio.update(dt, {
+        timeScale: focusPounce.timeScale,
+        focusActive: focusPounce.isActive,
         pendulumDist: 99,
         pendulumSpeed: 0,
       });
-    } else if (ot === 'ENTRY_GLIDE') {
-      f.stepGears(Z);
-      g.update(Z);
-      v.update(Z);
-      const I = b.stepEntryGlide(Z);
-      if (!N && b._entryElapsed >= 0.7) {
-        N = true;
-        $.setGameplayVisible(true);
-      }
-      const O = f.pendulumHazard;
-      E.update(Z, {
-        timeScale: 1,
-        focusActive: false,
-        pendulumDist: O.active ? C.pos.distanceTo(O.bob) : 99,
-        pendulumSpeed: O.active ? O.bobVel.length() : 0,
+      hud.update({
+        elevation: spider.pos.y,
+        elapsedSec: runElapsedSec,
+        silkCount: silkSystem.activeCount,
+        silkReady: silkSystem.isReady,
+        swingReady: grappleSystem.isReady,
+        focusActive: focusPounce.isActive,
+        isSprinting: spider.isSprinting,
+        rollComfort: followCamera.rollComfortIntensity,
       });
-      const counts = collectibles.getCounts();
-      $.update({
-        elevation: C.pos.y,
-        elapsedSec: 0,
-        silkCount: y.activeCount,
-        silkReady: y.isReady,
-        swingReady: _.isReady,
-        focusActive: false,
-        clocksRestored: counts.clocksRestored,
-        totalClocks: counts.totalClocks,
-        sparksCollected: counts.sparksCollected,
-        totalSparks: counts.totalSparks,
-      });
-      if (I) {
-        collectibles.hideIntroBeacon();
-        if (introObjectiveEl) introObjectiveEl.classList.add('is-hidden');
-        q.completeEntryGlide();
-        $.setGameplayVisible(true);
-        $.setEnabled(true);
-        if (!isGym && !e.getProgress().onboardingCompleted) {
-          setOnboardingStep(1);
-        }
-      }
-    } else if (ot === 'PLAYING') {
-      const rawDt = Math.min(Z, 0.05);
-      const effectiveScale = Math.min(S.timeScale, C.hangtimeTimeScale || 1);
-      const I = rawDt * effectiveScale;
-      x += rawDt;
-      f.stepGears(I);
-      g.update(I);
-      v.update(I);
-      m.update(I);
-      D.update(I, C.pos);
-      C.update(rawDt, I, $.input, b);
-      puzzleSystem.update(I, C.pos, _);
-      focusSystem.update(I, C.pos, puzzleSystem, o);
-      R.update(rawDt);
-      b.update(rawDt, C, S, $.isOrbiting);
-      const O = f.pendulumHazard;
-      E.update(Z, {
-        timeScale: S.timeScale,
-        focusActive: S.isActive,
-        pendulumDist: O.active ? C.pos.distanceTo(O.bob) : 99,
-        pendulumSpeed: O.active ? O.bobVel.length() : 0,
-      });
-      const counts = collectibles.getCounts();
-      if (!isGym) {
-        if (counts.sparksCollected > lastSparksCount) {
-          lastSparksCount = counts.sparksCollected;
-          wanderIdleSec = 0;
-          if (btnSenseEl) btnSenseEl.classList.remove('is-hint-pulse');
-        }
-        if (onboardingStep === 2) {
-          if (C.isSwinging || (C.pos.y >= 3.5 && Math.hypot(C.pos.x, C.pos.z) < 7.5)) {
-            setOnboardingStep(3);
-          }
-        } else if (onboardingStep === 3) {
-          if (counts.sparksCollected > 0 || counts.clocksRestored > 0) {
-            setOnboardingStep(0);
-            e.markOnboardingCompleted();
-            showWorldToast('PLAZA READY', 'EXPLORE FREELY · TAP COMPASS ANYTIME', true, 2600);
-          }
-        } else if (counts.clocksRestored < counts.totalClocks) {
-          wanderIdleSec += Z;
-          if (wanderIdleSec >= 25 && btnSenseEl && !btnSenseEl.classList.contains('is-hint-pulse')) {
-            btnSenseEl.classList.add('is-hint-pulse');
-          }
-        }
-        const dName = collectibles.getDistrictAt(C.pos);
-        if (dName !== currentDistrict) {
-          if (dName === pendingDistrict) {
-            pendingDistrictTimer += Z;
-            if (pendingDistrictTimer >= 1.2) {
-              currentDistrict = dName;
-              pendingDistrictTimer = 0;
-              showWorldToast('DISTRICT', dName.toUpperCase(), false, 2400);
-            }
-          } else {
-            pendingDistrict = dName;
-            pendingDistrictTimer = 0;
-          }
-        } else {
-          pendingDistrict = currentDistrict;
-          pendingDistrictTimer = 0;
-        }
-      }
-      $.update({
-        elevation: C.pos.y,
-        elapsedSec: x,
-        silkCount: y.activeCount,
-        silkReady: y.isReady,
-        swingReady: _.isReady,
-        focusActive: S.isActive,
-        isSprinting: C.isSprinting,
-        rollComfort: b.rollComfortIntensity,
-        clocksRestored: counts.clocksRestored,
-        totalClocks: counts.totalClocks,
-        sparksCollected: counts.sparksCollected,
-        totalSparks: counts.totalSparks,
-      });
-    } else {
-      if (ot !== 'PAUSED') {
-        if (ot === 'VICTORY') {
-          F += Z;
-          f.stepGears(Z);
-          g.update(Z);
-          v.update(Z);
-          m.update(Z);
-          b.updateVictoryOrbit(Z, F, C.pos);
-          E.update(Z, {
-            timeScale: 1,
-            focusActive: false,
-            pendulumDist: 99,
-            pendulumSpeed: 0,
-          });
-        }
-      }
+    } else if (shellState === 'VICTORY') {
+      victoryElapsedSec += dt;
+      collisionWorld.stepGears(dt);
+      world.update(dt);
+      followCamera.updateVictoryOrbit(dt, victoryElapsedSec, spider.pos);
+      audio.update(dt, { timeScale: 1, focusActive: false, pendulumDist: 99, pendulumSpeed: 0 });
     }
+
     debugHud.update();
-    if (u) {
-      l.render();
+    if (useBloom) {
+      composer.render();
     } else {
-      i.render(r, o);
+      renderer.render(scene, camera);
     }
   }
-  requestAnimationFrame(nt);
+  requestAnimationFrame(tick);
 }
+
 bootstrap();

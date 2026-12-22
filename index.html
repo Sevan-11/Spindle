@@ -13,15 +13,15 @@
     <meta name="apple-mobile-web-app-title" content="SPINDLE" />
     <meta
       name="description"
-      content="SPINDLE — Scale the colossal interlocking brass gears and shadowed rafters of a Victorian Clockmaker's Tower as a nimble jumping spider."
+      content="SPINDLE — Explore a sunlit watercolor Clockmaker's Workbench as a tiny jumping spider. Weave silk, solve mechanical puzzles, collect Memory Echoes, and unlock the casement window."
     />
-    <meta property="og:title" content="SPINDLE — The Clockmaker's Tower" />
+    <meta property="og:title" content="SPINDLE — The Clockmaker's Workbench" />
     <meta
       property="og:description"
-      content="A 3D vertical ascent inside a monumental Victorian Clockmaker's Tower. Wrap 360° around weathered timber beams, weave silk bridges, and reach the XII Clock Face."
+      content="A 3D watercolor macro-world adventure. Scuttle 360°, web-swing across brass instruments, tip the apothecary scale, and escape beyond the casement window."
     />
     <meta property="og:type" content="website" />
-    <title>SPINDLE — The Clockmaker's Tower</title>
+    <title>SPINDLE — The Clockmaker's Workbench</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -40,7 +40,7 @@
         <p>SPINDLE requires JavaScript and WebGL enabled to run.</p>
       </div>
     </noscript>
-    <main id="game-root" aria-label="SPINDLE — The Clockmaker's Tower">
+    <main id="game-root" aria-label="SPINDLE — The Clockmaker's Workbench">
       <canvas id="game-canvas" aria-label="SPINDLE 3D viewport"></canvas>
 
       <!-- Subtle Hunter's Focus slow-motion atmospheric vignette -->
@@ -49,7 +49,7 @@
       <!-- Lightweight outer-edge peripheral comfort vignette active only during major 360° surface rolls -->
       <div id="roll-comfort-vignette" aria-hidden="true"></div>
 
-      <!-- Brief screen fade / impact flash for fall & pendulum respawns (zero text/banners) -->
+      <!-- Brief screen fade / impact flash for fall respawns (zero text/banners) -->
       <div id="respawn-overlay" aria-hidden="true"></div>
 
       <!-- ================================================================
@@ -61,28 +61,8 @@
           <span class="hud-title">SPINDLE</span>
         </div>
         <div class="hud-right">
-          <div class="hud-elevation" aria-live="off">
-            <span class="hud-elev-label">CLOCKS</span>
-            <div class="hud-elev-bar" aria-hidden="true">
-              <div id="hud-elev-fill" class="hud-elev-fill"></div>
-            </div>
-            <span id="hud-elev-value" class="hud-elev-value">0/4 · ✦ 0/24</span>
-          </div>
-          <span class="hud-divider" aria-hidden="true"></span>
           <span id="hud-timer" class="hud-timer" aria-label="Elapsed exploration time">00:00.0</span>
           <div class="hud-icon-group">
-            <button
-              id="btn-sense"
-              class="hud-icon-btn"
-              type="button"
-              aria-label="Spider-Sense pulse to nearest Mainspring"
-              title="Spider-Sense (R / Tab)"
-            >
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="9"></circle>
-                <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
-              </svg>
-            </button>
             <button
               id="btn-mute"
               class="hud-icon-btn hud-mute-btn"
@@ -117,22 +97,10 @@
       </header>
       <div id="hud-sprint-pill" class="hud-sprint-pill" aria-hidden="true">SPRINT</div>
 
-      <!-- Cinematic Intro Objective Banner (visible only during ENTRY_GLIDE) -->
-      <div id="intro-objective" class="intro-objective is-hidden" aria-live="polite">
-        <p class="intro-objective__text">Restore the 4 District Clocks &mdash; follow the golden beacons</p>
-        <button id="btn-skip-intro" class="intro-skip-btn" type="button">SKIP</button>
-      </div>
-
-      <!-- Compact 3-Step Plaza Micro-Tutorial Pill -->
-      <div id="tutorial-card" class="tutorial-card is-hidden" aria-live="polite">
-        <span id="tutorial-step-badge" class="tutorial-card__badge">1/3</span>
-        <span id="tutorial-step-text" class="tutorial-card__text">Tap the Compass to pulse Spider-Sense</span>
-      </div>
-
-      <!-- Subtle District Name & Mainspring Restoration Toast -->
+      <!-- Subtle Zone Milestone Toast -->
       <div id="world-toast" class="world-toast is-hidden" aria-live="polite">
-        <span id="world-toast-kicker" class="world-toast__kicker">DISTRICT</span>
-        <span id="world-toast-title" class="world-toast__title">TOWN SQUARE</span>
+        <span id="world-toast-kicker" class="world-toast__kicker">ZONE I</span>
+        <span id="world-toast-title" class="world-toast__title">CLOCKMAKER'S WORKBENCH</span>
       </div>
 
       <!-- ================================================================
@@ -192,9 +160,9 @@
         <span><kbd>WASD</kbd> Move</span>
         <span><kbd>Space</kbd> Jump</span>
         <span><kbd>Shift</kbd> Sprint</span>
-        <span><kbd>E</kbd> Swing &middot; Zip</span>
-        <span><kbd>Q</kbd> Silk</span>
-        <span><kbd>R</kbd> Sense</span>
+        <span><kbd>E</kbd> Swing &middot; Zip &middot; Pull</span>
+        <span><kbd>Q</kbd> Focus</span>
+        <span><kbd>X</kbd> Cut</span>
         <span><kbd>Esc</kbd> Pause</span>
       </aside>
 
@@ -331,7 +299,7 @@
               <span class="horology-btn__text">LAST CHECKPOINT</span>
             </button>
             <button id="btn-pause-restart" class="horology-btn horology-btn--secondary" type="button">
-              <span class="horology-btn__text">RESTART ASCENT</span>
+              <span class="horology-btn__text">RESTART WORKBENCH</span>
             </button>
             <div class="plate-pair">
               <button id="btn-pause-settings" class="horology-btn horology-btn--ghost" type="button">
@@ -557,7 +525,7 @@
                   <span class="control-callout control-callout--touch">THUMBSTICK &bull; SPRINT &bull; DRAG VIEW</span>
                   <span class="control-callout control-callout--desktop">WASD &bull; SHIFT SPRINT &bull; DRAG MOUSE</span>
                 </div>
-                <p class="control-desc">Walk seamlessly around timber beams, sides, and undersides. Avoid oiled-iron collars.</p>
+                <p class="control-desc">Walk seamlessly around oak drawers, shelves, walls, and undersides across the workshop.</p>
               </div>
             </li>
 
@@ -577,11 +545,11 @@
                   <span class="control-callout control-callout--touch">TAP JUMP</span>
                   <span class="control-callout control-callout--desktop">SPACE</span>
                 </div>
-                <p class="control-desc">Leap freely off cobbles, walls, or undersides. Press mid-swing for a momentum boost.</p>
+                <p class="control-desc">Leap freely off instruments, ledges, or walls. Press mid-swing for a momentum boost.</p>
               </div>
             </li>
 
-            <!-- 3. Hybrid Silk Bridge (SILK) -->
+            <!-- 3. Silk Pull & Bridge (SILK) -->
             <li class="control-item">
               <div class="control-icon" aria-hidden="true">
                 <svg viewBox="0 0 36 36" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.4">
@@ -593,15 +561,15 @@
               </div>
               <div class="control-copy">
                 <div class="control-head">
-                  <span class="control-name">Freeform Silk Bridge</span>
-                  <span class="control-callout control-callout--touch">TAP SILK TWICE</span>
-                  <span class="control-callout control-callout--desktop">PRESS Q TWICE</span>
+                  <span class="control-name">Silk Pull &amp; Anchor</span>
+                  <span class="control-callout control-callout--touch">TAP ANCHOR &bull; HOLD CUT</span>
+                  <span class="control-callout control-callout--desktop">TAP E PULL &bull; X CUT STRAND</span>
                 </div>
-                <p class="control-desc">Anchor silk anywhere, then aim or crawl elsewhere and tap again to span gaps (6 active).</p>
+                <p class="control-desc">Pull brass weights and casement latches with silk, or cut active strands anytime with X.</p>
               </div>
             </li>
 
-            <!-- 4. Web-Swing & Zip (SWING) -->
+            <!-- 4. Web-Swing, Zip & Focus -->
             <li class="control-item">
               <div class="control-icon" aria-hidden="true">
                 <svg viewBox="0 0 36 36" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.4">
@@ -613,11 +581,11 @@
               </div>
               <div class="control-copy">
                 <div class="control-head">
-                  <span class="control-name">Web-Swing &amp; Zip</span>
-                  <span class="control-callout control-callout--touch">HOLD SWING &bull; TAP ZIP</span>
-                  <span class="control-callout control-callout--desktop">HOLD E &bull; TAP E ZIP &bull; R SENSE</span>
+                  <span class="control-name">Web-Swing, Zip &amp; Focus</span>
+                  <span class="control-callout control-callout--touch">HOLD SWING &bull; TAP ZIP &bull; FOCUS</span>
+                  <span class="control-callout control-callout--desktop">HOLD E &bull; TAP E ZIP &bull; Q FOCUS</span>
                 </div>
-                <p class="control-desc">Hold to pendulum-swing off lamps, eaves, and rooftops. Quick-tap to web-zip straight to the reticle.</p>
+                <p class="control-desc">Hold to pendulum-swing off shelves and lamps. Quick-tap to web-zip, or toggle Focus to spot linkages and Echoes.</p>
               </div>
             </li>
           </ul>
@@ -631,7 +599,7 @@
       </section>
 
       <!-- ================================================================
-           5. ELEVATED VICTORY MEDALLION (ALL 4 DISTRICT CLOCKS RESTORED)
+           5. ZONE 1 VICTORY MEDALLION (CASEMENT UNLOCKED)
            ================================================================ -->
       <section
         id="victory-overlay"
@@ -658,13 +626,13 @@
               <line x1="48" y1="82" x2="48" y2="90" stroke="#c8a45d" stroke-width="1.1" />
               <line x1="6" y1="48" x2="14" y2="48" stroke="#c8a45d" stroke-width="1.1" />
               <line x1="82" y1="48" x2="90" y2="48" stroke="#c8a45d" stroke-width="1.1" />
-              <text x="48" y="55" text-anchor="middle" fill="#f3dfb0" font-family="Cinzel, Georgia, serif" font-size="22" font-weight="700" letter-spacing="2">XII</text>
+              <text x="48" y="55" text-anchor="middle" fill="#f3dfb0" font-family="Cinzel, Georgia, serif" font-size="22" font-weight="700" letter-spacing="2">I</text>
             </svg>
           </div>
 
           <header class="plate-header plate-header--victory">
-            <span class="plate-kicker">ALL 4 DISTRICT CLOCKS RESTORED</span>
-            <h2 id="victory-heading" class="plate-title plate-title--victory">XII &mdash; TOWN AWAKENED</h2>
+            <span class="plate-kicker">ZONE 1 COMPLETE &bull; THE WORKBENCH</span>
+            <h2 id="victory-heading" class="plate-title plate-title--victory">BEYOND THE CASEMENT</h2>
             <div class="silk-divider silk-divider--compact" aria-hidden="true">
               <span class="silk-divider__line"></span>
               <span class="silk-divider__diamond"></span>
@@ -673,15 +641,15 @@
           </header>
 
           <!-- Clean 3-Column Horology Stat Bar -->
-          <div class="victory-stats" aria-label="Exploration Summary">
+          <div class="victory-stats" aria-label="Zone 1 Summary">
             <div class="victory-stat">
               <span class="victory-stat__label">TIME</span>
               <span id="victory-stat-time" class="victory-stat__value">00:00.0</span>
               <span id="victory-badge-best" class="victory-badge" hidden>NEW BEST</span>
             </div>
             <div class="victory-stat">
-              <span class="victory-stat__label">SILK WOVEN</span>
-              <span id="victory-stat-silk" class="victory-stat__value">0</span>
+              <span class="victory-stat__label">ECHOES</span>
+              <span id="victory-stat-silk" class="victory-stat__value">0 / 3</span>
             </div>
             <div class="victory-stat">
               <span class="victory-stat__label">SLIPS</span>

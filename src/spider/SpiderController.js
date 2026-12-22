@@ -12,8 +12,6 @@ import {
   Vector3,
 } from 'three';
 import {
-  CLOCK_FACE_POSITION,
-  CLOCK_FACE_RADIUS,
   GRAVITY,
   MAX_BRIDGE_LENGTH,
   MAX_DRAGLINE_LENGTH,
@@ -210,8 +208,6 @@ export class SpiderController {
     this.lastCheckpointForward.copy(_vec19);
     this.activeCheckpointId = null;
     this.goalReached = false;
-    this.towerCompleted = false;
-    this.collisionWorld.setTowerUnlocked(false);
     this.groundSpeed = 0;
     this.airborneTime = 0;
     this.coyoteTimer = 0;
@@ -997,14 +993,6 @@ export class SpiderController {
     }
     this._syncSilkButtonLabel();
     this._checkDiegeticCheckpoints();
-    if (!this.goalReached) {
-      _vec36.copy(this.pos).addScaledVector(this.surfaceNormal, 0.14);
-      const o = this.collisionWorld.checkPendulumHit(_vec36, 0.24);
-      if (o) {
-        this._triggerPendulumImpact(o.knockDir);
-        return;
-      }
-    }
     if (this.pos.y < this.collisionWorld.shaftBounds.abyssY) {
       this._triggerFallRespawn();
       return;
@@ -1539,12 +1527,6 @@ export class SpiderController {
     const o = this.collisionWorld.shaftBounds;
     _vec28.x = Math.max(o.minX, Math.min(o.maxX, _vec28.x));
     _vec28.z = Math.max(o.minZ, Math.min(o.maxZ, _vec28.z));
-    if (
-      this.surfaceNormal.y > 0.7 &&
-      this.collisionWorld.isBlockedByBelfryParapet(_vec28.x, this.pos.y)
-    ) {
-      _vec28.z = Math.max(this.collisionWorld.belfryNorthParapet.minZ, _vec28.z);
-    }
     let c = null;
     if (
       this.surfaceNormal.y > 0.7 &&
@@ -1848,17 +1830,7 @@ export class SpiderController {
       }
     }
     if (!this.grounded) {
-      const a = this.pos.z;
       this.collisionWorld.resolveHorizontalCollisions(this.pos, 0.18, 0.26);
-      const o = this.collisionWorld.belfryNorthParapet;
-      if (
-        o &&
-        a < o.minZ &&
-        this.pos.z >= o.minZ &&
-        this.collisionWorld.isBlockedByBelfryParapet(this.pos.x, this.pos.y)
-      ) {
-        this.vel.z = Math.max(0, this.vel.z);
-      }
     }
   }
   _beginSwingImpactRoll(hitPoint, hitNormal, hitInfo) {
@@ -2278,43 +2250,7 @@ export class SpiderController {
       }
     }
   }
-  _handleSupportEvents(t) {
-    if (
-      t.type === 'box' &&
-      t.ref &&
-      t.ref.isGoal &&
-      this.surfaceNormal.y > 0.7 &&
-      !this.towerCompleted &&
-      Math.hypot(this.pos.x - CLOCK_FACE_POSITION.x, this.pos.z - CLOCK_FACE_POSITION.z) <=
-        CLOCK_FACE_RADIUS
-    ) {
-      this.towerCompleted = true;
-      this.collisionWorld.setTowerUnlocked(true);
-      this.lastCheckpoint.copy(CLOCK_FACE_POSITION).setY(16.5);
-      this.lastCheckpointForward.set(0, 0, -1);
-      if (this.onTowerCompleted) {
-        this.onTowerCompleted();
-      }
-    }
-  }
-  _triggerPendulumImpact(t) {
-    this.fallCount += 1;
-    this.respawnPhase = 'impact';
-    this.respawnTimer = 0.36;
-    this.grounded = false;
-    this.ridingGear = null;
-    this.currentSupport = null;
-    this.focusPounce.cancel();
-    this.grappleSystem.detach();
-    this.vel.copy(t).multiplyScalar(9.2);
-    this.vel.y = Math.max(this.vel.y, 4);
-    if (this.onRespawnVisual) {
-      this.onRespawnVisual('impact');
-    }
-    if (this.onPendulumImpact) {
-      this.onPendulumImpact();
-    }
-  }
+  _handleSupportEvents() {}
   _triggerFallRespawn() {
     this.fallCount += 1;
     this.respawnPhase = 'fade';
