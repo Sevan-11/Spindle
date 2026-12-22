@@ -13,3 +13,9 @@
 ## ADR-003: Defer `SpiderController` FSM Split & WebP/GLB Asset Lock to Sprints 2–3
 - **Context:** `SpiderController.js` (2,350+ LOC) and `vite-plugin-singlefile` + 4.8 MB raw PNGs remain technical debt.
 - **Decision:** Keep Sprint 1 strictly scoped to dead-code removal, Zone 1 loop closure, docs, and CI test scaffolding so Sprint 2's FSM refactor runs with an automated safety net already in place.
+
+## ADR-004: Explicit `SpiderStateMachine` + Focused Locomotion Modules + TS/ESLint CI Gate
+- **Context:** `SpiderController.js` (2,343 LOC) mixed 10 locomotion states, camera projection, grapple physics, rappel sway, targeted pounce visuals, and HUD DOM updates in one minified file, while CI only ran Vitest and Vite build without static type checking or linting.
+- **Decision:** Introduce strict TypeScript (`tsconfig.json` with `allowJs: true`, `noEmit: true`) and ESLint 9 flat config gated in `npm run check` and GitHub Actions. Implement `SpiderStateMachine.ts` as the single source of truth for Spindle's 10-state traversal priority, split physics/verbs into `src/spider/locomotion/*`, and keep `SpiderController.js` as a clean orchestrator (~860 LOC, down from 2,343 LOC) preserving 100% backwards-compatible public APIs.
+- **Consequence:** Every core locomotion transition is unit-tested in Node Vitest, future features can be authored directly in `.ts`, and `CollisionWorld`, `FollowCamera`, and `SpiderController` are fully de-minified and lint-enforced.
+

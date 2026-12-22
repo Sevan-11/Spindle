@@ -6,10 +6,11 @@
   - Align `index.html`, `DemoShell.js`, `Hud.js`, `main.js`, and `README.md` with Zone 1 Workbench
   - Wire clean Zone 1 milestone toasts + Victory trigger + exterior sill boundary (removing `window.__SPINDLE__` backdoor)
   - Add living `docs/`, Vitest unit tests, and CI test gate
-- [ ] **Sprint 2 — De-minify, Migrate Core to TypeScript & Split `SpiderController` into FSM**
-  - De-minify `CollisionWorld`, `FollowCamera`, `SpiderController`, `AudioEngine`, `DemoShell`
-  - Refactor 2,400-line `SpiderController` into mutually exclusive FSM states (< 300 LOC each)
-  - Prune redundant traversal verbs not required by Zone 1 puzzles
+- [x] **Sprint 2 — De-minify Core, Add TS/ESLint CI Gate & Split `SpiderController` into FSM**
+  - Add strict `tsconfig.json` (`tsc --noEmit`) and ESLint 9 flat config to local scripts and GitHub Actions CI
+  - De-minify `CollisionWorld.js`, `FollowCamera.js`, and `SpiderController.js` (zero minified identifiers)
+  - Refactor 2,343-line `SpiderController.js` into explicit TypeScript `SpiderStateMachine` + 5 focused locomotion modules (`groundedLocomotion`, `airborneLocomotion`, `grappleLocomotion`, `rappelLocomotion`, `pounceAndSilk`)
+  - Add Sprint 2 Vitest coverage (18 total unit tests across FSM, controller, camera, physics, puzzles, and Zone 1 logic)
 - [ ] **Sprint 3 — Asset & Mobile Performance Lock**
   - Drop `vite-plugin-singlefile` for clean chunk caching
   - Compress `public/assets/watercolor/*.png` (4.8 MB) to WebP (< 1.2 MB)
