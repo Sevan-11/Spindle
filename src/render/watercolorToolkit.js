@@ -32,6 +32,7 @@ import {
   Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { isHeroModelAvailable } from '../world/heroModelManifest.js';
 
 let _cachedMaterials = null;
 let _cachedTextures = null;
@@ -58,8 +59,18 @@ function _seededRand(seed) {
   };
 }
 
+function _resolvePublicAsset(relPath) {
+  const base =
+    typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL
+      ? import.meta.env.BASE_URL
+      : './';
+  const cleanBase = base.endsWith('/') ? base : `${base}/`;
+  const cleanRel = String(relPath).replace(/^\/+/, '');
+  return `${cleanBase}${cleanRel}`;
+}
+
 function _loadPaintedTex(filename, { repeat = true, anisotropy = 6 } = {}) {
-  const tex = _texLoader.load(`./assets/watercolor/${filename}`);
+  const tex = _texLoader.load(_resolvePublicAsset(`assets/watercolor/${filename}`));
   tex.colorSpace = SRGBColorSpace;
   tex.wrapS = repeat ? RepeatWrapping : ClampToEdgeWrapping;
   tex.wrapT = repeat ? RepeatWrapping : ClampToEdgeWrapping;
@@ -277,17 +288,17 @@ export function applyWorldCylUVs(geo, r, h, tileSize = 3.5, preserveV = false) {
 export function getWatercolorTextures() {
   if (_cachedTextures) return _cachedTextures;
   _cachedTextures = {
-    oakWood: _loadPaintedTex('oak_wood.png', { repeat: true }),
-    paintedPlaster: _loadPaintedTex('painted_plaster.png', { repeat: true }),
-    agedBrass: _loadPaintedTex('aged_brass.png', { repeat: true }),
-    leather: _loadPaintedTex('leather_bound.png', { repeat: true }),
-    cedarWood: _loadPaintedTex('cedar_wood.png', { repeat: true }),
-    velvetFelt: _loadPaintedTex('velvet_felt.png', { repeat: true }),
-    parchment: _loadPaintedTex('parchment_blueprint.png', { repeat: false }),
-    porcelain: _loadPaintedTex('porcelain_cream.png', { repeat: true }),
-    ivyCluster: _loadPaintedTex('ivy_cluster.png', { repeat: false }),
-    mote: _loadPaintedTex('watercolor_mote.png', { repeat: false }),
-    valleyVista: _loadPaintedTex('valley_vista_sky.png', { repeat: false }),
+    oakWood: _loadPaintedTex('oak_wood.webp', { repeat: true }),
+    paintedPlaster: _loadPaintedTex('painted_plaster.webp', { repeat: true }),
+    agedBrass: _loadPaintedTex('aged_brass.webp', { repeat: true }),
+    leather: _loadPaintedTex('leather_bound.webp', { repeat: true }),
+    cedarWood: _loadPaintedTex('cedar_wood.webp', { repeat: true }),
+    velvetFelt: _loadPaintedTex('velvet_felt.webp', { repeat: true }),
+    parchment: _loadPaintedTex('parchment_blueprint.webp', { repeat: false }),
+    porcelain: _loadPaintedTex('porcelain_cream.webp', { repeat: true }),
+    ivyCluster: _loadPaintedTex('ivy_cluster.webp', { repeat: false }),
+    mote: _loadPaintedTex('watercolor_mote.webp', { repeat: false }),
+    valleyVista: _loadPaintedTex('valley_vista_sky.webp', { repeat: false }),
   };
   // Porcelain wraps horizontally seamlessly while preserving the cobalt/gold filigree top rim band
   _cachedTextures.porcelain.wrapS = RepeatWrapping;
@@ -1054,17 +1065,12 @@ export function loadStorybookModel({
     seatOnSurface(holder, surfaceY, sinkEpsilon);
   }
 
-  if (!path || typeof fetch !== 'function') {
+  if (!path || typeof fetch !== 'function' || !isHeroModelAvailable(path)) {
     return holder;
   }
 
-  const base =
-    typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL
-      ? import.meta.env.BASE_URL
-      : './';
-  const cleanBase = base.endsWith('/') ? base : `${base}/`;
   const cleanRel = String(path).replace(/^\/+/, '');
-  const url = `${cleanBase}assets/models/${cleanRel}`;
+  const url = _resolvePublicAsset(`assets/models/${cleanRel}`);
 
   const wcOpts = watercolorOptions || {
     shadowStrength: 0.74,

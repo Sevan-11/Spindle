@@ -11,11 +11,11 @@
   - De-minify `CollisionWorld.js`, `FollowCamera.js`, and `SpiderController.js` (zero minified identifiers)
   - Refactor 2,343-line `SpiderController.js` into explicit TypeScript `SpiderStateMachine` + 5 focused locomotion modules (`groundedLocomotion`, `airborneLocomotion`, `grappleLocomotion`, `rappelLocomotion`, `pounceAndSilk`)
   - Add Sprint 2 Vitest coverage (18 total unit tests across FSM, controller, camera, physics, puzzles, and Zone 1 logic)
-- [ ] **Sprint 3 — Asset & Mobile Performance Lock**
-  - Drop `vite-plugin-singlefile` for clean chunk caching
-  - Compress `public/assets/watercolor/*.png` (4.8 MB) to WebP (< 1.2 MB)
-  - Source and verify first 2 real `.glb` hero props (`balance_scale.glb`, `mantel_clock.glb`)
-  - Measure mobile draw calls, bundle size, and FPS budget
+- [x] **Sprint 3 — Asset & Mobile Performance Lock**
+  - Dropped `vite-plugin-singlefile` for cached multi-chunk builds (`three-vendor` split from app bundle)
+  - Compressed all 11 `public/assets/watercolor/*.png` (4.72 MB) to WebP (**481 KB**, 90.1% reduction)
+  - Authored, exported, and verified first 2 real binary `.glb` hero props (`balance_scale.glb` with animated pivot/pan rig + `mantel_clock.glb`) with `heroModelManifest.js` eliminating unshipped 404 fetches
+  - Added `staticBatcher.js` merging static workbench meshes & `InkEdges` (**520 → 273 draw calls**, **483 → 224 geometries**), gated `[DBG]` behind `DEV || ?debug=1` with full-frame GPU telemetry, added mobile DPR cap (`1.25x`), and wired CI `npm run budget` gate
 - [ ] **Sprint 4 — Ship Zone 1 Vertical Slice (`v0.5`) & Playtest**
   - External playtest (3–5 players on desktop + mobile)
   - Fix top friction issues, tag `v0.5.0`, and decide on Zone 2 greenlight

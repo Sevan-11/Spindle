@@ -27,6 +27,7 @@ import {
   seatOnSurface,
   updateWatercolorTime,
 } from '../render/watercolorToolkit.js';
+import { batchStaticGeometry } from '../render/staticBatcher.js';
 import {
   createApothecaryVial,
   createBalanceScaleFallback,
@@ -900,6 +901,21 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     targetPos: [19.5, 0, 4.2],
     surfaceY: 0,
     auditName: 'BalanceScale',
+    onLoaded: (model) => {
+      const beamPivot = model.getObjectByName('BalanceScaleBeamPivot');
+      const northPan = model.getObjectByName('BalanceScaleNorthPan');
+      const southPan = model.getObjectByName('BalanceScaleSouthPan');
+      if (beamPivot) {
+        const curTilt = scaleRig.beamPivot ? scaleRig.beamPivot.rotation.x : -0.2;
+        beamPivot.rotation.x = curTilt;
+        if (northPan) northPan.rotation.x = -curTilt;
+        if (southPan) southPan.rotation.x = -curTilt;
+        scaleRig.group = model;
+        scaleRig.beamPivot = beamPivot;
+        if (northPan) scaleRig.northPan = northPan;
+        if (southPan) scaleRig.southPan = southPan;
+      }
+    },
   });
   seatProp(addInvisibleBox(19.5, 0.18, 4.2, 3.4, 0.36, 6.8, 'cedarWood'), 0);
   seatProp(addInvisibleCyl(19.5, 3.85, 4.2, 0.3, 0.42, 7.2, 'agedBrass', 10), 0.36);
@@ -1203,6 +1219,25 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     }
     vistaWindmillPivot.add(sailArm);
   }
+
+  // Merge static decor/structural meshes and InkEdges by material to stay under mobile draw-call budgets
+  batchStaticGeometry({
+    root,
+    decorGroup,
+    cameraOccluders: collisionWorld.cameraOccluders,
+    excludedObjects: [
+      ...heroModelSlots.map((slot) => slot.holder),
+      ...rotatingPivots.map((rp) => rp.pivot),
+      ...movingParts.map((mp) => mp.mesh),
+      ...ivyCards.map((ic) => ic.mesh),
+      vistaWindmillPivot,
+      lockBoltGroup,
+      casementGate?.pivot,
+      casementLever?.group,
+      scalePlate?.group,
+      gramWeight?.mesh,
+    ],
+  });
 
   const spawnPoint = new Vector3(-25.5, 0.43, 2.0);
   const spawnNormal = new Vector3(0, 1, 0);

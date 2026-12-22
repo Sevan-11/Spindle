@@ -35,7 +35,14 @@ import { PuzzleSystem } from './world/PuzzleSystem.js';
 import { buildZone1Workbench } from './world/zone1Workbench.js';
 
 const params = new URLSearchParams(window.location.search);
+const DEBUG_MODE = import.meta.env.DEV || params.get('debug') === '1';
 const ACTIVE_SCENE = import.meta.env.DEV && params.get('gym') === '1' ? 'gym' : 'workbench';
+
+function isCompactMobileViewport() {
+  const coarsePointer =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return coarsePointer || Math.min(window.innerWidth, window.innerHeight) <= 768;
+}
 
 async function loadWorld(scene, collisionWorld, puzzleSystem, renderer) {
   if (import.meta.env.DEV && params.get('gym') === '1') {
@@ -55,7 +62,10 @@ async function bootstrap() {
   const worldToastTitleEl = document.getElementById('world-toast-title');
 
   const settingsStore = new SettingsStore();
-  const getTargetDpr = () => (settingsStore.get('graphicsProfile') === 'smooth' ? 1 : 1.5);
+  const getTargetDpr = () => {
+    if (settingsStore.get('graphicsProfile') === 'smooth') return 1;
+    return isCompactMobileViewport() ? 1.25 : 1.5;
+  };
 
   const renderer = new WebGLRenderer({
     canvas,
@@ -68,6 +78,7 @@ async function bootstrap() {
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = SRGBColorSpace;
+  renderer.info.autoReset = false;
 
   const scene = new Scene();
   const pmrem = new PMREMGenerator(renderer);
@@ -198,16 +209,19 @@ async function bootstrap() {
   let hudShownAfterGlide = false;
   let demoShell = null;
 
-  const debugHud = createDebugHud({
-    spider,
-    grappleSystem,
-    scene,
-    walkables: world.walkables || [],
-    onReset: () => {
-      resetSession();
-      followCamera.snapToStart(spider.pos, spider.surfaceNormal, spider.forward);
-    },
-  });
+  const debugHud = DEBUG_MODE
+    ? createDebugHud({
+        spider,
+        grappleSystem,
+        renderer,
+        scene,
+        walkables: world.walkables || [],
+        onReset: () => {
+          resetSession();
+          followCamera.snapToStart(spider.pos, spider.surfaceNormal, spider.forward);
+        },
+      })
+    : null;
 
   const hud = new Hud({
     canvas,
@@ -397,7 +411,7 @@ async function bootstrap() {
   }
 
   // Dev/QA inspection handle (read-only by convention; game logic never depends on this global)
-  if (import.meta.env.DEV || params.get('debug') === '1') {
+  if (DEBUG_MODE) {
     window.__SPINDLE__ = {
       scene,
       camera,
@@ -429,7 +443,9 @@ async function bootstrap() {
     const shellState = demoShell.state;
     const isActivePlay = shellState === 'PLAYING' && !demoShell.activeModal;
     grappleSystem.setCrosshairVisible(isActivePlay);
-    debugHud.setVisible(isActivePlay);
+    if (debugHud) {
+      debugHud.setVisible(isActivePlay);
+    }
 
     if (shellState === 'TITLE') {
       titleElapsedSec += dt;
@@ -506,11 +522,14 @@ async function bootstrap() {
       audio.update(dt, { timeScale: 1, focusActive: false, pendulumDist: 99, pendulumSpeed: 0 });
     }
 
-    debugHud.update();
+    renderer.info.reset();
     if (useBloom) {
       composer.render();
     } else {
       renderer.render(scene, camera);
+    }
+    if (debugHud) {
+      debugHud.update();
     }
   }
   requestAnimationFrame(tick);
