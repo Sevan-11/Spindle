@@ -1,20 +1,24 @@
 # SPINDLE — Game Progress Log
 
-- **Current Phase:** Sprint 2 Complete (Core De-minification, TS/ESLint Gates & `SpiderController` FSM Refactor) → Ready for Sprint 3 (Asset & Mobile Performance Lock)
+- **Current Phase:** Sprint 3 Complete (Asset & Mobile Performance Lock) → Ready for Sprint 4 (Ship Zone 1 Vertical Slice `v0.5` & Playtest)
 - **Last Updated:** 2026-12-22
 
+## Completed in Sprint 3
+- Dropped `vite-plugin-singlefile` in `vite.config.js` and separated `three` into a cached `three-vendor` chunk while keeping `base: './'` for GitHub Pages subpath hosting.
+- Compressed all 11 `public/assets/watercolor/*.png` textures (**4.72 MB**) into high-quality `.webp` (**481 KB**, 90.1% size reduction, alpha preserved on `ivy_cluster.webp` and `watercolor_mote.webp`).
+- Authored repeatable glTF 2.0 exporter (`scripts/buildHeroModels.mjs`) and shipped the first 2 real binary `.glb` hero props:
+  - `public/assets/models/zone1/balance_scale.glb` (219.9 KB, with named `BalanceScaleBeamPivot` / `BalanceScaleNorthPan` / `BalanceScaleSouthPan` nodes rebound on load in `zone1Workbench.js`).
+  - `public/assets/models/zone1/mantel_clock.glb` (234.1 KB, framed around the two live rotating brass gears).
+- Added `src/world/heroModelManifest.js` so `loadStorybookModel()` skips network fetches for unshipped fallback slots (zero 404 console/network spam).
+- Added `src/render/staticBatcher.js` to merge static workbench meshes and `InkEdges` by material while excluding dynamic/animated subtrees — cutting live WebGL draw calls from **520 → 273 (-47.5%)** and GPU geometries from **483 → 224 (-53.6%)** with zero visual delta.
+- Gated `debugHud.js` behind `DEV || ?debug=1` for a clean player HUD, added mobile viewport DPR cap (`1.25x`), enabled accurate full-frame `EffectComposer` telemetry (`renderer.info.autoReset = false`), and added `tests/assetPipeline.test.js` (22 total passing Vitest tests) + CI `npm run budget` gate.
+
 ## Completed in Sprint 2
-- Added TypeScript (`tsc --noEmit`) and ESLint 9 flat-config (`eslint .`) quality gates to `package.json` (`npm run check`) and `.github/workflows/deploy.yml`.
-- De-minified `src/physics/CollisionWorld.js` (shared `_intersectSlabs` helper, zero single-letter variables) and `src/camera/FollowCamera.js` (Node-safe viewport defaults, updated `updateVictoryOrbit` framing for the sunlit eastern sill).
-- Extracted the 2,343-line `src/spider/SpiderController.js` monolith into an explicit 10-state TypeScript [`SpiderStateMachine`](../src/spider/SpiderStateMachine.ts) plus focused modules under `src/spider/locomotion/`:
-  - `constants.js`, `groundedLocomotion.js`, `airborneLocomotion.js`, `grappleLocomotion.js`, `rappelLocomotion.js`, `pounceAndSilk.js`.
-- Expanded Vitest suite from 8 to 18 unit tests (`tests/spiderStateMachine.test.ts`, `tests/spiderController.test.js`, `tests/followCamera.test.js`, and expanded `tests/collisionWorld.test.js`).
+- Added TypeScript (`tsc --noEmit`) and ESLint 9 flat-config (`eslint .`) quality gates to `package.json` and CI.
+- De-minified `CollisionWorld.js`, `FollowCamera.js`, and refactored the 2,343-line `SpiderController.js` monolith into `SpiderStateMachine.ts` + 6 modular locomotion files.
 
 ## Completed in Sprint 1
-- Deleted 2,103 LOC of unreachable legacy code (`clockworkTown.js`, `collectibles.js`, `macroWorld.js`, `SpiderRig.js`) and Clock Tower Stratum 1 relics.
-- Dev-gated `mechanicsGym.js` via `import.meta.env.DEV` dynamic import (`?gym=1` in dev only).
-- Rewrote `src/main.js`, removed `window.__SPINDLE__` gameplay coupling from `zone1Workbench.js` and `Hud.js`, aligned UI copy with **Zone 1: The Clockmaker's Workbench**, and wired Zone 1 milestone toasts + Victory screen.
-- Added living `docs/` and initial Vitest + CI test gate.
+- Deleted 2,103 LOC of unreachable legacy code, dev-gated `mechanicsGym.js`, removed `window.__SPINDLE__` gameplay coupling, aligned Zone 1 UI/Victory flow, and established living `docs/` + Vitest CI gate.
 
-## Next Single Task (Sprint 3)
-- Drop `vite-plugin-singlefile` for clean chunk caching, compress `public/assets/watercolor/*.png` (4.8 MB) to WebP (< 1.2 MB), source/verify hero `.glb` props (`balance_scale.glb`, `mantel_clock.glb`), and lock mobile FPS/draw-call budgets.
+## Next Single Task (Sprint 4)
+- Run desktop & mobile playtest pass on the Zone 1 vertical slice, polish top player friction issues, tag `v0.5.0`, and evaluate Zone 2 greenlight.

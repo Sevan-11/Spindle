@@ -19,3 +19,9 @@
 - **Decision:** Introduce strict TypeScript (`tsconfig.json` with `allowJs: true`, `noEmit: true`) and ESLint 9 flat config gated in `npm run check` and GitHub Actions. Implement `SpiderStateMachine.ts` as the single source of truth for Spindle's 10-state traversal priority, split physics/verbs into `src/spider/locomotion/*`, and keep `SpiderController.js` as a clean orchestrator (~860 LOC, down from 2,343 LOC) preserving 100% backwards-compatible public APIs.
 - **Consequence:** Every core locomotion transition is unit-tested in Node Vitest, future features can be authored directly in `.ts`, and `CollisionWorld`, `FollowCamera`, and `SpiderController` are fully de-minified and lint-enforced.
 
+## ADR-005: Multi-Chunk Caching, WebP Watercolor Compression, Manifest-Gated GLBs & CI Budgets
+- **Context:** `vite-plugin-singlefile` inlined ~1 MB of JS/CSS into `dist/index.html` (defeating browser caching), raw PNG watercolor textures cost 4.72 MB, and 7 unshipped `.glb` slots issued 404 fetches on every load.
+- **Decision:** Remove `vite-plugin-singlefile` and split `three` into a `three-vendor` chunk; convert all 11 watercolor textures to WebP (481 KB total); ship the first 2 verified binary `.glb` props (`balance_scale.glb` with animated pivot/pan nodes and `mantel_clock.glb`) via `scripts/buildHeroModels.mjs`; gate `loadStorybookModel` fetches on `src/world/heroModelManifest.js`; gate `[DBG]` behind `DEV || ?debug=1` with live `renderer.info` telemetry; and enforce all size/format ceilings in CI via `npm run budget`.
+- **Consequence:** ~90% smaller texture transfer, zero 404 model fetches, clean production HUD, repeatable GLB asset authoring, and automatic CI failures if future assets exceed mobile budgets.
+
+
