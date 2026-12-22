@@ -588,7 +588,7 @@ export class Hud {
     this.canvas.addEventListener('lostpointercapture', o);
     window.addEventListener('keydown', (c) => {
       const l = c.code;
-      if (l === 'Escape' && !c.repeat) {
+      if ((l === 'Escape' || c.key === 'Escape') && !c.repeat) {
         c.preventDefault();
         if (this.onPauseTap) {
           this.onPauseTap();
@@ -694,9 +694,8 @@ export class Hud {
               ? c.timeStamp - this._swingDownEventTime
               : wallMs;
           const heldMs = Math.min(wallMs, evMs);
-          if (started && heldMs < WEB_ZIP_TAP_MS && this.onWebZip) {
-            this.onWebZip();
-          } else if (this.onSwingUp) {
+          const zipped = started && heldMs < WEB_ZIP_TAP_MS && this.onWebZip && this.onWebZip();
+          if (!zipped && this.onSwingUp) {
             this.onSwingUp();
           }
         }

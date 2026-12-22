@@ -1,19 +1,26 @@
-# SPINDLE — Zone 1: The Clockmaker's Workbench
+# SPINDLE — Zone 1: The Clockmaker's Workbench (`v0.5.0`)
 
-A mobile-first 3D watercolor macro-scale adventure built with Three.js. Play as a tiny jumping spider exploring a sunlit Victorian clockmaker's workshop—scuttle 360° across oak drawers, brass instruments, and porcelain teacups, pull the turned brass gram weight onto the antique apothecary balance scale to retract the casement lock, gather the **3 Memory Echoes**, and open the window overlooking the painted valley.
+A mobile-first 3D watercolor macro-scale adventure built with Three.js. Play as a tiny jumping spider waking inside a sunlit Victorian clockmaker's workshop—scuttle 360° across oak drawers, brass instruments, and porcelain teacups, pull the turned brass gram weight onto the antique apothecary balance scale to retract the casement lock, gather all **3 Memory Echoes**, and step out onto the sunlit sill overlooking the painted valley.
 
-## Live Demo
+## Live Playable Demo (`v0.5.0` Vertical Slice)
 
-Play at **https://sevan-11.github.io/Spindle/**
+- **Play Now:** **https://sevan-11.github.io/Spindle/**
+- **Dev Telemetry Mode:** Append `?debug=1` for live FSM state, FPS, WebGL draw calls, triangles, and collider wireframes.
+- **External Playtest Protocol:** See [docs/PLAYTEST_GUIDE.md](docs/PLAYTEST_GUIDE.md).
 
 ## Development & Verification
 
 ```bash
 npm install
-npm run dev      # Start local Vite dev server (append ?gym=1 for dev-only Mechanics Gym)
-npm run test     # Run Vitest unit test suite
-npm run check    # Run tests + production build
-npm run preview  # Preview production build locally
+npm run dev          # Local Vite dev server (append ?gym=1 for dev-only Mechanics Gym)
+npm run typecheck    # Strict TypeScript check (tsc --noEmit)
+npm run lint         # ESLint 9 flat-config check across core modules & tests
+npm run test         # Vitest unit & integration test suite
+npm run build        # Typecheck + multi-chunk production build
+npm run budget       # Verify dist/ chunk sizes, WebP textures (<1.2 MB), and binary GLBs
+npm run check        # Full CI quality gate (typecheck + lint + test + build + budget)
+npm run models:build # Regenerate binary hero .glb assets under public/assets/models/zone1/
+npm run preview      # Preview production build locally
 ```
 
 ## Controls
@@ -28,16 +35,15 @@ npm run preview  # Preview production build locally
 | **Hunter's Focus** | `Q` | Tap `FOCUS` button |
 | **Pause** | `Esc` | Pause button |
 
-## Project Structure
+## Architecture & Project Structure
 
-- `docs/` — Living design lock (`ONE_PAGER.md`), sprint milestones (`MILESTONES.md`), decisions (`DECISIONS.md`), progress log (`GAME_PROGRESS.md`), and deferred backlog (`IDEAS_BACKLOG.md`).
-- `index.html` — Application shell, horology overlays, and Zone 1 HUD.
-- `src/main.js` — Clean renderer (`ACESFilmicToneMapping`, `RoomEnvironment` IBL, selective HDR bloom), loop, Zone 1 milestone toasts, and victory wiring.
-- `src/world/zone1Workbench.js` — Sunlit watercolor workshop, balance-scale + casement-latch puzzles, 3 Memory Echoes, valley vista, and 7 hybrid `.glb` hero prop slots.
-- `src/world/zone1Logic.js` — Pure, unit-tested Zone 1 milestone, victory, and exterior sill boundary rules.
-- `src/world/workshopProps.js` — Sculpted procedural workshop props & fallback hero rigs for `public/assets/models/zone1/*.glb`.
-- `src/world/PuzzleSystem.js` — Physics weights, pressure plates, locked pull levers, hinged casement gate, and Memory Echoes.
-- `src/render/watercolorToolkit.js` — Storybook watercolor shader injection, ink outlines, curved vista panorama, and floating dust motes.
-- `src/spider/` & `src/abilities/` — Articulated `HeroSpindle` rig, 360° surface controller, grapple/silk/pounce/focus systems.
-- `src/physics/CollisionWorld.js` — Spatial-hash accelerated AABB, OBB, gear, and silk bridge collision.
-- `tests/` — Vitest unit tests covering `CollisionWorld`, `PuzzleSystem`, and Zone 1 progression & exit logic.
+- `docs/` — Living design lock (`ONE_PAGER.md`), sprint milestones (`MILESTONES.md`), architecture decisions (`DECISIONS.md`), progress log (`GAME_PROGRESS.md`), external playtest guide (`PLAYTEST_GUIDE.md`), and deferred backlog (`IDEAS_BACKLOG.md`).
+- `index.html` — Application shell, horology overlays, and responsive Zone 1 HUD.
+- `src/main.js` — Renderer (`ACESFilmicToneMapping`, `RoomEnvironment` IBL, selective HDR bloom, mobile DPR cap), loop, Zone 1 milestone toasts, and victory wiring.
+- `src/spider/` — Articulated `HeroSpindle` rig, explicit TypeScript `SpiderStateMachine.ts`, `SpiderController.js` orchestrator, and modular locomotion files under `src/spider/locomotion/`.
+- `src/world/` — `zone1Workbench.js`, pure `zone1Logic.js`, `PuzzleSystem.js`, `workshopProps.js`, and `heroModelManifest.js`.
+- `src/render/` — `watercolorToolkit.js` (custom Ghibli-inspired watercolor shading, ink outlines, curved vista, hybrid `.glb` loader) and `staticBatcher.js` (material-grouped static mesh & ink-edge batching).
+- `src/physics/CollisionWorld.js` — Spatial-hash accelerated AABB, OBB, rotating gear, and silk bridge collision.
+- `public/assets/` — Compressed WebP watercolor textures (`481 KB` across 11 files) and verified binary glTF 2.0 hero props (`balance_scale.glb`, `mantel_clock.glb`).
+- `scripts/` — `buildHeroModels.mjs` (glTF exporter) and `checkBudgets.mjs` (automated CI asset/chunk budget gate).
+- `tests/` — Vitest suites covering FSM transitions, spider locomotion, follow camera, collision physics, puzzle mechanics, settings persistence, asset/GLB integrity, and full Zone 1 vertical-slice playthrough.
