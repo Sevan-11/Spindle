@@ -984,15 +984,15 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   // Sculpted stepped cedar & brass West loading ramp (clear of the moving dish rim at x = 18.40)
   const scaleRampDecor = markNoOcclude(new Group());
   scaleRampDecor.name = 'ScaleLoadingRamp';
-  const rampHeights = [0.22, 0.44, 0.66, 0.84];
+  const rampHeights = [0.22, 0.44, 0.66, 0.88, 1.1, 1.3];
   for (let i = 0; i < rampHeights.length; i++) {
     const stepH = rampHeights[i];
-    const stepX = 16.36 + i * 0.56;
+    const stepX = 15.56 + i * 0.49;
     const stepMesh = addBox(
       stepX,
       stepH * 0.5,
       6.45,
-      0.58,
+      0.52,
       stepH,
       2.06,
       'cedarWood',
@@ -1001,8 +1001,8 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       false,
     );
     if (i === 0) seatProp(stepMesh, 0, 'ScaleChamfer');
-    const tread = new Mesh(new BoxGeometry(0.08, 0.035, 2.08), sb.agedBrass);
-    tread.position.set(stepX + 0.24, stepH + 0.012, 6.45);
+    const tread = new Mesh(new BoxGeometry(0.07, 0.035, 2.08), sb.agedBrass);
+    tread.position.set(stepX + 0.21, stepH + 0.012, 6.45);
     scaleRampDecor.add(tread);
   }
   decorGroup.add(scaleRampDecor);
@@ -1415,7 +1415,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       { id: 'z1_spool_calipers', x: -20.5, y: 11.4, z: -13.3 },   // 7. Hanging in the North Brass Calipers
       { id: 'z1_spool_mid_shelf', x: -20.2, y: 18.0, z: -12.4 },  // 8. Hidden between Apothecary Vials (y=17.3)
       { id: 'z1_spool_high_pendulum', x: 0.0, y: 31.1, z: -12.6 }, // 9. Atop the high Upper Shelf pendulum box
-      { id: 'z1_spool_scale_pan', x: 19.5, y: 2.75, z: 1.95 },    // 10. Atop the Balance Scale North pan
+      { id: 'z1_spool_scale_pan', x: 19.5, y: 1.95, z: 1.95 },    // 10. Atop the Balance Scale North pan
     ];
     for (const spot of GOLDEN_SPOOL_SPOTS) {
       puzzleSystem.addCollectible({ ...spot, style: 'spool' });

@@ -463,19 +463,23 @@ export function createBalanceScaleFallback(sb) {
     sb.agedBrass,
     18,
   );
-  // South cradle pedestal beneath the weighing pan
-  const southCradle = _lathe(
-    [
-      [0.0, 0.36],
-      [0.98, 0.36],
-      [1.1, 0.5],
-      [1.06, 0.6],
-      [0.0, 0.6],
-    ],
-    sb.agedBrass,
-    18,
-  );
-  southCradle.position.set(0, 0, 2.25);
+  // Symmetrical brass bumper pads beneath both weighing pans (top y = 0.55)
+  const bumperPads = new Group();
+  for (const padZ of [-2.25, 2.25]) {
+    const pad = _lathe(
+      [
+        [0.0, 0.36],
+        [0.92, 0.36],
+        [1.04, 0.48],
+        [0.98, 0.55],
+        [0.0, 0.55],
+      ],
+      sb.agedBrass,
+      18,
+    );
+    pad.position.set(0, 0, padZ);
+    bumperPads.add(pad);
+  }
 
   // Pivoting curved brass crossbeam + hanging chains + dished brass pans
   const beamPivot = new Group();
@@ -501,7 +505,7 @@ export function createBalanceScaleFallback(sb) {
   const centerNotch = new Mesh(new BoxGeometry(0.09, 0.16, 0.06), sb.darkIron);
   centerNotch.position.set(0, 8.13, 0);
 
-  const makeHangingPan = (zPos, dropLen, hasBrassWeight = false) => {
+  const makeHangingPan = (zPos, dropLen, counterweightCount = 0) => {
     const hanger = new Group();
     hanger.position.set(0, -0.18, zPos);
     const ring = new Mesh(new TorusGeometry(0.16, 0.04, 6, 12), sb.agedBrass);
@@ -534,20 +538,24 @@ export function createBalanceScaleFallback(sb) {
       20,
     );
     hanger.add(dish);
-    if (hasBrassWeight) {
-      const counter = createBrassGramWeight(sb, 0.92);
-      counter.position.y = panY - 0.1;
-      hanger.add(counter);
+    if (counterweightCount > 0) {
+      for (let c = 0; c < counterweightCount; c++) {
+        const counter = createBrassGramWeight(sb, 0.62);
+        const angle = (c / counterweightCount) * Math.PI * 2 - Math.PI * 0.5;
+        const slotR = counterweightCount > 1 ? 0.4 : 0;
+        counter.position.set(Math.cos(angle) * slotR, panY - 0.1, Math.sin(angle) * slotR);
+        hanger.add(counter);
+      }
     }
     return hanger;
   };
 
-  // North pan carries a fixed counterweight; South pan lowers kiss-flush onto South cradle (y=0.60) when balanced
-  const northPan = makeHangingPan(-2.25, 4.95, true);
-  const southPan = makeHangingPan(2.25, 5.96, false);
+  // Equal 5.62u chains on both arms; 3 matching counterweights weigh down the North pan until 3 weights balance South
+  const northPan = makeHangingPan(-2.25, 5.62, 3);
+  const southPan = makeHangingPan(2.25, 5.62, 0);
   beamPivot.add(northPan, southPan);
 
-  g.add(baseLower, baseUpper, pillar, southCradle, indexArc, centerNotch, beamPivot);
+  g.add(baseLower, baseUpper, pillar, bumperPads, indexArc, centerNotch, beamPivot);
   return { group: g, beamPivot, northPan, southPan };
 }
 
