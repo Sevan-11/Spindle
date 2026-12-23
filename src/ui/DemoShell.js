@@ -75,6 +75,7 @@ export class DemoShell {
     this.victorySilkEl = document.getElementById('victory-stat-silk');
     this.victoryFallsEl = document.getElementById('victory-stat-falls');
     this.victoryBadgeBest = document.getElementById('victory-badge-best');
+    this.victoryBadgeSpools = document.getElementById('victory-badge-spools');
     this.victoryBadgeFlawless = document.getElementById('victory-badge-flawless');
     this.btnVictoryShare = document.getElementById('btn-victory-share');
     this.victoryShareLabel = document.getElementById('victory-share-label');
@@ -376,7 +377,7 @@ export class DemoShell {
     this.audio.setPaused(false);
   }
 
-  showVictory({ elapsedSec, echoesCollected = 0, totalEchoes = 3, falls = 0 }) {
+  showVictory({ elapsedSec, echoesCollected = 0, totalEchoes = 10, falls = 0 }) {
     this.state = 'VICTORY';
     this.activeModal = null;
     this.pauseOverlay.hidden = true;
@@ -387,15 +388,18 @@ export class DemoShell {
     const formatted = formatRunTime(elapsedSec);
     const isBest = this.settingsStore.recordAscentTime(elapsedSec);
     const isFlawless = falls === 0;
-    const safeEchoes = Math.max(0, Math.floor(echoesCollected));
+    const safeSpools = Math.max(0, Math.floor(echoesCollected));
     const safeTotal = Math.max(1, Math.floor(totalEchoes));
 
     this.victoryTimeEl.textContent = formatted;
-    this.victorySilkEl.textContent = `${safeEchoes} / ${safeTotal}`;
+    this.victorySilkEl.textContent = `${safeSpools} / ${safeTotal}`;
     this.victoryFallsEl.textContent = String(Math.max(0, Math.floor(falls)));
     this.victoryBadgeBest.hidden = !isBest;
+    if (this.victoryBadgeSpools) {
+      this.victoryBadgeSpools.hidden = safeSpools < safeTotal;
+    }
     this.victoryBadgeFlawless.hidden = !isFlawless;
-    this._lastShareText = `SPINDLE — I escaped The Clockmaker's Workbench (${safeEchoes}/${safeTotal} Echoes) in ${formatted}.`;
+    this._lastShareText = `SPINDLE — I escaped The Clockmaker's Workbench (${safeSpools}/${safeTotal} Golden Spools) in ${formatted}.`;
     this._resetShareButton();
     this.victoryOverlay.hidden = false;
   }

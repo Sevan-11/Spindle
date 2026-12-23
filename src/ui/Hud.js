@@ -944,11 +944,13 @@ export class Hud {
       this.silkDots[d].classList.toggle('is-filled', d < n);
     }
   }
-  setCollectibleCount(collected, total, animate = false) {
+  _renderProgressPill(animate = false) {
     if (!this._collectiblePillEl) return;
-    this._collectiblePillEl.textContent = `✦ ${collected} / ${total}`;
+    const weightsPart =
+      this._scaleRequired > 0 ? `⚖ ${this._scaleSeated}/${this._scaleRequired}  ·  ` : '';
+    this._collectiblePillEl.textContent = `${weightsPart}✦ ${this._spoolsCollected} / ${this._spoolsTotal}`;
     if (animate) {
-      this._collectiblePillEl.style.transform = 'translateX(-50%) scale(1.22)';
+      this._collectiblePillEl.style.transform = 'translateX(-50%) scale(1.18)';
       if (this._collectiblePopTimer) clearTimeout(this._collectiblePopTimer);
       this._collectiblePopTimer = setTimeout(() => {
         if (this._collectiblePillEl) {
@@ -957,6 +959,20 @@ export class Hud {
         this._collectiblePopTimer = null;
       }, 200);
     }
+  }
+  setScaleProgress(seated, required, animate = false) {
+    this._scaleSeated = Math.max(0, Math.floor(seated || 0));
+    this._scaleRequired = Math.max(0, Math.floor(required || 0));
+    this._renderProgressPill(animate);
+  }
+  setCollectibleCount(collected, total, animate = false) {
+    this._spoolsCollected = Math.max(0, Math.floor(collected || 0));
+    this._spoolsTotal = Math.max(0, Math.floor(total || 0));
+    if (this._scaleRequired === undefined) {
+      this._scaleSeated = 0;
+      this._scaleRequired = 0;
+    }
+    this._renderProgressPill(animate);
   }
   setFocusActive(active) {
     if (this._focusOverlayEl) {

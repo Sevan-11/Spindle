@@ -22,6 +22,7 @@ export const ZONE1_SILL_CATCH = Object.freeze({
 
 export function createZone1MilestoneState() {
   return {
+    highestWeightsSeated: 0,
     scaleUnlocked: false,
     windowOpened: false,
     completed: false,
@@ -30,16 +31,13 @@ export function createZone1MilestoneState() {
 
 /**
  * Evaluates Zone 1 puzzle progress and returns any newly reached milestone events.
- * @param {{
- *   scalePlateActive: boolean,
- *   casementLeverActive: boolean,
- *   casementOpenT: number,
- *   state: { scaleUnlocked: boolean, windowOpened: boolean, completed: boolean }
- * }} params
- * @returns {{ state: { scaleUnlocked: boolean, windowOpened: boolean, completed: boolean }, events: string[] }}
+ * Supports progressive 1/3 -> 2/3 -> 3/3 counterweight stages while remaining
+ * backwards-compatible when `scaleWeightCount` is omitted.
  */
 export function evaluateZone1Milestones({
   scalePlateActive,
+  scaleWeightCount = null,
+  requiredWeights = 3,
   casementLeverActive,
   casementOpenT,
   state,
@@ -47,8 +45,19 @@ export function evaluateZone1Milestones({
   const next = { ...state };
   const events = [];
 
+  if (typeof scaleWeightCount === 'number' && requiredWeights > 1) {
+    const clamped = Math.max(0, Math.min(requiredWeights, Math.floor(scaleWeightCount)));
+    if (clamped > (next.highestWeightsSeated || 0)) {
+      if (clamped < requiredWeights) {
+        events.push(`weight_${clamped}`);
+      }
+      next.highestWeightsSeated = clamped;
+    }
+  }
+
   if (!next.scaleUnlocked && scalePlateActive) {
     next.scaleUnlocked = true;
+    next.highestWeightsSeated = Math.max(next.highestWeightsSeated || 0, requiredWeights);
     events.push('lock_retracted');
   }
 

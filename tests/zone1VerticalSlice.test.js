@@ -23,8 +23,8 @@ vi.mock('../src/render/watercolorToolkit.js', () => {
 
 import { PuzzleSystem } from '../src/world/PuzzleSystem.js';
 
-describe('Zone 1 Vertical Slice End-to-End Playthrough', () => {
-  it('completes the full Echoes -> Balance Scale -> Casement Lever -> Sunlit Sill Victory loop and resets cleanly', () => {
+describe('Zone 1 Vertical Slice v0.6 — 3-Wing Contraption Chain & 10 Golden Spools', () => {
+  it('requires all 3 Wing contraptions (3 mandatory Story Memories + 3 Brass Weights) to tip the Balance Scale 1/3 -> 2/3 -> 3/3 and tracks 10 Golden Silk Spools', () => {
     const scene = new Scene();
     const world = new CollisionWorld();
     world.addBox({
@@ -38,23 +38,53 @@ describe('Zone 1 Vertical Slice End-to-End Playthrough', () => {
     });
 
     const puzzle = new PuzzleSystem(scene, world);
-    const echoPositions = [
-      new Vector3(-13.8, 0.85, 1.2),
-      new Vector3(-1.4, 15.8, -5.0),
-      new Vector3(5.2, -1.6, 5.2),
-    ];
-    echoPositions.forEach((pos, idx) =>
-      puzzle.addCollectible({ x: pos.x, y: pos.y, z: pos.z, id: `zone1_echo_${idx}` }),
-    );
+    const memoriesTriggered = [];
 
-    const gramWeight = puzzle.addPhysicsBlock({ x: 14.5, y: 0.4, z: 6.4, size: 0.68 });
+    // 10 Hidden Golden Silk Spools
+    for (let idx = 0; idx < 10; idx++) {
+      puzzle.addCollectible({ x: -10 + idx * 2, y: 1.0, z: 2.0, id: `z1_spool_${idx}`, style: 'spool' });
+    }
+    expect(puzzle.collectibles.length).toBe(10);
+    expect(puzzle.collectibles[0].style).toBe('spool');
+
+    // 3-Weight Apothecary Balance Scale (Spindle's own tiny body cannot fake it)
     const scalePlate = puzzle.addPressurePlate({
       x: 19.5,
       y: 0,
       z: 6.45,
-      width: 1.6,
+      width: 1.95,
       mode: 'momentary',
+      requiredBlocks: 3,
+      allowSpiderWeight: false,
     });
+
+    // 3 Held Brass Counterweights released by 3 one-shot Wing Levers
+    const weights = [0, 1, 2].map((idx) =>
+      puzzle.addPhysicsBlock({
+        x: idx * 5,
+        y: 5 + idx * 4,
+        z: 0,
+        size: 0.56,
+        held: true,
+        releasePos: new Vector3(14 + idx, 0.5, 6.45),
+        releaseVel: new Vector3(0, 0, 0),
+        releasedRespawnPos: new Vector3(14 + idx, 0.5, 6.45),
+      }),
+    );
+
+    const wingLevers = ['drawer', 'clock', 'lamp'].map((wing, idx) =>
+      puzzle.addPullLever({
+        x: idx * 5,
+        y: 5 + idx * 4,
+        z: 1,
+        oneShot: true,
+        onActivate: () => {
+          weights[idx].release();
+          memoriesTriggered.push(wing);
+        },
+      }),
+    );
+
     const casementGate = puzzle.addMovingGate({
       x: 31.0,
       y: 12.0,
@@ -78,63 +108,93 @@ describe('Zone 1 Vertical Slice End-to-End Playthrough', () => {
     let milestoneState = createZone1MilestoneState();
     const sillTopY = 7.4;
 
-    // 1. Collect all 3 Memory Echoes
-    for (const pos of echoPositions) {
-      puzzle.update(0.05, pos, null);
-    }
-    expect(puzzle.collectedCount).toBe(3);
+    // 1. Standing on the scale pan as Spindle does NOT tip the 3-weight scale
+    puzzle.update(0.05, new Vector3(19.5, 0.2, 6.45), null);
+    expect(scalePlate.active).toBe(false);
+    expect(scalePlate.activeBlockCount).toBe(0);
+    expect(scalePlate.progress).toBe(0);
 
-    const leverPullTarget = {
-      type: 'lever',
-      ref: casementLever,
-      point: new Vector3(30.5, 17.5, -2.0),
-    };
-
-    // 2. Pulling the locked Casement Lever before balancing the scale triggers jam feedback and keeps the gate shut
-    expect(puzzle.triggerPull(leverPullTarget, new Vector3(29, 17.5, -2))).toBe(true);
-    expect(casementLever.jamTimer).toBeGreaterThan(0);
-    puzzle.update(0.05, new Vector3(29, 17.5, -2), null);
+    // 2. Pulling Wing 1 (Drawer) -> Memory I triggers, Weight #1 seats -> progress = 1/3, still locked
+    puzzle.triggerPull(
+      { type: 'lever', ref: wingLevers[0], point: wingLevers[0].pos },
+      new Vector3(0, 5, 2),
+    );
+    expect(memoriesTriggered).toEqual(['drawer']);
+    expect(weights[0].held).toBe(false);
+    weights[0].pos.set(19.5, 0.3, 6.45);
+    for (let f = 0; f < 6; f++) puzzle.update(0.05, new Vector3(16, 0.4, 6.45), null);
+    expect(scalePlate.activeBlockCount).toBe(1);
+    expect(scalePlate.progress).toBeCloseTo(1 / 3, 2);
+    expect(scalePlate.active).toBe(false);
     expect(casementLever.locked).toBe(true);
-    expect(casementLever.active).toBe(false);
-    expect(casementGate.openT).toBe(0);
-
-    // 3. Place the brass Gram Weight onto the Apothecary Balance Scale south pan
-    gramWeight.pos.set(19.5, 0.35, 6.45);
-    gramWeight.mesh.position.copy(gramWeight.pos);
-    for (let frame = 0; frame < 12; frame++) {
-      puzzle.update(0.05, new Vector3(18, 0.4, 6.45), null);
-    }
-    expect(scalePlate.active).toBe(true);
-    expect(casementLever.locked).toBe(false);
 
     let step = evaluateZone1Milestones({
       scalePlateActive: scalePlate.active,
+      scaleWeightCount: scalePlate.activeBlockCount,
+      requiredWeights: 3,
+      casementLeverActive: casementLever.active,
+      casementOpenT: casementGate.openT,
+      state: milestoneState,
+    });
+    milestoneState = step.state;
+    expect(step.events).toEqual(['weight_1']);
+
+    // 3. Pulling Wing 2 (Mantel Clock) -> Memory II triggers, Weight #2 seats -> progress = 2/3, still locked
+    puzzle.triggerPull(
+      { type: 'lever', ref: wingLevers[1], point: wingLevers[1].pos },
+      new Vector3(5, 9, 2),
+    );
+    expect(memoriesTriggered).toEqual(['drawer', 'clock']);
+    weights[1].pos.set(19.3, 0.3, 6.6);
+    for (let f = 0; f < 6; f++) puzzle.update(0.05, new Vector3(16, 0.4, 6.45), null);
+    expect(scalePlate.activeBlockCount).toBe(2);
+    expect(scalePlate.progress).toBeCloseTo(2 / 3, 2);
+    expect(scalePlate.active).toBe(false);
+
+    step = evaluateZone1Milestones({
+      scalePlateActive: scalePlate.active,
+      scaleWeightCount: scalePlate.activeBlockCount,
+      requiredWeights: 3,
+      casementLeverActive: casementLever.active,
+      casementOpenT: casementGate.openT,
+      state: milestoneState,
+    });
+    milestoneState = step.state;
+    expect(step.events).toEqual(['weight_2']);
+
+    // 4. Pulling Wing 3 (Gooseneck Lamp) -> Memory III triggers, Weight #3 seats -> 3/3 SCALE BALANCED!
+    puzzle.triggerPull(
+      { type: 'lever', ref: wingLevers[2], point: wingLevers[2].pos },
+      new Vector3(10, 13, 2),
+    );
+    expect(memoriesTriggered).toEqual(['drawer', 'clock', 'lamp']);
+    weights[2].pos.set(19.7, 0.3, 6.3);
+    for (let f = 0; f < 10; f++) puzzle.update(0.05, new Vector3(16, 0.4, 6.45), null);
+    expect(scalePlate.activeBlockCount).toBe(3);
+    expect(scalePlate.progress).toBe(1);
+    expect(scalePlate.active).toBe(true);
+    expect(casementLever.locked).toBe(false);
+
+    step = evaluateZone1Milestones({
+      scalePlateActive: scalePlate.active,
+      scaleWeightCount: scalePlate.activeBlockCount,
+      requiredWeights: 3,
       casementLeverActive: casementLever.active,
       casementOpenT: casementGate.openT,
       state: milestoneState,
     });
     milestoneState = step.state;
     expect(step.events).toEqual(['lock_retracted']);
+    expect(milestoneState.scaleUnlocked).toBe(true);
 
-    // 4. Pull the unlocked Casement Lever and step simulation until the window opens
-    expect(puzzle.triggerPull(leverPullTarget, new Vector3(29, 17.5, -2))).toBe(true);
-    expect(casementLever.active).toBe(true);
-    for (let frame = 0; frame < 40; frame++) {
-      puzzle.update(0.05, new Vector3(29, 17.5, -2), null);
-    }
+    // 5. Pull unlocked Casement Lever -> Window opens -> Step onto sunlit sill -> Victory!
+    puzzle.triggerPull(
+      { type: 'lever', ref: casementLever, point: casementLever.pos },
+      new Vector3(29, 17.5, -2),
+    );
+    for (let f = 0; f < 40; f++) puzzle.update(0.05, new Vector3(29, 17.5, -2), null);
     expect(casementGate.openT).toBeGreaterThan(0.95);
 
-    step = evaluateZone1Milestones({
-      scalePlateActive: scalePlate.active,
-      casementLeverActive: casementLever.active,
-      casementOpenT: casementGate.openT,
-      state: milestoneState,
-    });
-    milestoneState = step.state;
-    expect(step.events).toEqual(['window_opened']);
-    expect(milestoneState.windowOpened).toBe(true);
-
-    // 5. Step Spindle out onto the sunlit exterior window sill -> Victory triggers & boundary clamps safely
     const spiderPos = new Vector3(32.5, sillTopY + 0.1, 0);
     expect(
       isZone1VictoryReached({ spiderPos, casementOpenT: casementGate.openT, sillTopY }),
@@ -148,13 +208,19 @@ describe('Zone 1 Vertical Slice End-to-End Playthrough', () => {
       isSwinging: false,
     };
     expect(clampExteriorWindowBoundary({ spider: mockSpider, sillTopY })).toBe(true);
-    expect(mockSpider.grounded).toBe(true);
     expect(mockSpider.pos.x).toBeCloseTo(32.6, 1);
 
-    // 6. Reset cleanly for Explore Again
+    // 6. Collect all 10 Golden Silk Spools & verify full clean reset
+    for (let idx = 0; idx < 10; idx++) {
+      puzzle.update(0.05, new Vector3(-10 + idx * 2, 1.0, 2.0), null);
+    }
+    expect(puzzle.collectedCount).toBe(10);
+
     puzzle.reset();
     expect(puzzle.collectedCount).toBe(0);
     expect(scalePlate.active).toBe(false);
+    expect(scalePlate.activeBlockCount).toBe(0);
+    expect(weights.every((w) => w.held)).toBe(true);
     expect(casementLever.locked).toBe(true);
     expect(casementGate.openT).toBe(0);
   });

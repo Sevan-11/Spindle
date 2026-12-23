@@ -95,7 +95,18 @@ export class PuzzleSystem {
     this._flashTo = new Vector3();
   }
 
-  addPhysicsBlock({ x, y, z, size = 0.55, material = null, visualChild = null }) {
+  addPhysicsBlock({
+    x,
+    y,
+    z,
+    size = 0.55,
+    material = null,
+    visualChild = null,
+    held = false,
+    releasePos = null,
+    releaseVel = null,
+    releasedRespawnPos = null,
+  }) {
     const proxyMat = visualChild
       ? new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
       : material || this._blockMat;
@@ -111,6 +122,7 @@ export class PuzzleSystem {
     }
     this.root.add(mesh);
 
+    const isHeld = Boolean(held);
     const block = {
       type: 'block',
       mesh,
@@ -118,10 +130,38 @@ export class PuzzleSystem {
       size,
       radius: size * 0.5,
       spawnPos: new Vector3(x, y, z),
+      respawnPos: new Vector3(x, y, z),
+      releasedRespawnPos: releasedRespawnPos ? releasedRespawnPos.clone() : null,
+      releasePos: releasePos ? releasePos.clone() : null,
+      releaseVel: releaseVel ? releaseVel.clone() : null,
+      initiallyHeld: isHeld,
+      held: isHeld,
       pos: new Vector3(x, y, z),
       vel: new Vector3(),
       grounded: false,
       interactable: { mesh, type: 'block', isActive: false },
+      release(override = null) {
+        if (!this.held) return false;
+        this.held = false;
+        const nextPos = override?.pos || this.releasePos;
+        const nextVel = override?.vel || this.releaseVel;
+        if (nextPos) {
+          this.pos.copy(nextPos);
+          this.mesh.position.copy(nextPos);
+        }
+        if (nextVel) {
+          this.vel.copy(nextVel);
+        } else {
+          this.vel.set(0, 0, 0);
+        }
+        if (this.releasedRespawnPos) {
+          this.respawnPos.copy(this.releasedRespawnPos);
+        } else if (nextPos) {
+          this.respawnPos.copy(nextPos);
+        }
+        this.grounded = false;
+        return true;
+      },
     };
     mesh.userData.puzzleType = 'block';
     mesh.userData.puzzleRef = block;
@@ -131,7 +171,17 @@ export class PuzzleSystem {
     return block;
   }
 
-  addPressurePlate({ x, y, z, width = 1.0, mode = 'momentary', targets = [], padMaterial = null }) {
+  addPressurePlate({
+    x,
+    y,
+    z,
+    width = 1.0,
+    mode = 'momentary',
+    targets = [],
+    padMaterial = null,
+    requiredBlocks = 1,
+    allowSpiderWeight = true,
+  }) {
     const group = new Group();
     group.position.set(x, y, z);
     const rim = new Mesh(
@@ -150,6 +200,7 @@ export class PuzzleSystem {
     group.add(rim, pad);
     this.root.add(group);
 
+    const safeRequired = Math.max(1, Math.floor(requiredBlocks || 1));
     const plate = {
       type: 'plate',
       group,
@@ -158,6 +209,10 @@ export class PuzzleSystem {
       pos: new Vector3(x, y, z),
       width,
       mode,
+      requiredBlocks: safeRequired,
+      allowSpiderWeight: Boolean(allowSpiderWeight),
+      activeBlockCount: 0,
+      progress: 0,
       active: false,
       targets: [],
       interactable: { mesh: pad, type: 'plate', isActive: false },
@@ -184,6 +239,8 @@ export class PuzzleSystem {
     lockBoltMesh = null,
     lockBoltRetractOffset = null,
     lockDuration = 0.8,
+    oneShot = false,
+    onActivate = null,
   }) {
     const group = new Group();
     group.position.set(x, y, z);
@@ -215,7 +272,7 @@ export class PuzzleSystem {
 
     // Forgiving invisible hit sphere for comfortable mobile/ground aiming
     const hitMesh = new Mesh(
-      new SphereGeometry(0.55, 8, 6),
+      new SphereGeometry(0.62, 8, 6),
       new MeshBasicMaterial({ visible: false }),
     );
     hitMesh.position.set(0, 0.18, 0.25);
@@ -234,6 +291,8 @@ export class PuzzleSystem {
       workshopStyle: Boolean(workshopStyle),
       pos: new Vector3(x, y, z),
       active: false,
+      oneShot: Boolean(oneShot),
+      onActivate: typeof onActivate === 'function' ? onActivate : null,
       locked: isLocked,
       initiallyLocked: isLocked,
       unlockSources: Array.isArray(unlockSources) ? [...unlockSources] : [],
@@ -379,20 +438,37 @@ export class PuzzleSystem {
     return gate;
   }
 
-  addCollectible({ x, y, z, id = null }) {
+  addCollectible({ x, y, z, id = null, style = 'orb' }) {
     const group = new Group();
     group.position.set(x, y, z);
     const orbMat = new MeshStandardMaterial({
-      color: 0xf7b93e,
-      emissive: 0x995a00,
-      roughness: 0.25,
+      color: 0xf7c148,
+      emissive: 0xa46506,
+      emissiveIntensity: 0.45,
+      roughness: 0.28,
       metalness: 0.35,
       transparent: true,
       opacity: 1,
     });
-    const orb = new Mesh(this._collectibleOrbGeo, orbMat);
+    let orb;
+    if (style === 'spool') {
+      // Turned golden silk bobbin: cedar top/bottom flanges + luminous wound golden silk core
+      const spoolGroup = new Group();
+      const silkCore = new Mesh(new CylinderGeometry(0.145, 0.145, 0.34, 14), orbMat);
+      const flangeMat = this._sb.cedarWood || orbMat;
+      const topFlange = new Mesh(new CylinderGeometry(0.23, 0.21, 0.055, 14), flangeMat);
+      topFlange.position.y = 0.18;
+      const botFlange = new Mesh(new CylinderGeometry(0.21, 0.23, 0.055, 14), flangeMat);
+      botFlange.position.y = -0.18;
+      spoolGroup.add(silkCore, topFlange, botFlange);
+      spoolGroup.rotation.z = 0.22;
+      orb = spoolGroup;
+    } else {
+      orb = new Mesh(this._collectibleOrbGeo, orbMat);
+    }
+
     const haloMat = new MeshBasicMaterial({
-      color: 0xffe28a,
+      color: 0xffe494,
       transparent: true,
       opacity: 0.55,
     });
@@ -403,6 +479,7 @@ export class PuzzleSystem {
 
     const item = {
       id: id || `collectible_${this.collectibles.length}`,
+      style,
       type: 'collectible',
       group,
       orb,
@@ -412,8 +489,8 @@ export class PuzzleSystem {
       basePos: new Vector3(x, y, z),
       collected: false,
       popTimer: 0,
-      phase: this.collectibles.length * 1.1,
-      interactable: { mesh: orb, type: 'collectible', isActive: false },
+      phase: this.collectibles.length * 0.9,
+      interactable: { mesh: style === 'spool' ? group : orb, type: 'collectible', isActive: false },
     };
     this.collectibles.push(item);
     return item;
@@ -470,7 +547,9 @@ export class PuzzleSystem {
         const ref = hit.object.userData.puzzleRef;
         const type = hit.object.userData.puzzleType;
         if (!ref || !type) continue;
-        const targetPos = type === 'block' ? ref.pos : ref.pos;
+        if (type === 'block' && ref.held) continue;
+        if (type === 'lever' && ref.oneShot && ref.active) continue;
+        const targetPos = ref.pos;
         const dist = spiderPos.distanceTo(targetPos);
         if (dist > PUZZLE_PULL_RANGE || dist < 0.35) continue;
         // Line-of-sight check from slightly above spider to target
@@ -501,11 +580,18 @@ export class PuzzleSystem {
         lev.jamTimer = 0.42;
         return true;
       }
-      lev.active = !lev.active;
+      if (lev.oneShot && lev.active) {
+        return false;
+      }
+      lev.active = lev.oneShot ? true : !lev.active;
+      if (lev.active && lev.onActivate) {
+        lev.onActivate(lev);
+      }
       return true;
     }
     if (target.type === 'block') {
       const blk = target.ref;
+      if (blk.held) return false;
       _v1.set(spiderPos.x - blk.pos.x, 0, spiderPos.z - blk.pos.z);
       const len = _v1.length();
       if (len > 0.05) {
@@ -687,6 +773,10 @@ export class PuzzleSystem {
     // 1. Update Dynamic Physics Blocks
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i];
+      if (b.held) {
+        b.mesh.position.copy(b.pos);
+        continue;
+      }
       b.vel.y -= BLOCK_GRAVITY * stepDt;
 
       // Pre-integration Spider lateral push
@@ -771,63 +861,80 @@ export class PuzzleSystem {
       }
 
       if (b.pos.y < -15 || !Number.isFinite(b.pos.y)) {
-        b.pos.copy(b.spawnPos);
+        b.pos.copy(b.respawnPos || b.spawnPos);
         b.vel.set(0, 0, 0);
         b.grounded = false;
       }
       b.mesh.position.copy(b.pos);
     }
 
-    // 2. Update Weighted Pressure Plates
+    // 2. Update Weighted Pressure Plates (supports single- or multi-weight apothecary scale pans)
     for (let i = 0; i < this.plates.length; i++) {
       const p = this.plates[i];
       const half = p.width * 0.55;
-      let weighted = false;
-      if (
-        spiderPos &&
-        Math.abs(spiderPos.x - p.pos.x) <= half &&
-        Math.abs(spiderPos.z - p.pos.z) <= half &&
-        spiderPos.y >= p.pos.y - 0.15 &&
-        spiderPos.y <= p.pos.y + 0.7
-      ) {
-        weighted = true;
-      }
-      if (!weighted) {
-        for (let j = 0; j < this.blocks.length; j++) {
-          const b = this.blocks[j];
-          const reach = p.width * 0.5 + b.radius * 0.65;
-          const dy = b.pos.y - b.radius - p.pos.y;
-          if (
-            Math.abs(b.pos.x - p.pos.x) <= reach &&
-            Math.abs(b.pos.z - p.pos.z) <= reach &&
-            dy >= -0.25 &&
-            dy <= 1.2
-          ) {
-            weighted = true;
-            const hSpd = Math.hypot(b.vel.x, b.vel.z);
-            if (hSpd < 3.5) {
-              const settle = Math.min(1, stepDt * 6);
-              b.pos.x += (p.pos.x - b.pos.x) * settle;
-              b.pos.z += (p.pos.z - b.pos.z) * settle;
-              b.vel.x *= Math.exp(-8 * stepDt);
-              b.vel.z *= Math.exp(-8 * stepDt);
-              if (spiderPos) {
-                this._separateBlockFromSpider(b, spiderPos, stepDt, 'settle');
-              }
-              b.mesh.position.copy(b.pos);
-            }
-            break;
-          }
+      const seatedBlocks = [];
+      for (let j = 0; j < this.blocks.length; j++) {
+        const b = this.blocks[j];
+        if (b.held) continue;
+        const reach = p.width * 0.5 + b.radius * 0.65;
+        const dy = b.pos.y - b.radius - p.pos.y;
+        if (
+          Math.abs(b.pos.x - p.pos.x) <= reach &&
+          Math.abs(b.pos.z - p.pos.z) <= reach &&
+          dy >= -0.25 &&
+          dy <= 1.2
+        ) {
+          seatedBlocks.push(b);
         }
       }
+
+      // Gently settle seated blocks into non-overlapping radial slots inside the pan
+      for (let slotIdx = 0; slotIdx < seatedBlocks.length; slotIdx++) {
+        const b = seatedBlocks[slotIdx];
+        const hSpd = Math.hypot(b.vel.x, b.vel.z);
+        if (hSpd < 3.5) {
+          let targetX = p.pos.x;
+          let targetZ = p.pos.z;
+          if (p.requiredBlocks > 1) {
+            const angle = (slotIdx / p.requiredBlocks) * Math.PI * 2 - Math.PI * 0.5;
+            const slotR = Math.min(p.width * 0.24, 0.44);
+            targetX = p.pos.x + Math.cos(angle) * slotR;
+            targetZ = p.pos.z + Math.sin(angle) * slotR;
+          }
+          const settle = Math.min(1, stepDt * 6);
+          b.pos.x += (targetX - b.pos.x) * settle;
+          b.pos.z += (targetZ - b.pos.z) * settle;
+          b.vel.x *= Math.exp(-8 * stepDt);
+          b.vel.z *= Math.exp(-8 * stepDt);
+          if (spiderPos) {
+            this._separateBlockFromSpider(b, spiderPos, stepDt, 'settle');
+          }
+          b.mesh.position.copy(b.pos);
+        }
+      }
+
+      const spiderWeighted =
+        p.allowSpiderWeight &&
+        p.requiredBlocks === 1 &&
+        Boolean(
+          spiderPos &&
+            Math.abs(spiderPos.x - p.pos.x) <= half &&
+            Math.abs(spiderPos.z - p.pos.z) <= half &&
+            spiderPos.y >= p.pos.y - 0.15 &&
+            spiderPos.y <= p.pos.y + 0.7,
+        );
+      p.activeBlockCount = seatedBlocks.length;
+      const effectiveCount = spiderWeighted ? Math.max(1, seatedBlocks.length) : seatedBlocks.length;
+      p.progress = Math.max(0, Math.min(1, effectiveCount / p.requiredBlocks));
+      const weighted = effectiveCount >= p.requiredBlocks;
       p.active = p.mode === 'latch' ? p.active || weighted : weighted;
       p.interactable.isActive = p.active;
-      const targetY = p.active ? 0.015 : 0.05;
+      const targetY = 0.05 - p.progress * 0.035;
       p.mesh.position.y += (targetY - p.mesh.position.y) * Math.min(1, stepDt * 16);
-      p.padMat.color.setHex(p.active ? 0xf6e2b4 : 0xc8a468);
+      p.padMat.color.setHex(p.active ? 0xf6e2b4 : p.progress > 0 ? 0xe0c184 : 0xc8a468);
       if (p.padMat.emissive) {
-        p.padMat.emissive.setHex(p.active ? 0x3b290c : 0x000000);
-        p.padMat.emissiveIntensity = p.active ? 0.16 : 0;
+        p.padMat.emissive.setHex(p.active ? 0x3b290c : p.progress > 0 ? 0x241706 : 0x000000);
+        p.padMat.emissiveIntensity = p.active ? 0.18 : p.progress * 0.1;
       }
     }
 
@@ -973,13 +1080,17 @@ export class PuzzleSystem {
     this.collectedCount = 0;
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i];
+      b.held = b.initiallyHeld;
       b.pos.copy(b.spawnPos);
+      b.respawnPos.copy(b.spawnPos);
       b.vel.set(0, 0, 0);
       b.grounded = false;
       b.mesh.position.copy(b.pos);
     }
     for (let i = 0; i < this.plates.length; i++) {
       this.plates[i].active = false;
+      this.plates[i].activeBlockCount = 0;
+      this.plates[i].progress = 0;
     }
     for (let i = 0; i < this.levers.length; i++) {
       const l = this.levers[i];

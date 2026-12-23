@@ -1,8 +1,8 @@
-# SPINDLE — Zone 1: The Clockmaker's Workbench (`v0.5.0`)
+# SPINDLE — Zone 1: The Clockmaker's Workbench (`v0.6.0`)
 
-A mobile-first 3D watercolor macro-scale adventure built with Three.js. Play as a tiny jumping spider waking inside a sunlit Victorian clockmaker's workshop—scuttle 360° across oak drawers, brass instruments, and porcelain teacups, pull the turned brass gram weight onto the antique apothecary balance scale to retract the casement lock, gather all **3 Memory Echoes**, and step out onto the sunlit sill overlooking the painted valley.
+A mobile-first 3D watercolor macro-scale adventure built with Three.js. Play as a tiny jumping spider waking inside a sunlit Victorian clockmaker's workshop—explore all three wings of the workbench (**Sunken Drawer Hoist**, **Mantel Clock Gears**, and **High Gooseneck Lamp**), uncover the Clockmaker's **3 Story Memories**, free all **3 brass counterweights** to progressively tip the apothecary balance scale (`1/3 → 2/3 → 3/3`), hunt down **10 hidden Golden Silk Spools** tucked into nooks and crannies, and open the casement window overlooking the painted valley.
 
-## Live Playable Demo (`v0.5.0` Vertical Slice)
+## Live Playable Demo (`v0.6.0` Vertical Slice)
 
 - **Play Now:** **https://sevan-11.github.io/Spindle/**
 - **Dev Telemetry Mode:** Append `?debug=1` for live FSM state, FPS, WebGL draw calls, triangles, and collider wireframes.

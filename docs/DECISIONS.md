@@ -24,4 +24,10 @@
 - **Decision:** Remove `vite-plugin-singlefile` and split `three` into a `three-vendor` chunk; convert all 11 watercolor textures to WebP (481 KB total); ship the first 2 verified binary `.glb` props (`balance_scale.glb` with animated pivot/pan nodes and `mantel_clock.glb`) via `scripts/buildHeroModels.mjs`; gate `loadStorybookModel` fetches on `src/world/heroModelManifest.js`; gate `[DBG]` behind `DEV || ?debug=1` with live `renderer.info` telemetry; and enforce all size/format ceilings in CI via `npm run budget`.
 - **Consequence:** ~90% smaller texture transfer, zero 404 model fetches, clean production HUD, repeatable GLB asset authoring, and automatic CI failures if future assets exceed mobile budgets.
 
+## ADR-006: Fuse Mandatory Story Memories into a 3-Wing Contraption Chain + 10 Hidden Golden Silk Spools (`v0.6.0`)
+- **Context:** Playtest review of `v0.5.0` revealed three fun-factor gaps: the 3 Memory lines felt like optional floating coins despite carrying the core story, the single 1-weight Balance Scale puzzle sat 4.5 m from its pan and resolved in seconds, and major built landmarks (Sunken Drawer, Mantel Clock gears, Teacup, Calipers, Gooseneck Lamp, Upper Shelves) had no gameplay purpose.
+- **Decision:** Require **3 Brass Counterweights** on the Apothecary Balance Scale (`requiredBlocks: 3`, `allowSpiderWeight: false`, with non-overlapping radial pan slots), scatter them across **3 distinct wings** (Sunken Drawer Hoist, Mantel Clock Gear Arch Drop, High Canopy Gooseneck Lamp Drop), fire one mandatory **Story Memory** as each wing's lever activates, add a tactile Pocket Watch chime micro-delight, and tuck **10 sculpted Golden Silk Spools** (`style: 'spool'`) into nooks/crannies across the room (`MASTER WEAVER` Victory badge).
+- **Consequence:** Every player experiences the full story arc, interacts with all major room landmarks using every core traversal verb, and completionists get a genuine 10-spool exploration hunt across every corner of the workbench.
+
+
 
