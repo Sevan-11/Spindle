@@ -190,20 +190,22 @@ function buildBalanceScaleModel() {
   fulcrumYoke.position.set(0, 6.95, 0);
   root.add(pillar, collarRingA, collarRingB, fulcrumYoke);
 
-  // South cradle pedestal supporting the lower weighing pan
-  const southCradle = lathe(
-    [
-      [0.0, 0.46],
-      [0.98, 0.46],
-      [1.12, 0.54],
-      [1.06, 0.6],
-      [0.0, 0.6],
-    ],
-    mat.agedBrass,
-    22,
-  );
-  southCradle.position.set(0, 0, 2.25);
-  root.add(southCradle);
+  // Symmetrical turned brass bumper pads under both pans (top y = 0.55)
+  for (const padZ of [-2.25, 2.25]) {
+    const pad = lathe(
+      [
+        [0.0, 0.46],
+        [0.92, 0.46],
+        [1.04, 0.51],
+        [0.98, 0.55],
+        [0.0, 0.55],
+      ],
+      mat.agedBrass,
+      22,
+    );
+    pad.position.set(0, 0, padZ);
+    root.add(pad);
+  }
 
   // Pivoting curved crossbeam + needle pointer + hanging pans
   const beamPivot = new Group();
@@ -236,7 +238,7 @@ function buildBalanceScaleModel() {
   centerNotch.position.set(0, 8.13, 0);
   root.add(indexArc, centerNotch);
 
-  const makePan = (name, zPos, dropLen, withCounterweight) => {
+  const makePan = (name, zPos, dropLen, counterweightCount = 0) => {
     const hanger = new Group();
     hanger.name = name;
     hanger.position.set(0, -0.18, zPos);
@@ -280,17 +282,22 @@ function buildBalanceScaleModel() {
     rimBead.position.y = panY + 0.05;
     hanger.add(dish, rimBead);
 
-    if (withCounterweight) {
-      const counter = buildGramWeight(mat, 0.92);
-      counter.position.y = panY - 0.1;
-      hanger.add(counter);
+    if (counterweightCount > 0) {
+      for (let c = 0; c < counterweightCount; c++) {
+        const counter = buildGramWeight(mat, 0.62);
+        const angle = (c / counterweightCount) * Math.PI * 2 - Math.PI * 0.5;
+        const slotR = counterweightCount > 1 ? 0.4 : 0;
+        counter.position.set(Math.cos(angle) * slotR, panY - 0.1, Math.sin(angle) * slotR);
+        hanger.add(counter);
+      }
     }
     return hanger;
   };
 
-  const northPan = makePan('BalanceScaleNorthPan', -2.25, 4.95, true);
-  // dropLen 5.96 seats dish outer bottom at y=0.62 (kiss-flush onto southCradle top y=0.60) when beamPivot.rotation.x = 0
-  const southPan = makePan('BalanceScaleSouthPan', 2.25, 5.96, false);
+  // Identical 5.62u chains on both arms so tilt = -0.18 rests the heavy North pan (3 weights) on its bumper pad
+  // while elevating the empty South pan high above, then levels both pans to equal height (y=1.05) at 3/3 weights
+  const northPan = makePan('BalanceScaleNorthPan', -2.25, 5.62, 3);
+  const southPan = makePan('BalanceScaleSouthPan', 2.25, 5.62, 0);
   beamPivot.add(northPan, southPan);
   root.add(beamPivot);
 

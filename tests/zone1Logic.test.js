@@ -193,17 +193,27 @@ describe('Zone 1 Workbench progression & boundary logic', () => {
     expect(sillEdgeSpider.pos.x).toBeCloseTo(32.6);
   });
 
-  it('computes synchronized balance scale south-pan pose from unweighted tilt to level resting on cradle', () => {
+  it('computes physically accurate equal-chain balance scale leveling (left starts lower and rises to level with right)', () => {
     const emptyPose = computeScaleSouthPanPose(0);
     const midPose = computeScaleSouthPanPose(0.5);
     const levelPose = computeScaleSouthPanPose(1);
 
-    expect(emptyPose.tilt).toBeCloseTo(-0.14);
+    expect(emptyPose.tilt).toBeCloseTo(-0.18);
     expect(levelPose.tilt).toBeCloseTo(0);
+
+    // Unweighted (0/3): heavy left (North) pan MUST hang lower than empty right (South) pan
+    expect(emptyPose.northPanFloorY).toBeLessThan(emptyPose.panFloorY);
+    expect(emptyPose.panFloorY - emptyPose.northPanFloorY).toBeGreaterThan(0.75);
+
+    // Adding weights lifts the left (North) pan while lowering the right (South) pan
+    expect(emptyPose.northPanFloorY).toBeLessThan(midPose.northPanFloorY);
+    expect(midPose.northPanFloorY).toBeLessThan(levelPose.northPanFloorY);
     expect(emptyPose.panFloorY).toBeGreaterThan(midPose.panFloorY);
     expect(midPose.panFloorY).toBeGreaterThan(levelPose.panFloorY);
-    // At level (3/3), panFloorY = 0.71 so dish outer bottom (0.62) rests kiss-flush above southCradle (0.60)
-    expect(levelPose.panFloorY).toBeCloseTo(0.71, 2);
+
+    // At level (3/3): both pans sit at the exact same height (y = 1.05)
+    expect(levelPose.panFloorY).toBeCloseTo(1.05, 2);
+    expect(levelPose.northPanFloorY).toBeCloseTo(levelPose.panFloorY, 4);
     expect(levelPose.panZ).toBeCloseTo(6.45, 2);
   });
 });

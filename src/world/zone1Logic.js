@@ -194,14 +194,17 @@ export const ZONE1_SCALE_KINEMATICS = Object.freeze({
   pivotY: 6.95,
   armY: -0.18,
   armZ: 2.25,
-  dropLen: 5.96,
+  dropLen: 5.62,
   dishFloorOffset: 0.1,
-  initialTiltRad: -0.14,
+  initialTiltRad: -0.18,
 });
 
 /**
- * Computes the beam tilt and exact world-space floor position of the South weighing dish
- * for a given smoothstep-eased balance progress in [0, 1].
+ * Computes the beam tilt and exact world-space floor positions of both hanging pans
+ * (equal-length chains) for a given smoothstep-eased balance progress in [0, 1].
+ * At progress=0 (0/3 weights), tilt=-0.18 tips the heavy North/left pan down onto its
+ * bumper pad (~0.65) while lifting the empty South/right pan high (~1.46). As weights
+ * land on South, North rises and South lowers until both sit dead-level at 1.05.
  */
 export function computeScaleSouthPanPose(easedProgress = 0) {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(easedProgress) ? easedProgress : 0));
@@ -209,14 +212,17 @@ export function computeScaleSouthPanPose(easedProgress = 0) {
   const tilt = k.initialTiltRad * (1 - clamped);
   const cosT = Math.cos(tilt);
   const sinT = Math.sin(tilt);
-  const hangerY = k.pivotY + k.armY * cosT - k.armZ * sinT;
-  const hangerZ = k.baseZ + k.armY * sinT + k.armZ * cosT;
-  const panFloorY = hangerY - k.dropLen - k.dishFloorOffset;
+  const southHangerY = k.pivotY + k.armY * cosT - k.armZ * sinT;
+  const southHangerZ = k.baseZ + k.armY * sinT + k.armZ * cosT;
+  const northHangerY = k.pivotY + k.armY * cosT + k.armZ * sinT;
+  const panFloorY = southHangerY - k.dropLen - k.dishFloorOffset;
+  const northPanFloorY = northHangerY - k.dropLen - k.dishFloorOffset;
   return {
     tilt,
     panX: k.baseX,
     panFloorY,
-    panZ: hangerZ,
+    northPanFloorY,
+    panZ: southHangerZ,
   };
 }
 
