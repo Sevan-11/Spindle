@@ -1,7 +1,7 @@
 {
   "name": "spindle",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "SPINDLE — Zone 1: The Clockmaker's Workbench, a 3D watercolor macro-scale spider adventure built with Three.js",
   "type": "module",
   "scripts": {

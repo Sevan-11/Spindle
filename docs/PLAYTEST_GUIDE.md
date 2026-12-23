@@ -17,21 +17,22 @@ Use this 10-minute protocol with **3–5 external testers** (ideally 2–3 on de
 - **Core Traversal Feel:**
   - Does 360° surface wrapping feel natural or disorienting? (Note whether they switch to **Horizon Lock** in Settings.)
   - Does Web-Swing (`Hold E` / `Hold SWING`) vs. Web-Zip (`Tap E`) feel predictable?
-- **Zone 1 Puzzle Readability:**
-  - Do they notice the **brass Gram Weight** and connect it to the **Apothecary Balance Scale** without hints?
-  - When the scale tips (`SCALE BALANCED`), do they spot the brass linkage leading up to the **Casement Latch**?
+- **Zone 1 Puzzle Readability (3-Wing Contraption Chain):**
+  - Do they use **Hunter's Focus (`Q`)** to trace the brass linkages from all 3 wings (**Sunken Drawer Hoist**, **Mantel Clock Gears**, **Gooseneck Lamp Canopy**) to the **Apothecary Balance Scale**?
+  - Does each Wing's **Story Memory** land emotionally and feel like a natural discovery rather than an optional coin?
+  - Do they notice the Balance Scale tipping `1/3 → 2/3 → 3/3` as each brass counterweight lands in the pan, and spot the retracted **Casement Latch**?
   - Do they reach the sunlit sill and see **`BEYOND THE CASEMENT`**?
 - **Mobile & Performance Check:**
-  - On phones, do thumbstick / action buttons overlap any HUD elements in portrait or landscape?
+  - On phones, do thumbstick / action buttons overlap the `⚖ 0/3 · ✦ 0/10` progress pill or HUD in portrait or landscape?
   - Does switching **Graphics Profile** to `Smooth` keep motion fluid on older devices?
 
 ## 5 Questions to Ask After the Run
-1. **What was the single most fun 5-second moment?**
-2. **Where did you feel confused, stuck, or fight the camera/controls?**
-3. **Did you realize why the balance scale unlocked the window?**
-4. **Did you feel motivated to hunt down all 3 Memory Echoes?**
+1. **Which of the 3 wings (Sunken Drawer, Mantel Clock Gears, or Gooseneck Lamp) was your favorite, and which felt most confusing?**
+2. **Where did you feel stuck or fight the camera/controls?**
+3. **Did the 3 Clockmaker Memories make you curious about what happened outside the window?**
+4. **How many of the 10 hidden Golden Silk Spools did you spot, and did they make you want to explore nooks?**
 5. **If this were a full game, what would you hope happens right after stepping out the window?**
 
 ## Zone 2 Greenlight Gate
-- **Greenlight Zone 2** if at least 3 of 5 testers complete Zone 1 unassisted (or with ≤ 1 nudge) and cite traversal or workshop atmosphere as a highlight.
-- **Run a short Zone 1.1 polish patch first** if > 50% of testers miss the Balance Scale → Casement Latch linkage or struggle with a specific control binding.
+- **Greenlight Zone 2** if at least 3 of 5 testers complete all 3 wings unassisted (or with ≤ 1 nudge) and cite traversal, puzzle variety, or story atmosphere as a highlight.
+- **Run a short Zone 1.1 polish patch first** if > 50% of testers get lost finding one of the 3 wing levers or struggle with a specific control binding.

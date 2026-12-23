@@ -264,17 +264,23 @@ async function bootstrap() {
   hud.setTouchLayout(settingsStore.get('touchLayout'));
   hud.setGameplayVisible(false);
   hud.setEnabled(false);
+  if (typeof world.getScaleProgress === 'function') {
+    const sp = world.getScaleProgress();
+    hud.setScaleProgress(sp.seated, sp.required, false);
+  }
   hud.setCollectibleCount(puzzleSystem.collectedCount, puzzleSystem.collectibles.length, false);
+  let lastHudSeatedWeights = 0;
 
   puzzleSystem.onCollect = (collected, total, item) => {
     hud.setCollectibleCount(collected, total, collected > 0);
     if (collected > 0 && item) {
       audio.playCheckpointChime();
+      particles.emitBurst(spider.pos, 'silk', 10, 2.6);
       if (item.id && typeof settingsStore.markZoneEchoCollected === 'function') {
         settingsStore.markZoneEchoCollected(ACTIVE_SCENE, item.id);
       }
-      if (world && Array.isArray(world.memoryLines) && collected <= world.memoryLines.length) {
-        hud.showMemoryLine(world.memoryLines[collected - 1]);
+      if (collected === total && total >= 10) {
+        showWorldToast('ALL SPOOLS GATHERED', 'MASTER WEAVER (10 / 10)', true, 3200);
       }
     }
   };
@@ -299,6 +305,11 @@ async function bootstrap() {
     focusSystem.reset();
     if (typeof world.resetProgress === 'function') {
       world.resetProgress();
+    }
+    lastHudSeatedWeights = 0;
+    if (typeof world.getScaleProgress === 'function') {
+      const sp = world.getScaleProgress();
+      hud.setScaleProgress(sp.seated, sp.required, false);
     }
     hud.setFocusActive(false);
     hud.hideMemoryLine();
@@ -382,14 +393,42 @@ async function bootstrap() {
   });
 
   function handleZoneEvents(events) {
+    if (typeof world.getScaleProgress === 'function') {
+      const sp = world.getScaleProgress();
+      if (sp.seated !== lastHudSeatedWeights) {
+        hud.setScaleProgress(sp.seated, sp.required, sp.seated > lastHudSeatedWeights);
+        lastHudSeatedWeights = sp.seated;
+      }
+    }
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
-      if (ev === 'lock_retracted') {
+      if (ev && typeof ev === 'object' && ev.type === 'story_memory') {
         audio.playCheckpointChime();
-        showWorldToast('SCALE BALANCED', 'CASEMENT LATCH UNLOCKED', true, 3200);
+        particles.emitBurst(spider.pos, 'brass', 10, 2.8);
+        showWorldToast(
+          `MEMORY ${ev.unlockedCount} / ${ev.totalMemories}`,
+          `${ev.title} — WEIGHT FREED`,
+          true,
+          3200,
+        );
+        if (ev.line) {
+          hud.showMemoryLine(ev.line);
+        }
+      } else if (ev === 'weight_1') {
+        audio.playCheckpointChime();
+        showWorldToast('COUNTERWEIGHT 1 / 3', 'TWO WEIGHTS REMAIN', false, 2800);
+      } else if (ev === 'weight_2') {
+        audio.playCheckpointChime();
+        showWorldToast('COUNTERWEIGHT 2 / 3', 'ONE WEIGHT REMAINS', false, 2800);
+      } else if (ev === 'lock_retracted') {
+        audio.playCheckpointChime();
+        showWorldToast('SCALE BALANCED (3 / 3)', 'CASEMENT LATCH UNLOCKED', true, 3400);
       } else if (ev === 'window_opened') {
         audio.playCheckpointChime();
         showWorldToast('WINDOW OPEN', 'STEP ONTO THE SUNLIT SILL', true, 3400);
+      } else if (ev === 'pocket_watch_chime') {
+        audio.playUiTick();
+        particles.emitBurst(spider.pos, 'brass', 6, 1.8);
       } else if (ev === 'zone_complete' && demoShell && demoShell.state === 'PLAYING') {
         focusPounce.cancel();
         grappleSystem.detach();
@@ -401,7 +440,7 @@ async function bootstrap() {
         demoShell.showVictory({
           elapsedSec: runElapsedSec,
           echoesCollected: puzzleSystem.collectedCount,
-          totalEchoes: puzzleSystem.collectibles.length || 3,
+          totalEchoes: puzzleSystem.collectibles.length || 10,
           falls: spider.fallCount,
         });
       }

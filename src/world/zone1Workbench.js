@@ -968,29 +968,181 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
 
   let scalePlate = null;
   let gramWeight = null;
+  const gramWeights = [];
+  let drawerLever = null;
+  let clockLever = null;
+  let lampLever = null;
   let casementGate = null;
   let casementLever = null;
+  let drawerHoistGroup = null;
+  let drawerHoistReleased = false;
+  let _drawerHoistT = 0;
+  const _pendingWorldEvents = [];
+  const _triggeredMemories = new Set();
+
+  function triggerStoryMemory(wingId, index, title) {
+    if (_triggeredMemories.has(wingId)) return;
+    _triggeredMemories.add(wingId);
+    _pendingWorldEvents.push({
+      type: 'story_memory',
+      wingId,
+      index,
+      title,
+      line: ZONE1_MEMORY_LINES[index] || '',
+      unlockedCount: _triggeredMemories.size,
+      totalMemories: ZONE1_MEMORY_LINES.length,
+    });
+  }
 
   if (puzzleSystem) {
-    // Puzzle 1 — Apothecary Balance Scale (Turned Brass Gram Weight -> Scale Pan -> Retracts Casement Lock Bolt)
+    // Apothecary Balance Scale — requires all 3 Brass Counterweights (1/3 -> 2/3 -> 3/3) to unlock the Casement Latch
     scalePlate = puzzleSystem.addPressurePlate({
       x: 19.5,
       y: 0.41,
       z: 6.45,
-      width: 1.55,
+      width: 1.95,
       mode: 'momentary',
       targets: [],
-    });
-    gramWeight = puzzleSystem.addPhysicsBlock({
-      x: 15.0,
-      y: 0.36,
-      z: 6.45,
-      size: 0.62,
-      material: sb.agedBrass,
-      visualChild: createBrassGramWeight(sb, 0.68),
+      requiredBlocks: 3,
+      allowSpiderWeight: false,
     });
 
-    // Puzzle 2 — Mechanically Locked Brass Casement Latch (Unlocked by Scale Plate -> Smoothly Hinged Glass Sash)
+    // =========================================================================
+    // WING 1 — THE SUNKEN DRAWER HOIST (South Pit -> Tabletop + Story Memory I)
+    // =========================================================================
+    drawerHoistGroup = markNoOcclude(new Group());
+    drawerHoistGroup.name = 'DrawerBrassHoist';
+    drawerHoistGroup.position.set(3.6, -2.06, 15.85);
+    const hoistTray = new Mesh(new BoxGeometry(1.5, 0.14, 1.5), sb.agedBrass);
+    const hoistLip = new Mesh(new BoxGeometry(1.64, 0.08, 1.64), sb.darkIron);
+    hoistLip.position.y = -0.05;
+    drawerHoistGroup.add(hoistTray, hoistLip);
+    root.add(drawerHoistGroup);
+
+    // Static brass hoist guide rails rising from the Sunken Drawer rim to the desk edge
+    for (const gx of [2.9, 4.3]) {
+      const guideRail = markNoOcclude(new Mesh(new CylinderGeometry(0.055, 0.055, 2.55, 8), sb.agedBrass));
+      guideRail.position.set(gx, -0.85, 15.1);
+      decorGroup.add(guideRail);
+    }
+
+    const weightDrawer = puzzleSystem.addPhysicsBlock({
+      x: 3.6,
+      y: -1.68,
+      z: 15.85,
+      size: 0.56,
+      material: sb.agedBrass,
+      visualChild: createBrassGramWeight(sb, 0.62),
+      held: true,
+      releasePos: new Vector3(4.0, 0.58, 13.3),
+      releaseVel: new Vector3(2.8, 2.2, -3.4),
+      releasedRespawnPos: new Vector3(8.5, 0.58, 9.2),
+    });
+
+    drawerLever = puzzleSystem.addPullLever({
+      x: 4.95,
+      y: -1.25,
+      z: 15.26,
+      facing: new Vector3(0, 0, 1),
+      baseMaterial: sb.darkIron,
+      armMaterial: sb.agedBrass,
+      workshopStyle: true,
+      oneShot: true,
+      onActivate: () => {
+        triggerStoryMemory('drawer', 0, 'THE SUNKEN DRAWER');
+      },
+    });
+    markNoOcclude(drawerLever.group);
+
+    // =========================================================================
+    // WING 2 — THE MANTEL CLOCK GEARS (Center-North Arch -> Desk + Story Memory II)
+    // =========================================================================
+    const clockCradle = markNoOcclude(new Mesh(new BoxGeometry(1.3, 0.14, 1.1), sb.darkIron));
+    clockCradle.position.set(-2.8, 8.78, -4.55);
+    decorGroup.add(clockCradle);
+
+    const weightClock = puzzleSystem.addPhysicsBlock({
+      x: -2.8,
+      y: 9.16,
+      z: -4.55,
+      size: 0.56,
+      material: sb.agedBrass,
+      visualChild: createBrassGramWeight(sb, 0.62),
+      held: true,
+      releasePos: new Vector3(-2.6, 8.9, -3.5),
+      releaseVel: new Vector3(4.2, 1.6, 5.0),
+      releasedRespawnPos: new Vector3(3.5, 0.58, 2.5),
+    });
+
+    clockLever = puzzleSystem.addPullLever({
+      x: -5.0,
+      y: 9.2,
+      z: -4.55,
+      facing: new Vector3(0, 0, 1),
+      baseMaterial: sb.darkIron,
+      armMaterial: sb.agedBrass,
+      workshopStyle: true,
+      oneShot: true,
+      onActivate: () => {
+        weightClock.release();
+        triggerStoryMemory('clock', 1, 'THE MANTEL CLOCK');
+      },
+    });
+    markNoOcclude(clockLever.group);
+
+    // =========================================================================
+    // WING 3 — THE HIGH CANOPY GOOSENECK LAMP (High North -> Sunbeam Drop + Story Memory III)
+    // =========================================================================
+    const lampCord = markNoOcclude(new Mesh(new CylinderGeometry(0.03, 0.03, 1.3, 6), sb.agedBrass));
+    lampCord.position.set(5.3, 16.05, -5.2);
+    decorGroup.add(lampCord);
+
+    const weightLamp = puzzleSystem.addPhysicsBlock({
+      x: 5.3,
+      y: 15.15,
+      z: -5.2,
+      size: 0.56,
+      material: sb.agedBrass,
+      visualChild: createBrassGramWeight(sb, 0.62),
+      held: true,
+      releasePos: new Vector3(5.6, 14.9, -4.6),
+      releaseVel: new Vector3(4.6, 0.8, 4.8),
+      releasedRespawnPos: new Vector3(12.2, 0.58, 2.2),
+    });
+
+    lampLever = puzzleSystem.addPullLever({
+      x: 4.55,
+      y: 17.25,
+      z: -5.55,
+      facing: new Vector3(0.55, 0, 0.84),
+      baseMaterial: sb.darkIron,
+      armMaterial: sb.agedBrass,
+      workshopStyle: true,
+      oneShot: true,
+      onActivate: () => {
+        weightLamp.release();
+        triggerStoryMemory('lamp', 2, 'THE HIGH CANOPY');
+      },
+    });
+    markNoOcclude(lampLever.group);
+
+    gramWeights.push(weightDrawer, weightClock, weightLamp);
+    gramWeight = weightDrawer;
+
+    // Register visual Focus Mode linkage lines from all 3 Wing Levers -> Apothecary Balance Scale
+    for (const wingLever of [drawerLever, clockLever, lampLever]) {
+      if (wingLever?.mesh && scalePlate?.mesh) {
+        puzzleSystem._links.push({
+          trigger: wingLever,
+          gate: scalePlate,
+          fromMesh: wingLever.mesh,
+          toMesh: scalePlate.mesh,
+          isActive: false,
+        });
+      }
+    }
+
+    // Mechanically Locked Brass Casement Latch (Unlocked once 3/3 Weights balance the Scale -> Hinged Glass Sash)
     const transomBotY = TRANSOM_Y - FRAME_THICK * 0.5; // 18.10
     const sashH = transomBotY - SILL_TOP_Y + 0.12; // 7.77 (overlaps sill & transom cleanly)
     const sashCenterY = (SILL_TOP_Y + transomBotY) * 0.5; // 14.275
@@ -1049,10 +1201,22 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     });
     markNoOcclude(casementLever.group);
 
-    // 3 Grounded Memory Echo Collectibles (surfaceY + 0.7u, scoped IDs z1_echo_0..2)
-    puzzleSystem.addCollectible({ x: -13.8, y: 1.14, z: 1.2, id: 'z1_echo_0' }); // A: Pocket Watch
-    puzzleSystem.addCollectible({ x: 3.8, y: 17.6, z: -5.8, id: 'z1_echo_1' }); // B: Gooseneck Lamp
-    puzzleSystem.addCollectible({ x: 3.2, y: -1.48, z: 17.2, id: 'z1_echo_2' }); // C: Sunken Drawer
+    // 10 Hidden Golden Silk Spools tucked into nooks, crannies & vertical perches across every wing
+    const GOLDEN_SPOOL_SPOTS = [
+      { id: 'z1_spool_teacup', x: -14.0, y: 2.35, z: 8.2 },       // 1. Inside the Porcelain Teacup
+      { id: 'z1_spool_thimble', x: -22.0, y: 1.35, z: 3.8 },      // 2. Atop the Brass Thimble
+      { id: 'z1_spool_watch', x: -13.8, y: 1.35, z: 0.35 },       // 3. Beneath the Open Pocket Watch lid
+      { id: 'z1_spool_magnifier', x: 6.2, y: 7.28, z: -2.0 },     // 4. Perched on the Magnifying Glass rim
+      { id: 'z1_spool_drawer', x: -4.4, y: -1.55, z: 19.2 },      // 5. Deep in the Sunken Drawer's far nook
+      { id: 'z1_spool_clock_arch', x: -8.2, y: 6.95, z: -4.4 },   // 6. Tucked inside the Mantel Clock arch
+      { id: 'z1_spool_calipers', x: -20.5, y: 11.4, z: -13.3 },   // 7. Hanging in the North Brass Calipers
+      { id: 'z1_spool_mid_shelf', x: -20.2, y: 18.0, z: -12.4 },  // 8. Hidden between Apothecary Vials (y=17.3)
+      { id: 'z1_spool_high_pendulum', x: 0.0, y: 31.1, z: -12.6 }, // 9. Atop the high Upper Shelf pendulum box
+      { id: 'z1_spool_scale_pan', x: 19.5, y: 2.75, z: 1.95 },    // 10. Atop the Balance Scale North pan
+    ];
+    for (const spot of GOLDEN_SPOOL_SPOTS) {
+      puzzleSystem.addCollectible({ ...spot, style: 'spool' });
+    }
   }
 
   // =========================================================================
@@ -1232,10 +1396,14 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       ...ivyCards.map((ic) => ic.mesh),
       vistaWindmillPivot,
       lockBoltGroup,
+      drawerHoistGroup,
       casementGate?.pivot,
       casementLever?.group,
+      drawerLever?.group,
+      clockLever?.group,
+      lampLever?.group,
       scalePlate?.group,
-      gramWeight?.mesh,
+      ...gramWeights.map((w) => w.mesh),
     ],
   });
 
@@ -1244,6 +1412,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   const spawnForward = new Vector3(1, 0, 0);
   let _breezeTime = 0;
   let _scaleBalanceT = 0;
+  let _watchChimeCooldown = 0;
   let _milestones = createZone1MilestoneState();
 
   return {
@@ -1255,6 +1424,10 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     sillTopY,
     scalePlate,
     gramWeight,
+    gramWeights,
+    drawerLever,
+    clockLever,
+    lampLever,
     casementGate,
     casementLever,
     lockBoltGroup,
@@ -1264,9 +1437,23 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     spawnForward,
     zoneId: 'zone1_workbench',
     memoryLines: ZONE1_MEMORY_LINES,
+    getScaleProgress() {
+      return {
+        seated: scalePlate ? scalePlate.activeBlockCount || 0 : 0,
+        required: scalePlate ? scalePlate.requiredBlocks || 3 : 3,
+      };
+    },
     resetProgress() {
       _milestones = createZone1MilestoneState();
       _scaleBalanceT = 0;
+      _drawerHoistT = 0;
+      drawerHoistReleased = false;
+      _watchChimeCooldown = 0;
+      _pendingWorldEvents.length = 0;
+      _triggeredMemories.clear();
+      if (drawerHoistGroup) {
+        drawerHoistGroup.position.set(3.6, -2.06, 15.85);
+      }
     },
     checkBoundary(spider, grappleSystem) {
       return clampExteriorWindowBoundary({ spider, grappleSystem, sillTopY });
@@ -1275,12 +1462,26 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       const casementOpenT = casementGate ? casementGate.openT : 0;
       const evaluated = evaluateZone1Milestones({
         scalePlateActive: Boolean(scalePlate && scalePlate.active),
+        scaleWeightCount: scalePlate ? scalePlate.activeBlockCount || 0 : 0,
+        requiredWeights: scalePlate ? scalePlate.requiredBlocks || 3 : 3,
         casementLeverActive: Boolean(casementLever && casementLever.active),
         casementOpenT,
         state: _milestones,
       });
       _milestones = evaluated.state;
-      const events = [...evaluated.events];
+      const events = [..._pendingWorldEvents, ...evaluated.events];
+      _pendingWorldEvents.length = 0;
+
+      // Micro-delight: stepping onto the open brass Pocket Watch dial chimes its frozen escapement
+      if (spiderPos && _watchChimeCooldown <= 0) {
+        const dx = spiderPos.x - -13.8;
+        const dz = spiderPos.z - 1.2;
+        if (dx * dx + dz * dz < 1.35 * 1.35 && spiderPos.y >= 0.3 && spiderPos.y <= 1.2) {
+          _watchChimeCooldown = 5.0;
+          events.push('pocket_watch_chime');
+        }
+      }
+
       if (
         !_milestones.completed &&
         isZone1VictoryReached({ spiderPos, casementOpenT, sillTopY })
@@ -1312,6 +1513,9 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     update(dt) {
       const stepDt = Math.min(dt, 0.05);
       _breezeTime += stepDt;
+      if (_watchChimeCooldown > 0) {
+        _watchChimeCooldown = Math.max(0, _watchChimeCooldown - stepDt);
+      }
       updateWatercolorTime(stepDt);
       dustMotes.update(stepDt);
       vistaWindmillPivot.rotation.x += WINDMILL_SPEED * 0.75 * stepDt;
@@ -1321,17 +1525,35 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
         ic.mesh.rotation.x = ic.baseRx + Math.cos(_breezeTime * 0.95 + ic.phase) * 0.02;
       }
 
-      // Smoothly tip the apothecary balance scale crossbeam into balance when weighted (keeps hanging pans plumb)
+      // Wing 1: Smoothly lift the Brass Drawer Hoist tray out of the Sunken Drawer and release Weight #1 onto the desk
+      if (drawerHoistGroup && drawerLever && drawerLever.active && _drawerHoistT < 1) {
+        _drawerHoistT = Math.min(1, _drawerHoistT + stepDt * 1.05);
+        const easedHoist = _drawerHoistT * _drawerHoistT * (3 - 2 * _drawerHoistT);
+        const liftY = -2.06 + easedHoist * 2.24;
+        drawerHoistGroup.position.set(3.6, liftY, 15.85);
+        if (gramWeights[0] && gramWeights[0].held) {
+          gramWeights[0].pos.set(3.6, liftY + 0.38, 15.85);
+          gramWeights[0].mesh.position.copy(gramWeights[0].pos);
+        }
+        if (_drawerHoistT >= 1 && !drawerHoistReleased) {
+          drawerHoistReleased = true;
+          if (gramWeights[0]) {
+            gramWeights[0].release();
+          }
+        }
+      }
+
+      // Progressively tip the apothecary balance scale crossbeam (0/3 -> 1/3 -> 2/3 -> 3/3 LEVEL)
       if (scaleRig && scaleRig.beamPivot && scaleRig.beamPivot.parent) {
-        const targetT = scalePlate && scalePlate.active ? 1 : 0;
-        const rate = 1 / 0.8;
+        const targetT = scalePlate ? scalePlate.progress || 0 : 0;
+        const rate = 1 / 0.65;
         if (_scaleBalanceT < targetT) {
           _scaleBalanceT = Math.min(targetT, _scaleBalanceT + stepDt * rate);
         } else if (_scaleBalanceT > targetT) {
           _scaleBalanceT = Math.max(targetT, _scaleBalanceT - stepDt * rate);
         }
         const eased = _scaleBalanceT * _scaleBalanceT * (3 - 2 * _scaleBalanceT);
-        const tilt = -0.2 * (1 - eased);
+        const tilt = -0.22 * (1 - eased);
         scaleRig.beamPivot.rotation.x = tilt;
         if (scaleRig.northPan) scaleRig.northPan.rotation.x = -tilt;
         if (scaleRig.southPan) scaleRig.southPan.rotation.x = -tilt;
