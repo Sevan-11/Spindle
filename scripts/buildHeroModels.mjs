@@ -5,6 +5,7 @@ import {
   BoxGeometry,
   CatmullRomCurve3,
   CylinderGeometry,
+  DoubleSide,
   ExtrudeGeometry,
   Group,
   LatheGeometry,
@@ -47,12 +48,14 @@ function makePalette() {
       color: 0x7d4c32,
       roughness: 0.78,
       metalness: 0.04,
+      side: DoubleSide,
     }),
     darkOak: new MeshStandardMaterial({
       name: 'RecessedOak',
       color: 0x5d3924,
       roughness: 0.85,
       metalness: 0.03,
+      side: DoubleSide,
     }),
     agedBrass: new MeshStandardMaterial({
       name: 'AgedBrass',
@@ -224,6 +227,15 @@ function buildBalanceScaleModel() {
   pointerTip.position.y = 1.24;
   beamPivot.add(beam, centerHub, pointer, pointerTip);
 
+  // Stationary graduated balance index arc mounted to the central pillar behind the moving needle
+  const indexArc = new Mesh(new TorusGeometry(1.18, 0.032, 8, 22, Math.PI * 0.42), mat.burnishedBrass);
+  indexArc.rotation.y = Math.PI * 0.5;
+  indexArc.rotation.z = Math.PI * 0.29;
+  indexArc.position.set(0, 6.95, 0);
+  const centerNotch = new Mesh(new BoxGeometry(0.09, 0.16, 0.06), mat.darkIron);
+  centerNotch.position.set(0, 8.13, 0);
+  root.add(indexArc, centerNotch);
+
   const makePan = (name, zPos, dropLen, withCounterweight) => {
     const hanger = new Group();
     hanger.name = name;
@@ -277,7 +289,8 @@ function buildBalanceScaleModel() {
   };
 
   const northPan = makePan('BalanceScaleNorthPan', -2.25, 4.95, true);
-  const southPan = makePan('BalanceScaleSouthPan', 2.25, 6.16, false);
+  // dropLen 5.96 seats dish outer bottom at y=0.62 (kiss-flush onto southCradle top y=0.60) when beamPivot.rotation.x = 0
+  const southPan = makePan('BalanceScaleSouthPan', 2.25, 5.96, false);
   beamPivot.add(northPan, southPan);
   root.add(beamPivot);
 
@@ -366,11 +379,11 @@ function buildMantelClockModel() {
   const archBezel = new Mesh(new TubeGeometry(bezelCurve, 28, 0.1, 10, false), mat.burnishedBrass);
   root.add(archBezel);
 
-  // Recessed dark-oak backplate + ornamental brass escutcheon ring behind gears
-  const backPlate = new Mesh(new BoxGeometry(8.6, 7.2, 0.45), mat.darkOak);
-  backPlate.position.set(0, 4.6, -1.15);
+  // Solid recessed dark-oak backplate + ornamental brass escutcheon ring behind gears
+  const backPlate = new Mesh(new BoxGeometry(8.8, 7.6, 0.78), mat.darkOak);
+  backPlate.position.set(0, 4.7, -1.05);
   const backMedallion = new Mesh(new TorusGeometry(2.15, 0.08, 8, 28), mat.agedBrass);
-  backMedallion.position.set(0, 4.55, -0.9);
+  backMedallion.position.set(0, 4.55, -0.64);
   root.add(backPlate, backMedallion);
 
   // Twin fluted brass side pilasters with moulded bases, capitals & acorn finials

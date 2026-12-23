@@ -46,8 +46,9 @@ import {
   createWireSpool,
 } from './workshopProps.js';
 import {
-  clampExteriorWindowBoundary,
+  computeScaleSouthPanPose,
   createZone1MilestoneState,
+  enforceRoomEnclosure,
   evaluateZone1Milestones,
   isZone1VictoryReached,
 } from './zone1Logic.js';
@@ -336,21 +337,52 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addBox(0, 0.7, -14.4, 61.6, 1.4, 1.2, 'oakWood', true);
   addBox(WINDOW_X - WALL_THICK * 0.5 - 0.1, 0.7, 0, 1.2, 1.4, 30.0, 'oakWood', true);
 
+  // Tighten collisionWorld.shaftBounds to the sealed workshop envelope (exterior sill extends to x = 34.6)
+  collisionWorld.shaftBounds = {
+    minX: -31.8,
+    maxX: 34.6,
+    minZ: -14.8,
+    maxZ: 26.4,
+    abyssY: -10.0,
+  };
+
   // Watertight workshop enclosing walls (>= 1.6u thick, overlapping corners, extending y: -6..35)
   // West wall (covers entire bench + apron + back room depth z: -17..+29)
-  addBox(-32.8, 14.5, 6.0, 1.6, 41.0, 46.0, 'paintedPlaster', true, { noEdgeWrap: true }, false);
+  addBox(-32.8, 14.5, 6.0, 2.0, 42.0, 48.0, 'paintedPlaster', true, { noEdgeWrap: true }, false);
   // North wall (overlaps West & East walls cleanly)
-  addBox(0, 14.5, -15.8, 68.4, 41.0, 1.6, 'paintedPlaster', true, { noEdgeWrap: true }, false);
-  // South workshop back wall (seals behind watch-box, drawer, and apron — zero sky gap looking South!)
-  addBox(0, 14.5, 27.6, 68.4, 41.0, 1.6, 'paintedPlaster', false, { noCameraOcclude: true }, false);
-  addBox(0, 2.5, 26.9, 66.8, 17.0, 0.6, 'oakWood', false, { noCameraOcclude: true }, false);
+  addBox(0, 14.5, -15.8, 70.0, 42.0, 2.0, 'paintedPlaster', true, { noEdgeWrap: true }, false);
+  // South workshop back wall — solid collider with noCameraOcclude so Spindle can never clip South!
+  addBox(
+    0,
+    14.5,
+    27.6,
+    70.0,
+    42.0,
+    2.0,
+    'paintedPlaster',
+    true,
+    { noCameraOcclude: true, noEdgeWrap: true },
+    false,
+  );
+  addBox(
+    0,
+    2.5,
+    26.9,
+    66.8,
+    17.0,
+    0.8,
+    'oakWood',
+    true,
+    { noCameraOcclude: true, noEdgeWrap: true },
+    false,
+  );
 
   // East wall cutout derived from shared WINDOW_X / WINDOW_Z_MIN / WINDOW_Z_MAX / SILL_Y / WINDOW_TOP_Y
   const eastSouthLen = 28.4 - WINDOW_Z_MAX;
   const eastNorthLen = WINDOW_Z_MIN - -16.6;
   const eastHeaderBot = WINDOW_TOP_Y - 0.15;
   const eastHeaderH = 35.0 - eastHeaderBot;
-  addBox(WINDOW_X, 2.0, 5.9, WALL_THICK, 16.0, 45.0, 'oakWood', true, { noEdgeWrap: true }, false);
+  addBox(WINDOW_X, 2.0, 5.9, WALL_THICK, 16.0, 46.0, 'oakWood', true, { noEdgeWrap: true }, false);
   addBox(
     WINDOW_X,
     22.5,
@@ -381,7 +413,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     0,
     WALL_THICK,
     eastHeaderH,
-    WINDOW_W,
+    WINDOW_W + 0.6,
     'paintedPlaster',
     true,
     { noEdgeWrap: true },
@@ -393,18 +425,29 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addBox(extWallX, 22.5, WINDOW_Z_MIN - 7.5, 1.2, 25.0, 15.0, 'paintedPlaster', false, { noCameraOcclude: true }, false);
   addBox(extWallX, 22.5, WINDOW_Z_MAX + 7.5, 1.2, 25.0, 15.0, 'paintedPlaster', false, { noCameraOcclude: true }, false);
   addBox(extWallX, eastHeaderBot + eastHeaderH * 0.5, 0, 1.2, eastHeaderH, 45.0, 'oakWood', false, { noCameraOcclude: true }, false);
-  // Overlapping interior corner timber pilasters (seals vertical wall corners completely)
-  addBox(-31.9, 17.0, -14.9, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
-  addBox(WINDOW_X - WALL_THICK * 0.5 + 0.1, 17.0, -14.9, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
-  addBox(-31.9, 17.0, 26.6, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
-  addBox(WINDOW_X - WALL_THICK * 0.5 + 0.1, 17.0, 26.6, 1.0, 35.0, 1.0, 'oakWood', false, { noCameraOcclude: true }, false);
+  // Overlapping interior corner timber pilasters (solid noEdgeWrap seals at all 4 vertical wall corners)
+  addBox(-31.9, 17.0, -14.9, 1.2, 36.0, 1.2, 'oakWood', true, { noCameraOcclude: true, noEdgeWrap: true }, false);
+  addBox(WINDOW_X - WALL_THICK * 0.5 + 0.1, 17.0, -14.9, 1.2, 36.0, 1.2, 'oakWood', true, { noCameraOcclude: true, noEdgeWrap: true }, false);
+  addBox(-31.9, 17.0, 26.6, 1.2, 36.0, 1.2, 'oakWood', true, { noCameraOcclude: true, noEdgeWrap: true }, false);
+  addBox(WINDOW_X - WALL_THICK * 0.5 + 0.1, 17.0, 26.6, 1.2, 36.0, 1.2, 'oakWood', true, { noCameraOcclude: true, noEdgeWrap: true }, false);
 
   // Overhead oak rafters for high-altitude swing anchors
   addBox(-18, 33.4, 0, 1.2, 1.2, 31.6, 'oakWood', true);
   addBox(0, 33.4, 0, 1.2, 1.2, 31.6, 'oakWood', true);
   addBox(18, 33.4, 0, 1.2, 1.2, 31.6, 'oakWood', true);
-  // Full watertight workshop timber ceiling resting atop rafters & overlapping all 4 walls
-  addBox(0, 34.5, 6.0, 69.0, 1.2, 46.4, 'oakWood', false, { noCameraOcclude: true }, false);
+  // Full watertight workshop timber ceiling — solid collider so Spindle can never wrap into the sky!
+  addBox(
+    0,
+    34.5,
+    6.0,
+    70.0,
+    1.6,
+    48.0,
+    'oakWood',
+    true,
+    { noCameraOcclude: true, noEdgeWrap: true },
+    false,
+  );
 
   // South Watchmaker's Leather Catch-Apron: ONE solid tilted slab per side (ZERO stair boxes, ZERO trough protrusions!)
   // Top face runs flush from desk lip (z=15.0, y=-0.005) down through trough floor (z=21.8, y=-4.0) to (z=22.0, y=-4.12).
@@ -580,11 +623,17 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   // =========================================================================
   // Hero Slot: zone1/mantel_clock.glb — Carved arched mantel clock framing 2 live rotating brass gears
   seatProp(addBox(-5.0, 0.06, -4.8, 11.4, 0.12, 6.2, 'velvetFelt', true, null, false), 0, 'ClockFeltMat');
-  seatProp(addInvisibleBox(-5.0, 0.56, -6.1, 10.2, 1.0, 3.2, 'cedarWood'), 0.11);
-  addInvisibleBox(-9.5, 4.2, -6.1, 1.1, 6.3, 2.8, 'cedarWood');
-  addInvisibleBox(-0.5, 4.2, -6.1, 1.1, 6.3, 2.8, 'cedarWood');
-  addInvisibleBox(-5.0, 4.2, -7.25, 9.6, 6.3, 0.6, 'cedarWood');
-  addInvisibleBox(-5.0, 8.1, -6.1, 10.2, 1.4, 3.0, 'cedarWood');
+  // Plinth base (y: 0.11..1.11)
+  seatProp(addInvisibleBox(-5.0, 0.61, -6.1, 10.4, 1.0, 3.3, 'cedarWood'), 0.11);
+  // Straight side pilasters (y: 1.1..6.7, hugging inner & outer arch pillars cleanly)
+  addInvisibleBox(-9.22, 3.9, -6.1, 1.12, 5.6, 2.75, 'cedarWood');
+  addInvisibleBox(-0.78, 3.9, -6.1, 1.12, 5.6, 2.75, 'cedarWood');
+  // Solid recessed oak backplate (z: -7.52..-6.68, flush with visual backplate)
+  addInvisibleBox(-5.0, 4.4, -7.1, 8.6, 6.6, 0.85, 'oakWood');
+  // 3-tier arch-conforming crown colliders (zero invisible air walls above the curved shoulders!)
+  addInvisibleBox(-5.0, 7.15, -6.1, 8.2, 1.0, 2.7, 'cedarWood');
+  addInvisibleBox(-5.0, 8.15, -6.1, 5.9, 1.0, 2.7, 'cedarWood');
+  addInvisibleBox(-5.0, 8.98, -6.1, 3.6, 0.68, 2.7, 'cedarWood');
   registerHeroSlot('zone1/mantel_clock.glb', createMantelClockFallback(sb), {
     targetHeight: 9.8,
     targetPos: [-5.0, 0.11, -6.1],
@@ -708,13 +757,13 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addInvisibleBox(3.1, 16.2, -6.9, 1.6, 0.65, 2.0, 'agedBrass');
   addInvisibleCyl(3.8, 16.05, -5.8, 1.75, 3.1, 1.85, 'agedBrass', 14);
   registerHeroSlot('zone1/gooseneck_lamp.glb', createGooseneckLampFallback(sb), {
-    targetHeight: 17.05,
+    targetHeight: 17.39,
     targetPos: [1.5, 0, -9.2],
     surfaceY: 0,
     auditName: 'GooseneckLamp',
   });
-  const bulbMesh = markNoOcclude(new Mesh(new SphereGeometry(0.62, 12, 10), sb.lampBulb));
-  bulbMesh.position.set(3.8, 14.8, -5.8);
+  const bulbMesh = markNoOcclude(new Mesh(new SphereGeometry(0.56, 14, 12), sb.lampBulb));
+  bulbMesh.position.set(3.8, 15.52, -5.8);
   const lampBeamMat = createVolumetricBeamMaterial({
     color: 0xffd580,
     opacity: 0.28,
@@ -723,9 +772,9 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     topFade: 0.16,
   });
   const lampCone = markNoOcclude(
-    new Mesh(new CylinderGeometry(1.4, 5.2, 14.4, 22, 1, true), lampBeamMat),
+    new Mesh(new CylinderGeometry(2.55, 5.4, 15.05, 24, 1, true), lampBeamMat),
   );
-  lampCone.position.set(3.8, 7.6, -5.8);
+  lampCone.position.set(3.8, 7.55, -5.8);
   const lampFloorPool = markNoOcclude(
     new Mesh(new PlaneGeometry(10.5, 10.5), createFloorGlowMaterial({ color: 0xffd98a, opacity: 0.36 })),
   );
@@ -794,19 +843,19 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   const jambInnerZ = jambZ - FRAME_THICK * 0.5; // 8.3
   const headY = WINDOW_TOP_Y - FRAME_THICK * 0.5; // 29.6 (top 30.05 overlapping wall header)
   const headInnerY = headY - FRAME_THICK * 0.5; // 29.15
-  addBox(WINDOW_X, jambCenterY, -jambZ, FRAME_DEPTH, jambH, FRAME_THICK, 'oakWood', true);
-  addBox(WINDOW_X, jambCenterY, jambZ, FRAME_DEPTH, jambH, FRAME_THICK, 'oakWood', true);
-  addBox(WINDOW_X, headY, 0, FRAME_DEPTH, FRAME_THICK, WINDOW_W + 0.4, 'oakWood', true);
+  addBox(WINDOW_X, jambCenterY, -jambZ, FRAME_DEPTH, jambH, FRAME_THICK, 'oakWood', true, { noEdgeWrap: true });
+  addBox(WINDOW_X, jambCenterY, jambZ, FRAME_DEPTH, jambH, FRAME_THICK, 'oakWood', true, { noEdgeWrap: true });
+  addBox(WINDOW_X, headY, 0, FRAME_DEPTH, FRAME_THICK, WINDOW_W + 0.4, 'oakWood', true, { noEdgeWrap: true });
 
   // Twin vertical mullions at +/- MULLION_Z and horizontal transom bar at TRANSOM_Y
   const mullionH = headInnerY - SILL_TOP_Y + 0.2;
   const mullionCenterY = (SILL_TOP_Y + headInnerY) * 0.5;
-  addBox(WINDOW_X, mullionCenterY, -MULLION_Z, FRAME_DEPTH, mullionH, FRAME_THICK, 'oakWood', true);
-  addBox(WINDOW_X, mullionCenterY, MULLION_Z, FRAME_DEPTH, mullionH, FRAME_THICK, 'oakWood', true);
-  addBox(WINDOW_X, TRANSOM_Y, 0, FRAME_DEPTH, FRAME_THICK, WINDOW_W, 'oakWood', true);
+  addBox(WINDOW_X, mullionCenterY, -MULLION_Z, FRAME_DEPTH, mullionH, FRAME_THICK, 'oakWood', true, { noEdgeWrap: true });
+  addBox(WINDOW_X, mullionCenterY, MULLION_Z, FRAME_DEPTH, mullionH, FRAME_THICK, 'oakWood', true, { noEdgeWrap: true });
+  addBox(WINDOW_X, TRANSOM_Y, 0, FRAME_DEPTH, FRAME_THICK, WINDOW_W, 'oakWood', true, { noEdgeWrap: true });
 
   // Fixed glass panes: GLASS_THICK (0.85) recessed 0.2u INSIDE FRAME_DEPTH (1.25) so glass never overhangs posts,
-  // with GLASS_INSET (0.2) perimeter overlap into jambs/mullions/sill/header (zero daylight cracks, 100% walkable).
+  // with GLASS_INSET (0.2) perimeter overlap into jambs/mullions/sill/header (zero daylight cracks, no exterior edge-wrap).
   const mullionOuterZ = MULLION_Z + FRAME_THICK * 0.5; // 3.85
   const mullionInnerZ = MULLION_Z - FRAME_THICK * 0.5; // 2.95
   const sidePaneZMin = mullionOuterZ - GLASS_INSET; // 3.65
@@ -827,7 +876,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       sidePaneD,
       'windowGlass',
       true,
-      { noCameraOcclude: true, isWindowGlass: true },
+      { noCameraOcclude: true, isWindowGlass: true, noEdgeWrap: true },
       false,
     );
   }
@@ -845,7 +894,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     upperPaneD,
     'windowGlass',
     true,
-    { noCameraOcclude: true, isWindowGlass: true },
+    { noCameraOcclude: true, isWindowGlass: true, noEdgeWrap: true },
     false,
   );
 
@@ -891,13 +940,14 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addIvyCard(WINDOW_X + 0.65, 17.6, -3.0, 2.2, 2.6, 0.14, -Math.PI * 0.36, -0.1, 5.4);
   addIvyCard(WINDOW_X + 0.65, 17.6, -3.0, 2.2, 2.6, 0.14, -Math.PI * 0.64, 0.08, 6.0);
 
-  // Hero Slot: zone1/balance_scale.glb — Sculpted antique apothecary balance scale with decoupled walkable shell
+  // Hero Slot: zone1/balance_scale.glb — Sculpted antique apothecary balance scale with synchronized moving pan
+  const initialPanPose = computeScaleSouthPanPose(0);
   const scaleRig = createBalanceScaleFallback(sb);
-  scaleRig.beamPivot.rotation.x = -0.2;
-  scaleRig.northPan.rotation.x = 0.2;
-  scaleRig.southPan.rotation.x = 0.2;
+  scaleRig.beamPivot.rotation.x = initialPanPose.tilt;
+  scaleRig.northPan.rotation.x = -initialPanPose.tilt;
+  scaleRig.southPan.rotation.x = -initialPanPose.tilt;
   registerHeroSlot('zone1/balance_scale.glb', scaleRig.group, {
-    targetHeight: 7.85,
+    targetHeight: 8.21,
     targetPos: [19.5, 0, 4.2],
     surfaceY: 0,
     auditName: 'BalanceScale',
@@ -906,7 +956,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       const northPan = model.getObjectByName('BalanceScaleNorthPan');
       const southPan = model.getObjectByName('BalanceScaleSouthPan');
       if (beamPivot) {
-        const curTilt = scaleRig.beamPivot ? scaleRig.beamPivot.rotation.x : -0.2;
+        const curTilt = scaleRig.beamPivot ? scaleRig.beamPivot.rotation.x : initialPanPose.tilt;
         beamPivot.rotation.x = curTilt;
         if (northPan) northPan.rotation.x = -curTilt;
         if (southPan) southPan.rotation.x = -curTilt;
@@ -920,9 +970,42 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   seatProp(addInvisibleBox(19.5, 0.18, 4.2, 3.4, 0.36, 6.8, 'cedarWood'), 0);
   seatProp(addInvisibleCyl(19.5, 3.85, 4.2, 0.3, 0.42, 7.2, 'agedBrass', 10), 0.36);
   addInvisibleBox(19.5, 7.15, 4.2, 0.48, 0.45, 5.1, 'agedBrass');
-  // South weighing pan walkable surface (top y = 0.41) + low West chamfer ramp for snag-free weight pulling
-  seatProp(addInvisibleBox(19.5, 0.33, 6.45, 2.2, 0.16, 2.2, 'agedBrass'), 0.25);
-  seatProp(addBox(17.9, 0.11, 6.45, 1.2, 0.24, 2.2, 'cedarWood', true, { isRampStep: true }), 0, 'ScaleChamfer');
+  // South weighing pan walkable surface synced dynamically to the moving brass dish floor
+  const southPanMesh = addInvisibleBox(
+    initialPanPose.panX,
+    initialPanPose.panFloorY - 0.08,
+    initialPanPose.panZ,
+    2.04,
+    0.16,
+    2.04,
+    'agedBrass',
+  );
+  const southPanCol = meshColliders.get(southPanMesh)?.[0] || null;
+  // Sculpted stepped cedar & brass West loading ramp (clear of the moving dish rim at x = 18.40)
+  const scaleRampDecor = markNoOcclude(new Group());
+  scaleRampDecor.name = 'ScaleLoadingRamp';
+  const rampHeights = [0.22, 0.44, 0.66, 0.84];
+  for (let i = 0; i < rampHeights.length; i++) {
+    const stepH = rampHeights[i];
+    const stepX = 16.36 + i * 0.56;
+    const stepMesh = addBox(
+      stepX,
+      stepH * 0.5,
+      6.45,
+      0.58,
+      stepH,
+      2.06,
+      'cedarWood',
+      true,
+      { isRampStep: true },
+      false,
+    );
+    if (i === 0) seatProp(stepMesh, 0, 'ScaleChamfer');
+    const tread = new Mesh(new BoxGeometry(0.08, 0.035, 2.08), sb.agedBrass);
+    tread.position.set(stepX + 0.24, stepH + 0.012, 6.45);
+    scaleRampDecor.add(tread);
+  }
+  decorGroup.add(scaleRampDecor);
 
   // Diegetic brass mechanical linkage rod routing cleanly from Balance Scale base -> East wall -> Casement lock keeper
   const linkGroup = markNoOcclude(new Group());
@@ -975,6 +1058,11 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   let casementGate = null;
   let casementLever = null;
   let drawerHoistGroup = null;
+  const drawerPulleyWheels = [];
+  const drawerHoistCables = [];
+  let clockRetainerPivot = null;
+  let lampClaspLeft = null;
+  let lampClaspRight = null;
   let drawerHoistReleased = false;
   let _drawerHoistT = 0;
   const _pendingWorldEvents = [];
@@ -995,12 +1083,13 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   }
 
   if (puzzleSystem) {
-    // Apothecary Balance Scale — requires all 3 Brass Counterweights (1/3 -> 2/3 -> 3/3) to unlock the Casement Latch
+    // Apothecary Balance Scale — circular inlaid brass pan liner nestled inside the round dish (3/3 weights)
     scalePlate = puzzleSystem.addPressurePlate({
-      x: 19.5,
-      y: 0.41,
-      z: 6.45,
-      width: 1.95,
+      x: initialPanPose.panX,
+      y: initialPanPose.panFloorY,
+      z: initialPanPose.panZ,
+      width: 1.88,
+      shape: 'circle',
       mode: 'momentary',
       targets: [],
       requiredBlocks: 3,
@@ -1010,25 +1099,75 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     // =========================================================================
     // WING 1 — THE SUNKEN DRAWER HOIST (South Pit -> Tabletop + Story Memory I)
     // =========================================================================
+    // Sculpted brass elevator cage with riveted iron base, open North release deck, 4 corner stanchions & overhead yoke
     drawerHoistGroup = markNoOcclude(new Group());
     drawerHoistGroup.name = 'DrawerBrassHoist';
     drawerHoistGroup.position.set(3.6, -2.06, 15.85);
-    const hoistTray = new Mesh(new BoxGeometry(1.5, 0.14, 1.5), sb.agedBrass);
-    const hoistLip = new Mesh(new BoxGeometry(1.64, 0.08, 1.64), sb.darkIron);
-    hoistLip.position.y = -0.05;
-    drawerHoistGroup.add(hoistTray, hoistLip);
+    const hoistBase = new Mesh(new BoxGeometry(1.62, 0.08, 1.62), sb.darkIron);
+    hoistBase.position.y = -0.04;
+    const hoistDeck = new Mesh(new BoxGeometry(1.5, 0.1, 1.5), sb.agedBrass);
+    hoistDeck.position.y = 0.03;
+    // 3 low brass deck guard rails (South, West, East — leaving North side open for release onto desk)
+    const railS = new Mesh(new BoxGeometry(1.5, 0.12, 0.08), sb.agedBrass);
+    railS.position.set(0, 0.12, 0.71);
+    const railW = new Mesh(new BoxGeometry(0.08, 0.12, 1.46), sb.agedBrass);
+    railW.position.set(-0.71, 0.12, 0);
+    const railE = new Mesh(new BoxGeometry(0.08, 0.12, 1.46), sb.agedBrass);
+    railE.position.set(0.71, 0.12, 0);
+    drawerHoistGroup.add(hoistBase, hoistDeck, railS, railW, railE);
+
+    // 4 slender corner stanchions rising to the overhead winch cross-yoke
+    for (const [sx, sz] of [[-0.7, -0.43], [0.7, -0.43], [-0.7, 0.68], [0.7, 0.68]]) {
+      const post = new Mesh(new CylinderGeometry(0.036, 0.042, 1.0, 8), sb.darkIron);
+      post.position.set(sx, 0.54, sz);
+      drawerHoistGroup.add(post);
+    }
+    const yokeBar = new Mesh(new BoxGeometry(1.52, 0.09, 0.12), sb.agedBrass);
+    yokeBar.position.set(0, 1.02, -0.43);
+    const sideTieL = new Mesh(new BoxGeometry(0.08, 0.07, 1.15), sb.darkIron);
+    sideTieL.position.set(-0.7, 1.02, 0.12);
+    const sideTieR = new Mesh(new BoxGeometry(0.08, 0.07, 1.15), sb.darkIron);
+    sideTieR.position.set(0.7, 1.02, 0.12);
+    const yokeEye = new Mesh(new TorusGeometry(0.11, 0.028, 8, 16), sb.agedBrass);
+    yokeEye.position.set(0, 1.12, -0.43);
+    drawerHoistGroup.add(yokeBar, sideTieL, sideTieR, yokeEye);
     root.add(drawerHoistGroup);
 
-    // Static brass hoist guide rails rising from the Sunken Drawer rim to the desk edge
+    // Twin brass gallows guide rails rising above the desk edge with overhead pulley sheaves & live cables
+    const gallowsCrossbar = markNoOcclude(new Mesh(new BoxGeometry(1.66, 0.12, 0.16), sb.darkIron));
+    gallowsCrossbar.position.set(3.6, 1.68, 15.1);
+    decorGroup.add(gallowsCrossbar);
     for (const gx of [2.9, 4.3]) {
-      const guideRail = markNoOcclude(new Mesh(new CylinderGeometry(0.055, 0.055, 2.55, 8), sb.agedBrass));
-      guideRail.position.set(gx, -0.85, 15.1);
-      decorGroup.add(guideRail);
+      const guideRail = markNoOcclude(new Mesh(new CylinderGeometry(0.055, 0.062, 3.88, 10), sb.agedBrass));
+      guideRail.position.set(gx, -0.22, 15.1);
+      const railFoot = markNoOcclude(new Mesh(new CylinderGeometry(0.13, 0.15, 0.1, 10), sb.darkIron));
+      railFoot.position.set(gx, -2.12, 15.1);
+      const pulleyArm = markNoOcclude(new Mesh(new BoxGeometry(0.14, 0.12, 0.46), sb.darkIron));
+      pulleyArm.position.set(gx, 1.64, 15.28);
+      decorGroup.add(guideRail, railFoot, pulleyArm);
+
+      // Animated spinning brass pulley sheave + live shortening hoist cable
+      const wheel = markNoOcclude(new Group());
+      wheel.position.set(gx, 1.58, 15.42);
+      const sheave = new Mesh(new CylinderGeometry(0.18, 0.18, 0.07, 16), sb.agedBrass);
+      sheave.rotation.z = Math.PI * 0.5;
+      const sheaveGroove = new Mesh(new TorusGeometry(0.16, 0.025, 6, 16), sb.darkIron);
+      sheaveGroove.rotation.y = Math.PI * 0.5;
+      const sheavePin = new Mesh(new CylinderGeometry(0.04, 0.04, 0.14, 8), sb.darkIron);
+      sheavePin.rotation.z = Math.PI * 0.5;
+      wheel.add(sheave, sheaveGroove, sheavePin);
+      root.add(wheel);
+      drawerPulleyWheels.push(wheel);
+
+      const cable = markNoOcclude(new Mesh(new CylinderGeometry(0.022, 0.022, 1.0, 8), sb.agedBrass));
+      cable.position.set(gx, 0.25, 15.42);
+      root.add(cable);
+      drawerHoistCables.push(cable);
     }
 
     const weightDrawer = puzzleSystem.addPhysicsBlock({
       x: 3.6,
-      y: -1.68,
+      y: -1.7,
       z: 15.85,
       size: 0.56,
       material: sb.agedBrass,
@@ -1040,9 +1179,9 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     });
 
     drawerLever = puzzleSystem.addPullLever({
-      x: 4.95,
-      y: -1.25,
-      z: 15.26,
+      x: 5.05,
+      y: -1.18,
+      z: 15.22,
       facing: new Vector3(0, 0, 1),
       baseMaterial: sb.darkIron,
       armMaterial: sb.agedBrass,
@@ -1057,14 +1196,44 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     // =========================================================================
     // WING 2 — THE MANTEL CLOCK GEARS (Center-North Arch -> Desk + Story Memory II)
     // =========================================================================
-    const clockCradle = markNoOcclude(new Mesh(new BoxGeometry(1.3, 0.14, 1.1), sb.darkIron));
-    clockCradle.position.set(-2.8, 8.78, -4.55);
-    decorGroup.add(clockCradle);
+    // Sculpted brass drop-chute mounted flush on Tier 2 of the Mantel Clock arch (y = 8.65)
+    const clockChute = markNoOcclude(new Group());
+    clockChute.name = 'ClockBrassChute';
+    clockChute.position.set(-2.8, 8.66, -5.05);
+    const chuteBed = new Mesh(new BoxGeometry(1.16, 0.1, 1.32), sb.agedBrass);
+    chuteBed.rotation.x = 0.12;
+    const chuteFootL = new Mesh(new BoxGeometry(0.14, 0.22, 1.1), sb.darkIron);
+    chuteFootL.position.set(-0.52, -0.06, -0.05);
+    const chuteFootR = new Mesh(new BoxGeometry(0.14, 0.22, 1.1), sb.darkIron);
+    chuteFootR.position.set(0.52, -0.06, -0.05);
+    const chuteRailL = new Mesh(new BoxGeometry(0.08, 0.24, 1.32), sb.agedBrass);
+    chuteRailL.position.set(-0.54, 0.14, 0);
+    chuteRailL.rotation.x = 0.12;
+    const chuteRailR = new Mesh(new BoxGeometry(0.08, 0.24, 1.32), sb.agedBrass);
+    chuteRailR.position.set(0.54, 0.14, 0);
+    chuteRailR.rotation.x = 0.12;
+    const chuteBackstop = new Mesh(new BoxGeometry(1.16, 0.28, 0.08), sb.darkIron);
+    chuteBackstop.position.set(0, 0.22, -0.62);
+    clockChute.add(chuteBed, chuteFootL, chuteFootR, chuteRailL, chuteRailR, chuteBackstop);
+    decorGroup.add(clockChute);
+
+    // Animated hinged brass retainer bar swinging open when clockLever is pulled
+    clockRetainerPivot = markNoOcclude(new Group());
+    clockRetainerPivot.name = 'ClockChuteRetainer';
+    clockRetainerPivot.position.set(-2.8, 8.62, -4.42);
+    const retainerAxle = new Mesh(new CylinderGeometry(0.036, 0.036, 1.24, 8), sb.darkIron);
+    retainerAxle.rotation.z = Math.PI * 0.5;
+    const retainerGate = new Mesh(new BoxGeometry(1.06, 0.34, 0.07), sb.agedBrass);
+    retainerGate.position.set(0, 0.2, 0);
+    const retainerLatch = new Mesh(new BoxGeometry(0.18, 0.42, 0.1), sb.darkIron);
+    retainerLatch.position.set(0, 0.22, 0.02);
+    clockRetainerPivot.add(retainerAxle, retainerGate, retainerLatch);
+    root.add(clockRetainerPivot);
 
     const weightClock = puzzleSystem.addPhysicsBlock({
       x: -2.8,
-      y: 9.16,
-      z: -4.55,
+      y: 9.02,
+      z: -5.05,
       size: 0.56,
       material: sb.agedBrass,
       visualChild: createBrassGramWeight(sb, 0.62),
@@ -1076,8 +1245,8 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
 
     clockLever = puzzleSystem.addPullLever({
       x: -5.0,
-      y: 9.2,
-      z: -4.55,
+      y: 9.06,
+      z: -4.72,
       facing: new Vector3(0, 0, 1),
       baseMaterial: sb.darkIron,
       armMaterial: sb.agedBrass,
@@ -1093,27 +1262,61 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     // =========================================================================
     // WING 3 — THE HIGH CANOPY GOOSENECK LAMP (High North -> Sunbeam Drop + Story Memory III)
     // =========================================================================
-    const lampCord = markNoOcclude(new Mesh(new CylinderGeometry(0.03, 0.03, 1.3, 6), sb.agedBrass));
-    lampCord.position.set(5.3, 16.05, -5.2);
-    decorGroup.add(lampCord);
+    // Turned brass rim-clamp pulley bracket seated onto the outer dome shoulder + articulated twin-jaw clasp
+    const lampRig = markNoOcclude(new Group());
+    lampRig.name = 'LampPendantPulley';
+    lampRig.position.set(5.45, 16.45, -5.12);
+    const rimClamp = new Mesh(new BoxGeometry(0.46, 0.16, 0.28), sb.darkIron);
+    rimClamp.position.set(-0.18, 0.06, -0.06);
+    rimClamp.rotation.y = -0.36;
+    const lampPulley = new Mesh(new CylinderGeometry(0.16, 0.16, 0.08, 14), sb.agedBrass);
+    lampPulley.rotation.x = Math.PI * 0.5;
+    lampPulley.rotation.z = -0.36;
+    const lampCord = new Mesh(new CylinderGeometry(0.026, 0.026, 0.94, 8), sb.agedBrass);
+    lampCord.position.y = -0.48;
+    const claspHub = new Mesh(new CylinderGeometry(0.09, 0.1, 0.12, 10), sb.darkIron);
+    claspHub.position.y = -0.94;
+    lampRig.add(rimClamp, lampPulley, lampCord, claspHub);
+    decorGroup.add(lampRig);
+
+    // Articulated twin brass caliper jaws that snap open when lampLever triggers
+    lampClaspLeft = markNoOcclude(new Group());
+    lampClaspLeft.position.set(5.45, 15.51, -5.12);
+    const jawLArm = new Mesh(new BoxGeometry(0.06, 0.34, 0.1), sb.agedBrass);
+    jawLArm.position.set(-0.13, -0.15, 0);
+    jawLArm.rotation.z = -0.34;
+    const jawLTip = new Mesh(new BoxGeometry(0.14, 0.06, 0.1), sb.agedBrass);
+    jawLTip.position.set(-0.14, -0.31, 0);
+    lampClaspLeft.add(jawLArm, jawLTip);
+    root.add(lampClaspLeft);
+
+    lampClaspRight = markNoOcclude(new Group());
+    lampClaspRight.position.set(5.45, 15.51, -5.12);
+    const jawRArm = new Mesh(new BoxGeometry(0.06, 0.34, 0.1), sb.agedBrass);
+    jawRArm.position.set(0.13, -0.15, 0);
+    jawRArm.rotation.z = 0.34;
+    const jawRTip = new Mesh(new BoxGeometry(0.14, 0.06, 0.1), sb.agedBrass);
+    jawRTip.position.set(0.14, -0.31, 0);
+    lampClaspRight.add(jawRArm, jawRTip);
+    root.add(lampClaspRight);
 
     const weightLamp = puzzleSystem.addPhysicsBlock({
-      x: 5.3,
-      y: 15.15,
-      z: -5.2,
+      x: 5.45,
+      y: 15.12,
+      z: -5.12,
       size: 0.56,
       material: sb.agedBrass,
       visualChild: createBrassGramWeight(sb, 0.62),
       held: true,
-      releasePos: new Vector3(5.6, 14.9, -4.6),
+      releasePos: new Vector3(5.65, 14.85, -4.6),
       releaseVel: new Vector3(4.6, 0.8, 4.8),
       releasedRespawnPos: new Vector3(12.2, 0.58, 2.2),
     });
 
     lampLever = puzzleSystem.addPullLever({
       x: 4.55,
-      y: 17.25,
-      z: -5.55,
+      y: 16.82,
+      z: -5.45,
       facing: new Vector3(0.55, 0, 0.84),
       baseMaterial: sb.darkIron,
       armMaterial: sb.agedBrass,
@@ -1397,6 +1600,11 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       vistaWindmillPivot,
       lockBoltGroup,
       drawerHoistGroup,
+      ...drawerPulleyWheels,
+      ...drawerHoistCables,
+      clockRetainerPivot,
+      lampClaspLeft,
+      lampClaspRight,
       casementGate?.pivot,
       casementLever?.group,
       drawerLever?.group,
@@ -1412,8 +1620,50 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   const spawnForward = new Vector3(1, 0, 0);
   let _breezeTime = 0;
   let _scaleBalanceT = 0;
+  let _clockGateT = 0;
+  let _lampClaspT = 0;
   let _watchChimeCooldown = 0;
   let _milestones = createZone1MilestoneState();
+
+  function syncScalePose(easedProgress) {
+    const pose = computeScaleSouthPanPose(easedProgress);
+    if (scaleRig && scaleRig.beamPivot && scaleRig.beamPivot.parent) {
+      scaleRig.beamPivot.rotation.x = pose.tilt;
+      if (scaleRig.northPan) scaleRig.northPan.rotation.x = -pose.tilt;
+      if (scaleRig.southPan) scaleRig.southPan.rotation.x = -pose.tilt;
+    }
+    if (scalePlate) {
+      scalePlate.pos.set(pose.panX, pose.panFloorY, pose.panZ);
+      scalePlate.group.position.set(pose.panX, pose.panFloorY - 0.015, pose.panZ);
+    }
+    if (southPanCol) {
+      southPanCol.maxY = pose.panFloorY;
+      southPanCol.minY = pose.panFloorY - 0.16;
+      southPanMesh.position.set(pose.panX, pose.panFloorY - 0.08, pose.panZ);
+    }
+  }
+
+  function syncDrawerHoistVisuals(easedHoist) {
+    const liftY = -2.06 + easedHoist * 2.24;
+    if (drawerHoistGroup) {
+      drawerHoistGroup.position.set(3.6, liftY, 15.85);
+    }
+    const yokeTopY = liftY + 1.02;
+    const pulleyY = 1.58;
+    const cableLen = Math.max(0.18, pulleyY - yokeTopY);
+    for (let i = 0; i < drawerHoistCables.length; i++) {
+      const cable = drawerHoistCables[i];
+      cable.scale.set(1, cableLen, 1);
+      cable.position.y = yokeTopY + cableLen * 0.5;
+    }
+    for (let i = 0; i < drawerPulleyWheels.length; i++) {
+      drawerPulleyWheels[i].rotation.x = easedHoist * Math.PI * 3.4;
+    }
+    return liftY;
+  }
+
+  syncScalePose(0);
+  syncDrawerHoistVisuals(0);
 
   return {
     root,
@@ -1447,16 +1697,25 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       _milestones = createZone1MilestoneState();
       _scaleBalanceT = 0;
       _drawerHoistT = 0;
+      _clockGateT = 0;
+      _lampClaspT = 0;
       drawerHoistReleased = false;
       _watchChimeCooldown = 0;
       _pendingWorldEvents.length = 0;
       _triggeredMemories.clear();
-      if (drawerHoistGroup) {
-        drawerHoistGroup.position.set(3.6, -2.06, 15.85);
-      }
+      syncDrawerHoistVisuals(0);
+      syncScalePose(0);
+      if (clockRetainerPivot) clockRetainerPivot.rotation.x = 0;
+      if (lampClaspLeft) lampClaspLeft.rotation.z = 0;
+      if (lampClaspRight) lampClaspRight.rotation.z = 0;
     },
     checkBoundary(spider, grappleSystem) {
-      return clampExteriorWindowBoundary({ spider, grappleSystem, sillTopY });
+      return enforceRoomEnclosure({
+        spider,
+        grappleSystem,
+        casementOpenT: casementGate ? casementGate.openT : 0,
+        sillTopY,
+      });
     },
     evaluateProgress(spiderPos) {
       const casementOpenT = casementGate ? casementGate.openT : 0;
@@ -1525,14 +1784,13 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
         ic.mesh.rotation.x = ic.baseRx + Math.cos(_breezeTime * 0.95 + ic.phase) * 0.02;
       }
 
-      // Wing 1: Smoothly lift the Brass Drawer Hoist tray out of the Sunken Drawer and release Weight #1 onto the desk
+      // Wing 1: Smoothly winch the Brass Drawer Hoist cage up on its twin cables & pulleys and release Weight #1
       if (drawerHoistGroup && drawerLever && drawerLever.active && _drawerHoistT < 1) {
         _drawerHoistT = Math.min(1, _drawerHoistT + stepDt * 1.05);
         const easedHoist = _drawerHoistT * _drawerHoistT * (3 - 2 * _drawerHoistT);
-        const liftY = -2.06 + easedHoist * 2.24;
-        drawerHoistGroup.position.set(3.6, liftY, 15.85);
+        const liftY = syncDrawerHoistVisuals(easedHoist);
         if (gramWeights[0] && gramWeights[0].held) {
-          gramWeights[0].pos.set(3.6, liftY + 0.38, 15.85);
+          gramWeights[0].pos.set(3.6, liftY + 0.36, 15.85);
           gramWeights[0].mesh.position.copy(gramWeights[0].pos);
         }
         if (_drawerHoistT >= 1 && !drawerHoistReleased) {
@@ -1543,7 +1801,23 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
         }
       }
 
-      // Progressively tip the apothecary balance scale crossbeam (0/3 -> 1/3 -> 2/3 -> 3/3 LEVEL)
+      // Wing 2: Swing open the Mantel Clock chute's hinged brass retainer gate on lever pull
+      if (clockRetainerPivot && clockLever && clockLever.active && _clockGateT < 1) {
+        _clockGateT = Math.min(1, _clockGateT + stepDt * 3.8);
+        const easedGate = _clockGateT * _clockGateT * (3 - 2 * _clockGateT);
+        clockRetainerPivot.rotation.x = easedGate * 1.38;
+      }
+
+      // Wing 3: Snap open the Gooseneck Lamp's twin brass caliper jaws on lever pull
+      if (lampClaspLeft && lampClaspRight && lampLever && lampLever.active && _lampClaspT < 1) {
+        _lampClaspT = Math.min(1, _lampClaspT + stepDt * 4.4);
+        const easedClasp = _lampClaspT * _lampClaspT * (3 - 2 * _lampClaspT);
+        lampClaspLeft.rotation.z = -easedClasp * 0.62;
+        lampClaspRight.rotation.z = easedClasp * 0.62;
+      }
+
+      // Progressively level the apothecary balance scale (0/3 -> 1/3 -> 2/3 -> 3/3 LEVEL)
+      // keeping the visual brass dish, circular liner plate, and walkable pan collider 100% locked together
       if (scaleRig && scaleRig.beamPivot && scaleRig.beamPivot.parent) {
         const targetT = scalePlate ? scalePlate.progress || 0 : 0;
         const rate = 1 / 0.65;
@@ -1553,10 +1827,7 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
           _scaleBalanceT = Math.max(targetT, _scaleBalanceT - stepDt * rate);
         }
         const eased = _scaleBalanceT * _scaleBalanceT * (3 - 2 * _scaleBalanceT);
-        const tilt = -0.22 * (1 - eased);
-        scaleRig.beamPivot.rotation.x = tilt;
-        if (scaleRig.northPan) scaleRig.northPan.rotation.x = -tilt;
-        if (scaleRig.southPan) scaleRig.southPan.rotation.x = -tilt;
+        syncScalePose(eased);
       }
 
       for (let i = 0; i < movingParts.length; i++) {

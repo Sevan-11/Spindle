@@ -24,6 +24,20 @@ let _clearLensMat = null;
 let _porcelainBlueMat = null;
 let _pocketDialMat = null;
 let _teaMat = null;
+let _lampEnamelMat = null;
+
+function _getLampEnamelMat() {
+  if (_lampEnamelMat) return _lampEnamelMat;
+  _lampEnamelMat = new MeshStandardMaterial({
+    color: 0xfff2d2,
+    emissive: 0xffc96e,
+    emissiveIntensity: 0.42,
+    roughness: 0.42,
+    metalness: 0.04,
+    side: DoubleSide,
+  });
+  return _lampEnamelMat;
+}
 
 function _getClearLensMat() {
   if (_clearLensMat) return _clearLensMat;
@@ -453,10 +467,10 @@ export function createBalanceScaleFallback(sb) {
   const southCradle = _lathe(
     [
       [0.0, 0.36],
-      [0.95, 0.36],
-      [1.08, 0.44],
-      [1.04, 0.5],
-      [0.0, 0.5],
+      [0.98, 0.36],
+      [1.1, 0.5],
+      [1.06, 0.6],
+      [0.0, 0.6],
     ],
     sb.agedBrass,
     18,
@@ -479,6 +493,13 @@ export function createBalanceScaleFallback(sb) {
   const pointer = new Mesh(new CylinderGeometry(0.03, 0.08, 1.15, 8), sb.darkIron);
   pointer.position.y = 0.65;
   beamPivot.add(beam, pointer);
+
+  const indexArc = new Mesh(new TorusGeometry(1.18, 0.032, 8, 20, Math.PI * 0.42), sb.agedBrass);
+  indexArc.rotation.y = Math.PI * 0.5;
+  indexArc.rotation.z = Math.PI * 0.29;
+  indexArc.position.set(0, 6.95, 0);
+  const centerNotch = new Mesh(new BoxGeometry(0.09, 0.16, 0.06), sb.darkIron);
+  centerNotch.position.set(0, 8.13, 0);
 
   const makeHangingPan = (zPos, dropLen, hasBrassWeight = false) => {
     const hanger = new Group();
@@ -521,12 +542,12 @@ export function createBalanceScaleFallback(sb) {
     return hanger;
   };
 
-  // North pan carries a fixed counterweight; South pan lowers flush onto the South cradle at y = 0.41 when balanced
+  // North pan carries a fixed counterweight; South pan lowers kiss-flush onto South cradle (y=0.60) when balanced
   const northPan = makeHangingPan(-2.25, 4.95, true);
-  const southPan = makeHangingPan(2.25, 6.16, false);
+  const southPan = makeHangingPan(2.25, 5.96, false);
   beamPivot.add(northPan, southPan);
 
-  g.add(baseLower, baseUpper, pillar, southCradle, beamPivot);
+  g.add(baseLower, baseUpper, pillar, southCradle, indexArc, centerNotch, beamPivot);
   return { group: g, beamPivot, northPan, southPan };
 }
 
@@ -538,10 +559,15 @@ export function createMantelClockFallback(sb) {
   const g = new Group();
   g.name = 'FallbackMantelClock';
 
+  const doubleCedar = sb.cedarWood.clone();
+  doubleCedar.side = DoubleSide;
+  const doubleOak = sb.oakWood.clone();
+  doubleOak.side = DoubleSide;
+
   // Molded stepped plinth
-  const plinthA = new Mesh(new BoxGeometry(10.6, 0.52, 3.5), sb.cedarWood);
+  const plinthA = new Mesh(new BoxGeometry(10.6, 0.52, 3.5), doubleCedar);
   plinthA.position.y = 0.26;
-  const plinthB = new Mesh(new BoxGeometry(9.8, 0.52, 3.1), sb.cedarWood);
+  const plinthB = new Mesh(new BoxGeometry(9.8, 0.52, 3.1), doubleCedar);
   plinthB.position.y = 0.78;
   addInkEdges(plinthA, 32, 0.26);
 
@@ -572,12 +598,12 @@ export function createMantelClockFallback(sb) {
     curveSegments: 18,
   });
   archGeo.translate(0, 0, -1.25);
-  const archShell = new Mesh(archGeo, sb.cedarWood);
+  const archShell = new Mesh(archGeo, doubleCedar);
   addInkEdges(archShell, 36, 0.24);
 
-  // Solid recessed oak backplate behind the gears
-  const backPlate = new Mesh(new BoxGeometry(8.6, 7.2, 0.45), sb.oakWood);
-  backPlate.position.set(0, 4.6, -1.15);
+  // Solid recessed oak backplate behind the gears (DoubleSide + thickened so cavity walls never vanish)
+  const backPlate = new Mesh(new BoxGeometry(8.8, 7.6, 0.78), doubleOak);
+  backPlate.position.set(0, 4.6, -1.05);
 
   // Decorative turned brass corner finials & pilasters
   for (const sx of [-4.45, 4.45]) {
@@ -674,45 +700,104 @@ export function createGooseneckLampFallback(sb) {
       [0.0, 1.1],
     ],
     sb.darkIron,
-    22,
+    24,
   );
-  const brassCollar = new Mesh(new TorusGeometry(1.78, 0.09, 8, 22), sb.agedBrass);
+  const brassCollar = new Mesh(new TorusGeometry(1.78, 0.09, 8, 24), sb.agedBrass);
   brassCollar.rotation.x = Math.PI * 0.5;
   brassCollar.position.y = 0.68;
 
-  // Smooth continuous arching S-curve gooseneck from base (0, 1.0, 0) to shade crown (2.3, 16.4, 3.4)
+  // Smooth continuous arching S-curve gooseneck from base (0, 1.0, 0) to shade knuckle (2.3, 17.0, 3.4)
   const neckCurve = new CatmullRomCurve3([
     new Vector3(0, 0.95, 0),
     new Vector3(0.05, 5.8, -0.15),
     new Vector3(0.25, 11.4, 0.1),
-    new Vector3(0.95, 15.6, 1.25),
-    new Vector3(1.85, 17.15, 2.55),
-    new Vector3(2.3, 16.65, 3.4),
+    new Vector3(0.95, 15.65, 1.25),
+    new Vector3(1.85, 17.25, 2.55),
+    new Vector3(2.3, 17.0, 3.4),
   ]);
-  const neck = new Mesh(new TubeGeometry(neckCurve, 34, 0.27, 12, false), sb.agedBrass);
+  const neck = new Mesh(new TubeGeometry(neckCurve, 36, 0.27, 12, false), sb.agedBrass);
 
-  // Flared turned antique brass dome shade positioned over (2.3, 15.1..16.9, 3.4)
-  const shade = _lathe(
+  // Shade assembly centered over (2.3, 15.05, 3.4)
+  const shadeGroup = new Group();
+  shadeGroup.position.set(2.3, 15.05, 3.4);
+
+  // Turned brass swivel knuckle + ventilated chimney cap crowning the shade apex
+  const ventCap = _lathe(
     [
-      [0.0, 1.95],
-      [0.65, 1.92],
-      [1.55, 1.68],
-      [2.15, 1.2],
-      [2.85, 0.35],
-      [3.15, 0.0],
-      [3.02, 0.0],
-      [2.05, 1.12],
-      [0.55, 1.8],
+      [0.0, 2.34],
+      [0.34, 2.32],
+      [0.42, 2.2],
+      [0.64, 2.08],
+      [0.72, 1.9],
+      [0.0, 1.9],
     ],
     sb.agedBrass,
-    24,
+    20,
   );
-  shade.position.set(2.3, 15.05, 3.4);
-  const rimBead = new Mesh(new TorusGeometry(3.1, 0.08, 8, 24), sb.agedBrass);
-  rimBead.rotation.x = Math.PI * 0.5;
-  rimBead.position.set(2.3, 15.08, 3.4);
+  const ventBand = new Mesh(new CylinderGeometry(0.66, 0.69, 0.14, 18), sb.darkIron);
+  ventBand.position.y = 1.98;
+  const knuckleRing = new Mesh(new TorusGeometry(0.36, 0.06, 8, 18), sb.darkIron);
+  knuckleRing.rotation.x = Math.PI * 0.5;
+  knuckleRing.position.y = 2.24;
 
-  g.add(base, brassCollar, neck, shade, rimBead);
+  // Smooth antique-brass exterior bell dome (closed crown, graceful ogee curve, flared lip)
+  const outerShade = _lathe(
+    [
+      [0.0, 1.96],
+      [0.68, 1.94],
+      [1.36, 1.76],
+      [1.92, 1.44],
+      [2.44, 0.96],
+      [2.88, 0.42],
+      [3.12, 0.04],
+      [3.04, 0.0],
+      [2.96, 0.04],
+    ],
+    sb.agedBrass,
+    28,
+  );
+  // Warm glowing cream-enamel inner reflector dome (closed inner apex — zero holes!)
+  const innerEnamel = _lathe(
+    [
+      [0.0, 1.84],
+      [0.62, 1.82],
+      [1.28, 1.66],
+      [1.84, 1.35],
+      [2.36, 0.9],
+      [2.8, 0.38],
+      [2.98, 0.04],
+    ],
+    _getLampEnamelMat(),
+    28,
+  );
+  // Rolled burnished-brass lower rim molding + upper decorative waist bead
+  const rimBead = new Mesh(new TorusGeometry(3.06, 0.095, 10, 28), sb.agedBrass);
+  rimBead.rotation.x = Math.PI * 0.5;
+  rimBead.position.y = 0.04;
+  const waistBead = new Mesh(new TorusGeometry(1.94, 0.048, 8, 24), sb.darkIron);
+  waistBead.rotation.x = Math.PI * 0.5;
+  waistBead.position.y = 1.42;
+
+  // Turned brass Edison bulb socket cup descending cleanly from inner apex to hold the glowing bulb
+  const socketCup = _lathe(
+    [
+      [0.0, 1.84],
+      [0.44, 1.84],
+      [0.48, 1.62],
+      [0.42, 1.36],
+      [0.46, 1.12],
+      [0.38, 0.96],
+      [0.0, 0.96],
+    ],
+    sb.agedBrass,
+    18,
+  );
+  const socketRing = new Mesh(new TorusGeometry(0.45, 0.04, 8, 18), sb.darkIron);
+  socketRing.rotation.x = Math.PI * 0.5;
+  socketRing.position.y = 1.12;
+
+  shadeGroup.add(ventCap, ventBand, knuckleRing, outerShade, innerEnamel, rimBead, waistBead, socketCup, socketRing);
+  g.add(base, brassCollar, neck, shadeGroup);
   return g;
 }
 

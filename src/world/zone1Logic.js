@@ -1,7 +1,7 @@
 /**
- * Pure Zone 1 (Clockmaker's Workbench) milestone, completion, and exterior sill
- * boundary rules — completely decoupled from Three.js globals so every rule can
- * be unit-tested deterministically.
+ * Pure Zone 1 (Clockmaker's Workbench) milestone, completion, room-enclosure,
+ * and exterior sill boundary rules — completely decoupled from Three.js globals
+ * so every rule can be unit-tested deterministically.
  */
 
 export const ZONE1_EXIT_BOUNDS = Object.freeze({
@@ -18,6 +18,27 @@ export const ZONE1_SILL_CATCH = Object.freeze({
   safeX: 32.6,
   safeOffsetY: 0.14,
   safeZ: -0.4,
+});
+
+/**
+ * Airtight interior room envelope matching the inner faces of the solid walls,
+ * floor trough, and timber ceiling. The ONLY legal exit beyond `maxX` is through
+ * the opened Casement Window portal.
+ */
+export const ZONE1_ROOM_BOUNDS = Object.freeze({
+  minX: -31.75,
+  maxX: 30.05,
+  minZ: -14.75,
+  maxZ: 26.35,
+  minY: -3.92,
+  maxY: 33.65,
+});
+
+export const ZONE1_WINDOW_PORTAL = Object.freeze({
+  minOpenT: 0.45,
+  minYOffset: -0.2,
+  maxY: 18.05,
+  maxAbsZ: 2.95,
 });
 
 export function createZone1MilestoneState() {
@@ -106,3 +127,96 @@ export function clampExteriorWindowBoundary({ spider, grappleSystem, sillTopY })
   }
   return false;
 }
+
+/**
+ * Guarantees the workshop is a completely closed box with ZERO escape seams
+ * (wall corners, ceiling, south wall, or closed window mullions). The only legal
+ * passage beyond `ZONE1_ROOM_BOUNDS.maxX` is through the opened Casement Window.
+ * @returns {boolean} true if Spindle was clamped back inside the room or exterior sill
+ */
+export function enforceRoomEnclosure({ spider, grappleSystem = null, casementOpenT = 0, sillTopY = 10.45 }) {
+  if (!spider || !spider.pos) return false;
+  const sp = spider.pos;
+  let clamped = false;
+
+  const throughOpenWindow =
+    casementOpenT >= ZONE1_WINDOW_PORTAL.minOpenT &&
+    sp.y >= sillTopY + ZONE1_WINDOW_PORTAL.minYOffset &&
+    sp.y <= ZONE1_WINDOW_PORTAL.maxY &&
+    Math.abs(sp.z) <= ZONE1_WINDOW_PORTAL.maxAbsZ;
+
+  if (sp.x < ZONE1_ROOM_BOUNDS.minX) {
+    sp.x = ZONE1_ROOM_BOUNDS.minX;
+    if (spider.vel && spider.vel.x < 0) spider.vel.x = 0;
+    clamped = true;
+  }
+  if (sp.x > ZONE1_ROOM_BOUNDS.maxX && !throughOpenWindow) {
+    sp.x = ZONE1_ROOM_BOUNDS.maxX;
+    if (spider.vel && spider.vel.x > 0) spider.vel.x = 0;
+    clamped = true;
+  }
+  if (sp.z < ZONE1_ROOM_BOUNDS.minZ) {
+    sp.z = ZONE1_ROOM_BOUNDS.minZ;
+    if (spider.vel && spider.vel.z < 0) spider.vel.z = 0;
+    clamped = true;
+  } else if (sp.z > ZONE1_ROOM_BOUNDS.maxZ) {
+    sp.z = ZONE1_ROOM_BOUNDS.maxZ;
+    if (spider.vel && spider.vel.z > 0) spider.vel.z = 0;
+    clamped = true;
+  }
+  if (sp.y > ZONE1_ROOM_BOUNDS.maxY) {
+    sp.y = ZONE1_ROOM_BOUNDS.maxY;
+    if (spider.vel && spider.vel.y > 0) spider.vel.y = 0;
+    clamped = true;
+  } else if (sp.y < ZONE1_ROOM_BOUNDS.minY) {
+    sp.y = ZONE1_ROOM_BOUNDS.minY;
+    if (spider.vel && spider.vel.y < 0) spider.vel.y = 0;
+    clamped = true;
+  }
+
+  if (clamped && spider.isSwinging && grappleSystem && typeof grappleSystem.detach === 'function') {
+    grappleSystem.detach();
+  }
+
+  if (throughOpenWindow && clampExteriorWindowBoundary({ spider, grappleSystem, sillTopY })) {
+    return true;
+  }
+  return clamped;
+}
+
+/**
+ * Exact kinematics for the Zone 1 Apothecary Balance Scale (`balance_scale.glb` & fallback)
+ * mounted at world (19.5, 0, 4.2) with targetHeight = 8.21 (1:1 scale).
+ */
+export const ZONE1_SCALE_KINEMATICS = Object.freeze({
+  baseX: 19.5,
+  baseZ: 4.2,
+  pivotY: 6.95,
+  armY: -0.18,
+  armZ: 2.25,
+  dropLen: 5.96,
+  dishFloorOffset: 0.1,
+  initialTiltRad: -0.14,
+});
+
+/**
+ * Computes the beam tilt and exact world-space floor position of the South weighing dish
+ * for a given smoothstep-eased balance progress in [0, 1].
+ */
+export function computeScaleSouthPanPose(easedProgress = 0) {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(easedProgress) ? easedProgress : 0));
+  const k = ZONE1_SCALE_KINEMATICS;
+  const tilt = k.initialTiltRad * (1 - clamped);
+  const cosT = Math.cos(tilt);
+  const sinT = Math.sin(tilt);
+  const hangerY = k.pivotY + k.armY * cosT - k.armZ * sinT;
+  const hangerZ = k.baseZ + k.armY * sinT + k.armZ * cosT;
+  const panFloorY = hangerY - k.dropLen - k.dishFloorOffset;
+  return {
+    tilt,
+    panX: k.baseX,
+    panFloorY,
+    panZ: hangerZ,
+  };
+}
+

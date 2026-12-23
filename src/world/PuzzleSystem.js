@@ -176,6 +176,7 @@ export class PuzzleSystem {
     y,
     z,
     width = 1.0,
+    shape = 'box',
     mode = 'momentary',
     targets = [],
     padMaterial = null,
@@ -184,28 +185,52 @@ export class PuzzleSystem {
   }) {
     const group = new Group();
     group.position.set(x, y, z);
-    const rim = new Mesh(
-      new BoxGeometry(width + 0.16, 0.04, width + 0.16),
-      this._plateRimMat,
-    );
-    rim.position.y = 0.02;
     const padMat = (padMaterial || this._sb.agedBrass).clone();
     padMat.color.setHex(0xc8a468);
     if (padMat.emissive) {
       padMat.emissive.setHex(0x000000);
       padMat.emissiveIntensity = 0;
     }
-    const pad = new Mesh(new BoxGeometry(width, 0.08, width), padMat);
-    pad.position.y = 0.05;
-    group.add(rim, pad);
+
+    let pad;
+    if (shape === 'circle') {
+      // Sculpted circular brass pan liner nestled seamlessly inside a round balance dish
+      const radius = width * 0.5;
+      const rim = new Mesh(
+        new CylinderGeometry(radius + 0.04, radius + 0.05, 0.03, 24),
+        this._plateRimMat,
+      );
+      rim.position.y = 0.012;
+      pad = new Mesh(new CylinderGeometry(radius, radius * 0.98, 0.045, 24), padMat);
+      pad.position.y = 0.032;
+      const engravedRing = new Mesh(
+        new TorusGeometry(radius * 0.72, 0.018, 8, 24),
+        this._sb.agedBrass,
+      );
+      engravedRing.rotation.x = Math.PI * 0.5;
+      engravedRing.position.y = 0.024;
+      pad.add(engravedRing);
+      group.add(rim, pad);
+    } else {
+      const rim = new Mesh(
+        new BoxGeometry(width + 0.16, 0.04, width + 0.16),
+        this._plateRimMat,
+      );
+      rim.position.y = 0.02;
+      pad = new Mesh(new BoxGeometry(width, 0.08, width), padMat);
+      pad.position.y = 0.05;
+      group.add(rim, pad);
+    }
     this.root.add(group);
 
     const safeRequired = Math.max(1, Math.floor(requiredBlocks || 1));
     const plate = {
       type: 'plate',
+      shape,
       group,
       mesh: pad,
       padMat,
+      basePadY: shape === 'circle' ? 0.032 : 0.05,
       pos: new Vector3(x, y, z),
       width,
       mode,
@@ -250,34 +275,75 @@ export class PuzzleSystem {
       group.quaternion.copy(_quat);
     }
 
-    const base = new Mesh(new BoxGeometry(0.42, 0.56, 0.12), baseMaterial || this._leverBaseMat);
-    const pivot = new Group();
-    pivot.position.set(0, 0, 0.06);
-    pivot.rotation.x = -0.55;
-
+    const ironMat = baseMaterial || this._leverBaseMat;
     const armMat = (armMaterial || this._sb.agedBrass).clone();
     if (armMat.emissive) {
       armMat.emissive.setHex(0x2d1e08);
       armMat.emissiveIntensity = 0.12;
     }
-    const arm = new Mesh(new CylinderGeometry(0.042, 0.048, 0.65, 10), armMat);
-    arm.position.set(0, 0.3, 0.12);
-    arm.rotation.x = 0.4;
-    const ring = new Mesh(new TorusGeometry(0.18, 0.042, 10, 18), armMat);
-    ring.position.set(0, 0.62, 0.26);
-    const collar = new Mesh(new CylinderGeometry(0.095, 0.11, 0.1, 10), armMat);
-    collar.rotation.x = Math.PI * 0.5;
-    collar.position.set(0, 0, 0.05);
-    pivot.add(arm, ring, collar);
+
+    // Sculpted Victorian cast-iron escutcheon backplate with brass inlay trim, rivets, and guide slot
+    const escutcheon = new Group();
+    const backPlate = new Mesh(new BoxGeometry(0.5, 0.72, 0.08), ironMat);
+    const brassTrim = new Mesh(new BoxGeometry(0.4, 0.6, 0.045), this._sb.agedBrass);
+    brassTrim.position.z = 0.035;
+    const slotRecess = new Mesh(new BoxGeometry(0.14, 0.44, 0.05), ironMat);
+    slotRecess.position.z = 0.045;
+    const topArch = new Mesh(new CylinderGeometry(0.24, 0.24, 0.08, 12), ironMat);
+    topArch.rotation.x = Math.PI * 0.5;
+    topArch.position.set(0, 0.36, 0);
+    const botArch = new Mesh(new CylinderGeometry(0.24, 0.24, 0.08, 12), ironMat);
+    botArch.rotation.x = Math.PI * 0.5;
+    botArch.position.set(0, -0.36, 0);
+    escutcheon.add(backPlate, brassTrim, slotRecess, topArch, botArch);
+
+    // 4 burnished brass corner mounting rivets
+    const rivetGeo = new SphereGeometry(0.032, 8, 6);
+    for (const [rx, ry] of [[-0.17, 0.27], [0.17, 0.27], [-0.17, -0.27], [0.17, -0.27]]) {
+      const rivet = new Mesh(rivetGeo, this._sb.agedBrass);
+      rivet.position.set(rx, ry, 0.058);
+      escutcheon.add(rivet);
+    }
+
+    // Side pivot cheek flanges housing the brass axle
+    for (const sx of [-0.095, 0.095]) {
+      const cheek = new Mesh(new BoxGeometry(0.045, 0.2, 0.16), ironMat);
+      cheek.position.set(sx, 0, 0.08);
+      escutcheon.add(cheek);
+    }
+    const axlePin = new Mesh(new CylinderGeometry(0.038, 0.038, 0.26, 10), armMat);
+    axlePin.rotation.z = Math.PI * 0.5;
+    axlePin.position.set(0, 0, 0.11);
+    escutcheon.add(axlePin);
+
+    const pivot = new Group();
+    pivot.position.set(0, 0, 0.11);
+    pivot.rotation.x = -0.55;
+
+    // Turned brass hub collar + contoured tapered lever arm + decorative bead + double-bevel pull ring
+    const collar = new Mesh(new CylinderGeometry(0.082, 0.095, 0.11, 12), armMat);
+    collar.rotation.z = Math.PI * 0.5;
+    const arm = new Mesh(new CylinderGeometry(0.036, 0.054, 0.58, 12), armMat);
+    arm.position.set(0, 0.27, 0.11);
+    arm.rotation.x = 0.38;
+    const neckBead = new Mesh(new SphereGeometry(0.068, 10, 8), armMat);
+    neckBead.position.set(0, 0.52, 0.21);
+    const ring = new Mesh(new TorusGeometry(0.175, 0.042, 10, 20), armMat);
+    ring.position.set(0, 0.67, 0.27);
+    const ringAccent = new Mesh(new TorusGeometry(0.125, 0.016, 8, 18), ironMat);
+    ringAccent.position.set(0, 0.67, 0.27);
+    const ringFinial = new Mesh(new SphereGeometry(0.046, 8, 6), armMat);
+    ringFinial.position.set(0, 0.86, 0.31);
+    pivot.add(collar, arm, neckBead, ring, ringAccent, ringFinial);
 
     // Forgiving invisible hit sphere for comfortable mobile/ground aiming
     const hitMesh = new Mesh(
-      new SphereGeometry(0.62, 8, 6),
+      new SphereGeometry(0.64, 8, 6),
       new MeshBasicMaterial({ visible: false }),
     );
-    hitMesh.position.set(0, 0.18, 0.25);
+    hitMesh.position.set(0, 0.22, 0.28);
 
-    group.add(base, pivot, hitMesh);
+    group.add(escutcheon, pivot, hitMesh);
     this.root.add(group);
 
     const isLocked = Boolean(locked);
@@ -877,13 +943,14 @@ export class PuzzleSystem {
         const b = this.blocks[j];
         if (b.held) continue;
         const reach = p.width * 0.5 + b.radius * 0.65;
+        const dx = b.pos.x - p.pos.x;
+        const dz = b.pos.z - p.pos.z;
         const dy = b.pos.y - b.radius - p.pos.y;
-        if (
-          Math.abs(b.pos.x - p.pos.x) <= reach &&
-          Math.abs(b.pos.z - p.pos.z) <= reach &&
-          dy >= -0.25 &&
-          dy <= 1.2
-        ) {
+        const withinFootprint =
+          p.shape === 'circle'
+            ? dx * dx + dz * dz <= reach * reach
+            : Math.abs(dx) <= reach && Math.abs(dz) <= reach;
+        if (withinFootprint && dy >= -0.32 && dy <= 1.2) {
           seatedBlocks.push(b);
         }
       }
@@ -897,7 +964,7 @@ export class PuzzleSystem {
           let targetZ = p.pos.z;
           if (p.requiredBlocks > 1) {
             const angle = (slotIdx / p.requiredBlocks) * Math.PI * 2 - Math.PI * 0.5;
-            const slotR = Math.min(p.width * 0.24, 0.44);
+            const slotR = Math.min(p.width * 0.24, 0.42);
             targetX = p.pos.x + Math.cos(angle) * slotR;
             targetZ = p.pos.z + Math.sin(angle) * slotR;
           }
@@ -929,7 +996,8 @@ export class PuzzleSystem {
       const weighted = effectiveCount >= p.requiredBlocks;
       p.active = p.mode === 'latch' ? p.active || weighted : weighted;
       p.interactable.isActive = p.active;
-      const targetY = 0.05 - p.progress * 0.035;
+      const basePadY = p.basePadY !== undefined ? p.basePadY : 0.05;
+      const targetY = basePadY - p.progress * (p.shape === 'circle' ? 0.018 : 0.035);
       p.mesh.position.y += (targetY - p.mesh.position.y) * Math.min(1, stepDt * 16);
       p.padMat.color.setHex(p.active ? 0xf6e2b4 : p.progress > 0 ? 0xe0c184 : 0xc8a468);
       if (p.padMat.emissive) {
