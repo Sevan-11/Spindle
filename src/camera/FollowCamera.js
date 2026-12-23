@@ -9,6 +9,7 @@ const MIN_PITCH_RAD = MathUtils.degToRad(-55);
 const MAX_PITCH_RAD = MathUtils.degToRad(75);
 const MANUAL_ORBIT_HOLD_SEC = 2.5;
 const MAJOR_ROLL_THRESHOLD_RAD = MathUtils.degToRad(25);
+const MAX_TURN_BANK_RAD = MathUtils.degToRad(4.5);
 const TRAJ_GRAVITY = -22.5;
 
 const _rightVec = new Vector3();
@@ -32,6 +33,16 @@ const _aimDir = new Vector3();
 const _focusTarget = new Vector3();
 const _autoYawDir = new Vector3();
 const _autoYawCross = new Vector3();
+const _lookAheadGoal = new Vector3();
+const _swingLagGoal = new Vector3();
+const _wallPeelGoal = new Vector3();
+const _wallLookGoal = new Vector3();
+const _bankedUp = new Vector3();
+const _bankQuat = new Quaternion();
+const _viewAxis = new Vector3();
+const _peekProbePos = new Vector3();
+const _finalPos = new Vector3();
+const _finalLookAt = new Vector3();
 
 const _alignDeltaQuat = new Quaternion();
 const _targetBasisQuat = new Quaternion();
@@ -51,8 +62,9 @@ const WHISKER_OFFSETS = [
 ];
 
 /**
- * Third-person follow camera supporting 360° surface-aligned comfort banking,
- * horizon-lock mode, whisker occlusion avoidance, speed FOV punch, and entry/victory orbits.
+ * Third-person follow camera supporting cinematic velocity look-ahead, elastic swing lag,
+ * subtle turn banking, wall-crawl peel-off framing, lateral occlusion side-peek,
+ * landing bounce/micro-trauma, speed/launch FOV punch, and entry/victory orbits.
  */
 export class FollowCamera {
   constructor(camera, collisionWorld, { cameraMode = 'surface-aligned' } = {}) {
@@ -81,6 +93,24 @@ export class FollowCamera {
     this.rollAngularSpeed = 0;
     this._majorRollActive = false;
     this.rollComfortIntensity = 0;
+
+    // Cinematic Insomniac-inspired framing & kinesthetic feel state
+    this._lookAheadOffset = new Vector3();
+    this._swingLagOffset = new Vector3();
+    this._wallPeelOffset = new Vector3();
+    this._wallLookOffset = new Vector3();
+    this._verticalFrameLift = 0;
+    this._turnBankAngle = 0;
+    this._sidePeekOffset = 0;
+    this._fovPulse = 0;
+    this._zoomPulse = 0;
+    this._trauma = 0;
+    this._traumaTime = 0;
+    this._landingBounce = 0;
+    this._landingBounceVel = 0;
+    this._wasSwinging = false;
+    this._wasGrounded = true;
+
     this.cameraBounds = {
       minX: -136,
       maxX: 136,
@@ -99,6 +129,42 @@ export class FollowCamera {
     this._camScratchC = new Vector3();
     this._whiskerOut = { dist: 3.85, occluded: false, hitGear: false };
     this.applyViewport(initW, initH);
+  }
+
+  /** Resets all dynamic momentum, shake, peel, and look-ahead offsets cleanly. */
+  _resetDynamicFeel() {
+    this._lookAheadOffset.set(0, 0, 0);
+    this._swingLagOffset.set(0, 0, 0);
+    this._wallPeelOffset.set(0, 0, 0);
+    this._wallLookOffset.set(0, 0, 0);
+    this._verticalFrameLift = 0;
+    this._turnBankAngle = 0;
+    this._sidePeekOffset = 0;
+    this._fovPulse = 0;
+    this._zoomPulse = 0;
+    this._trauma = 0;
+    this._landingBounce = 0;
+    this._landingBounceVel = 0;
+    this._wasSwinging = false;
+    this._wasGrounded = true;
+  }
+
+  /** Adds bounded micro-trauma camera shake and an optional critically-damped landing bounce dip. */
+  addTrauma(amount = 0.2, verticalBounce = 0) {
+    const safeAmt = Math.max(0, Math.min(1, Number(amount) || 0));
+    this._trauma = Math.min(1, this._trauma + safeAmt);
+    const bounce = Math.max(0, Math.min(0.22, Number(verticalBounce) || 0));
+    if (bounce > 0) {
+      this._landingBounceVel -= bounce * 18;
+    }
+  }
+
+  /** Triggers a brief heroic FOV + pullback surge on swing releases, zips, and pounce launches. */
+  triggerLaunchPulse(fovBoost = 5.0, zoomKick = 0.12) {
+    const safeFov = Math.max(0, Math.min(10, Number(fovBoost) || 0));
+    const safeZoom = Math.max(0, Math.min(0.25, Number(zoomKick) || 0));
+    this._fovPulse = Math.max(this._fovPulse, safeFov);
+    this._zoomPulse = Math.max(this._zoomPulse, safeZoom);
   }
 
   get pitchOffset() {
@@ -121,6 +187,7 @@ export class FollowCamera {
       this._majorRollActive = false;
       this.rollAngularSpeed = 0;
       this.rollComfortIntensity = 0;
+      this._turnBankAngle = 0;
     }
   }
 
@@ -277,6 +344,26 @@ export class FollowCamera {
     this.basisQuat.setFromRotationMatrix(_basisMatrix).normalize();
   }
 
+  _probeSideClearance(origin, desiredPos, rightVec, sideOffset) {
+    _peekProbePos.copy(desiredPos).addScaledVector(rightVec, sideOffset);
+    const dir = this._camScratchA.subVectors(_peekProbePos, origin);
+    const fullDist = dir.length();
+    if (fullDist <= 0.05 || this.collisionWorld.cameraOccluders.length === 0) {
+      return fullDist;
+    }
+    dir.divideScalar(fullDist);
+    this.raycaster.set(origin, dir);
+    this.raycaster.near = 0.06;
+    this.raycaster.far = fullDist + 0.25;
+    const hits = this.raycaster.intersectObjects(this.collisionWorld.cameraOccluders, false);
+    for (let h = 0; h < hits.length; h++) {
+      const hit = hits[h];
+      if (!this._isOccludingObject(hit.object)) continue;
+      return Math.max(0.25, hit.distance - 0.26);
+    }
+    return fullDist;
+  }
+
   snapToStart(spiderPos, surfaceNormal = WORLD_UP, forward = BASIS_FORWARD) {
     const startUp = this.cameraMode === 'world-horizon' ? WORLD_UP : surfaceNormal;
     this._setBasisFromUpForward(startUp, forward);
@@ -286,6 +373,7 @@ export class FollowCamera {
     this._hasLastTrajTarget = false;
     this.gearLiftOffset = 0;
     this._speedZoom = 0;
+    this._resetDynamicFeel();
     this.camera.fov = this.isPortrait ? 68 : 62;
     this.camera.updateProjectionMatrix();
     this.currentDist = this.isPortrait ? 3.85 : 3.55;
@@ -322,7 +410,11 @@ export class FollowCamera {
   _computeDesired(spiderPos, surfaceNormal, focusPounce, outPos, outLookAt, grounded = true) {
     const baseDist = this.isPortrait ? 4.1 : 3.7;
     const zoomScale =
-      1 + 0.2 * this._focusBlend + 0.15 * this.rollComfortIntensity + 0.22 * this._speedZoom;
+      1 +
+      0.2 * this._focusBlend +
+      0.15 * this.rollComfortIntensity +
+      0.22 * this._speedZoom +
+      this._zoomPulse;
     const desiredDist = baseDist * zoomScale;
     this.getBasisVectors(_rightVec, _upVec, _fwdVec);
 
@@ -332,16 +424,20 @@ export class FollowCamera {
     const upPitch = (1 - ceilingFactor) * Math.max(0, Math.min(1, this.pitchAngle / 1.1));
     const liftUp = MathUtils.lerp(0.26, -0.18, ceilingFactor);
 
-    // Strict Center Lock: anchor orbit/look pivot strictly to spiderPos + surfaceNormal * 0.45
-    _pivotPos.copy(spiderPos).addScaledVector(grounded && surfaceNormal ? surfNormal : _upVec, 0.45);
+    // Anchor orbit pivot to Spindle + surface offset, peeling outward gently on vertical walls
+    _pivotPos
+      .copy(spiderPos)
+      .addScaledVector(grounded && surfaceNormal ? surfNormal : _upVec, 0.45)
+      .add(this._wallPeelOffset);
 
-    // Apply matched pitchAngle to both camera position and look direction around the pivot
+    // Apply matched pitchAngle + elastic swing lag around the pivot
     _pitchQuat.setFromAxisAngle(_rightVec, this.pitchAngle);
     _aimDir.copy(_fwdVec).applyQuaternion(_pitchQuat).normalize();
     _camOffset
       .copy(_aimDir)
       .multiplyScalar(-desiredDist)
-      .addScaledVector(_upVec, liftUp + this.gearLiftOffset);
+      .addScaledVector(_upVec, liftUp + this.gearLiftOffset)
+      .add(this._swingLagOffset);
     outPos.copy(_pivotPos).add(_camOffset);
 
     // Prevent floor/surface look-up collapse: glide smoothly above horizontal tabletops/sills
@@ -363,8 +459,13 @@ export class FollowCamera {
       }
     }
 
-    // Look straight through the pivot along the pitched aim ray
-    outLookAt.copy(_pivotPos).addScaledVector(_aimDir, 10.5);
+    // Dynamic look-ahead + vertical lower-third framing + wall-climb lead
+    outLookAt
+      .copy(_pivotPos)
+      .addScaledVector(_aimDir, 10.5)
+      .add(this._lookAheadOffset)
+      .add(this._wallLookOffset)
+      .addScaledVector(_upVec, this._verticalFrameLift);
     if (focusPounce && focusPounce.isActive) {
       if (focusPounce.hasLanding && focusPounce.landingPos) {
         _focusTarget.copy(spiderPos).lerp(focusPounce.landingPos, 0.32);
@@ -564,13 +665,129 @@ export class FollowCamera {
     }
 
     const speed = spider.vel ? Math.hypot(spider.vel.x, spider.vel.y, spider.vel.z) : 0;
+
+    // Auto-detect swing releases & un-hooked landings so feel works even without external callbacks
+    if (this._wasSwinging && !isSwinging && speed > 6.5) {
+      this.triggerLaunchPulse(4.5, 0.1);
+    }
+    if (!this._wasGrounded && isGrounded && this._trauma < 0.08 && speed > 5.0) {
+      this.addTrauma(0.14, 0.07);
+    }
+    this._wasSwinging = isSwinging;
+    this._wasGrounded = isGrounded;
+
+    // 1. Dynamic Velocity Look-Ahead & Lower-Third Swing Framing
+    const aimDamp = focusActive || spider.pounceState === 'aim' ? 0.15 : 1;
+    let targetVertLift;
+    if ((!isGrounded || isSwinging) && spider.vel && speed > 1.2) {
+      const leadScale = (Math.min(speed * 0.16, 2.4) / speed) * aimDamp;
+      _lookAheadGoal.set(
+        spider.vel.x * leadScale,
+        spider.vel.y * 0.45 * leadScale,
+        spider.vel.z * leadScale,
+      );
+      if (spider.vel.y < -5.0) {
+        targetVertLift = MathUtils.clamp(-0.35 * ((-spider.vel.y - 5.0) / 10.0), -0.35, 0) * aimDamp;
+      } else {
+        targetVertLift = MathUtils.clamp(0.32 + speed * 0.02, 0.32, 0.68) * aimDamp;
+      }
+    } else if (isGrounded && (spider.groundSpeed || 0) > 0.35 && spider.forward) {
+      const walkLead = Math.min(spider.groundSpeed * 0.11, 0.65) * aimDamp;
+      _lookAheadGoal.copy(spider.forward).multiplyScalar(walkLead);
+      targetVertLift = 0.1 * aimDamp;
+    } else {
+      _lookAheadGoal.set(0, 0, 0);
+      targetVertLift = 0;
+    }
+    this._lookAheadOffset.lerp(_lookAheadGoal, 1 - Math.exp(-(isGrounded ? 4.5 : 6.0) * dt));
+    this._verticalFrameLift +=
+      (targetVertLift - this._verticalFrameLift) * (1 - Math.exp(-5.0 * dt));
+
+    // 2. Elastic Spring-Arm Swing Lag, Dive Pitch Assist & Subtle Dutch Turn Banking
+    if ((!isGrounded || isSwinging) && spider.vel && speed > 3.0) {
+      _swingLagGoal.copy(spider.vel).multiplyScalar(-0.032 * aimDamp);
+      const lagLen = _swingLagGoal.length();
+      if (lagLen > 0.72) _swingLagGoal.multiplyScalar(0.72 / lagLen);
+    } else {
+      _swingLagGoal.set(0, 0, 0);
+    }
+    this._swingLagOffset.lerp(_swingLagGoal, 1 - Math.exp(-(isGrounded ? 10.5 : 8.5) * dt));
+
+    if (
+      !isOrbiting &&
+      !focusActive &&
+      this._manualOrbitHoldTimer <= 0 &&
+      !isGrounded &&
+      !isSwinging &&
+      spider.vel &&
+      spider.vel.y < -5.5
+    ) {
+      const divePitch = MathUtils.clamp((spider.vel.y + 5.5) * 0.022, -0.26, 0);
+      this.pitchAngle += (divePitch - this.pitchAngle) * (1 - Math.exp(-2.2 * dt));
+    }
+
+    let bankGoal = 0;
+    if (
+      this.cameraMode === 'surface-aligned' &&
+      (!isGrounded || isSwinging || spider.isSprinting) &&
+      spider.vel &&
+      speed > 4.0
+    ) {
+      const lateralVel = spider.vel.dot(_rightVec);
+      bankGoal = MathUtils.clamp(
+        (-lateralVel / 18) * MAX_TURN_BANK_RAD,
+        -MAX_TURN_BANK_RAD,
+        MAX_TURN_BANK_RAD,
+      );
+    }
+    this._turnBankAngle += (bankGoal - this._turnBankAngle) * (1 - Math.exp(-6.5 * dt));
+
+    // 3. Wall-Crawl Peel-Off (keep vertical walls from swallowing half the screen)
+    if (isGrounded && !spider.isRappelling && Math.abs(surfaceNormal.y) < 0.45) {
+      const wallFactor = 1 - Math.abs(surfaceNormal.y) / 0.45;
+      _wallPeelGoal.copy(surfaceNormal).multiplyScalar(0.85 * wallFactor);
+      if (spider.forward) {
+        _wallLookGoal.copy(spider.forward).multiplyScalar(0.55 * wallFactor);
+      } else {
+        _wallLookGoal.set(0, 0, 0);
+      }
+    } else {
+      _wallPeelGoal.set(0, 0, 0);
+      _wallLookGoal.set(0, 0, 0);
+    }
+    this._wallPeelOffset.lerp(_wallPeelGoal, 1 - Math.exp(-6.0 * dt));
+    this._wallLookOffset.lerp(_wallLookGoal, 1 - Math.exp(-6.0 * dt));
+
+    // 4. Launch FOV/Zoom Pulse & Landing Bounce / Micro-Trauma Decay
+    this._fovPulse *= Math.exp(-4.2 * dt);
+    if (this._fovPulse < 0.02) this._fovPulse = 0;
+    this._zoomPulse *= Math.exp(-4.5 * dt);
+    if (this._zoomPulse < 0.002) this._zoomPulse = 0;
+
+    this._trauma = Math.max(0, this._trauma - dt * 1.45);
+    this._traumaTime += dt * 32;
+    const bounceAccel = -190 * this._landingBounce - 26 * this._landingBounceVel;
+    this._landingBounceVel += bounceAccel * dt;
+    this._landingBounce = MathUtils.clamp(
+      this._landingBounce + this._landingBounceVel * dt,
+      -0.22,
+      0.1,
+    );
+    if (Math.abs(this._landingBounce) < 1e-4 && Math.abs(this._landingBounceVel) < 1e-4) {
+      this._landingBounce = 0;
+      this._landingBounceVel = 0;
+    }
+
     const swingZoom = !isGrounded || isSwinging ? Math.min(1, Math.max(0, (speed - 5) / 16)) : 0;
     const sprintZoom = spider.isSprinting ? 0.44 : 0;
     const targetZoom = Math.max(swingZoom, sprintZoom);
     this._speedZoom += (targetZoom - this._speedZoom) * (1 - Math.exp(-5.5 * dt));
 
     const targetFov =
-      (this.isPortrait ? 68 : 62) + 12 * this._speedZoom + (spider.pounceState === 'aim' ? -5 : 0);
+      (this.isPortrait ? 68 : 62) +
+      12 * this._speedZoom +
+      this._fovPulse +
+      (spider.pounceState === 'aim' ? -5 : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
       this.camera.updateProjectionMatrix();
@@ -579,7 +796,7 @@ export class FollowCamera {
     this._computeDesired(spiderPos, surfaceNormal, focusPounce, _desiredPos, _desiredLookAt, isGrounded);
     const surfNormal = isGrounded ? surfaceNormal : _upVec;
     _whiskerOrigin.copy(spiderPos).addScaledVector(surfNormal, 0.45);
-    const whisker = this._castWhiskers(
+    let whisker = this._castWhiskers(
       _whiskerOrigin,
       _desiredPos,
       _rightVec,
@@ -588,7 +805,35 @@ export class FollowCamera {
     );
 
     _whiskerDir.subVectors(_desiredPos, _whiskerOrigin);
-    const desiredLen = _whiskerDir.length();
+    let desiredLen = _whiskerDir.length();
+
+    // 5. Lateral Side-Peek Occlusion Avoidance (peek around thin props instead of snapping into Spindle)
+    let peekGoal = 0;
+    if (whisker.occluded && desiredLen > 0.5 && whisker.dist < desiredLen * 0.76 && !isOrbiting) {
+      const rightClear = this._probeSideClearance(_whiskerOrigin, _desiredPos, _rightVec, 0.9);
+      const leftClear = this._probeSideClearance(_whiskerOrigin, _desiredPos, _rightVec, -0.9);
+      if (rightClear > whisker.dist + 0.55 || leftClear > whisker.dist + 0.55) {
+        peekGoal = rightClear >= leftClear ? 0.9 : -0.9;
+      }
+    }
+    const peekRate = Math.abs(peekGoal) > 0.01 ? 7.5 : 4.2;
+    this._sidePeekOffset += (peekGoal - this._sidePeekOffset) * (1 - Math.exp(-peekRate * dt));
+    if (Math.abs(this._sidePeekOffset) < 0.004 && peekGoal === 0) {
+      this._sidePeekOffset = 0;
+    }
+    if (Math.abs(this._sidePeekOffset) > 0.01) {
+      _desiredPos.addScaledVector(_rightVec, this._sidePeekOffset);
+      whisker = this._castWhiskers(
+        _whiskerOrigin,
+        _desiredPos,
+        _rightVec,
+        _upVec,
+        this._whiskerOut,
+      );
+      _whiskerDir.subVectors(_desiredPos, _whiskerOrigin);
+      desiredLen = _whiskerDir.length();
+    }
+
     if (desiredLen > 0.05) {
       _whiskerDir.divideScalar(desiredLen);
     } else {
@@ -601,9 +846,11 @@ export class FollowCamera {
     const minFloor = whisker.occluded ? 0.75 : 1.15;
     const targetDist = Math.max(minFloor, Math.min(desiredLen, whisker.dist));
     if (whisker.occluded && targetDist < this.currentDist) {
-      this.currentDist = targetDist;
+      // Crisp inward pull without jarring instant pop
+      this.currentDist += (targetDist - this.currentDist) * (1 - Math.exp(-26 * dt));
+      if (this.currentDist - targetDist < 0.04) this.currentDist = targetDist;
     } else {
-      this.currentDist += (targetDist - this.currentDist) * (1 - Math.exp(-4.8 * dt));
+      this.currentDist += (targetDist - this.currentDist) * (1 - Math.exp(-6.2 * dt));
     }
     this.currentDist = Math.max(0.75, this.currentDist);
 
@@ -623,9 +870,13 @@ export class FollowCamera {
     }
 
     this._clampToBounds(_resolvedPos);
-    if (!isGrounded || isSwinging || isOrbiting || whisker.occluded) {
+    if (isOrbiting || whisker.occluded) {
       this.currentPos.copy(_resolvedPos);
       this.currentLookAt.copy(_desiredLookAt);
+    } else if (!isGrounded || isSwinging) {
+      // Silky high-speed tracking while preserving elastic lag computed into _resolvedPos
+      this.currentPos.lerp(_resolvedPos, 1 - Math.exp(-20 * dt));
+      this.currentLookAt.lerp(_desiredLookAt, 1 - Math.exp(-18 * dt));
     } else {
       this.currentPos.lerp(_resolvedPos, 1 - Math.exp(-14 * dt));
       this.currentLookAt.lerp(_desiredLookAt, 1 - Math.exp(-16 * dt));
@@ -647,7 +898,32 @@ export class FollowCamera {
       }
     }
 
-    this._applyCameraTransform(this.currentPos, this.currentLookAt, this.currentUp);
+    // Apply non-destructive landing bounce, micro-trauma shake, and subtle turn banking at render time
+    _finalPos.copy(this.currentPos);
+    _finalLookAt.copy(this.currentLookAt);
+    if (Math.abs(this._landingBounce) > 1e-4) {
+      _finalPos.addScaledVector(WORLD_UP, this._landingBounce);
+      _finalLookAt.addScaledVector(WORLD_UP, this._landingBounce * 0.65);
+    }
+    if (this._trauma > 0.005) {
+      const shake = this._trauma * this._trauma;
+      const sx = Math.sin(this._traumaTime * 1.13) * 0.08 * shake;
+      const sy = Math.cos(this._traumaTime * 1.47 + 0.8) * 0.07 * shake;
+      _finalPos.addScaledVector(_rightVec, sx).addScaledVector(_upVec, sy);
+      _finalLookAt.addScaledVector(_rightVec, sx * 0.5).addScaledVector(_upVec, sy * 0.5);
+    }
+
+    _bankedUp.copy(this.currentUp);
+    if (Math.abs(this._turnBankAngle) > 1e-4) {
+      _viewAxis.subVectors(_finalLookAt, _finalPos);
+      if (_viewAxis.lengthSq() > 1e-4) {
+        _viewAxis.normalize();
+        _bankQuat.setFromAxisAngle(_viewAxis, this._turnBankAngle);
+        _bankedUp.applyQuaternion(_bankQuat).normalize();
+      }
+    }
+
+    this._applyCameraTransform(_finalPos, _finalLookAt, _bankedUp);
   }
 
   updateTitleOrbit(elapsedSec) {
@@ -696,6 +972,7 @@ export class FollowCamera {
     this.rollAngularSpeed = 0;
     this._majorRollActive = false;
     this.rollComfortIntensity = 0;
+    this._resetDynamicFeel();
 
     this._entryEndPos = new Vector3();
     this._entryEndLook = new Vector3();

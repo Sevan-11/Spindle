@@ -146,11 +146,17 @@ async function bootstrap() {
   audio.setMasterVolume(settingsStore.get('masterVolume'));
   audio.setAmbienceVolume(settingsStore.get('ambienceVolume'));
 
+  const followCamera = new FollowCamera(camera, collisionWorld, {
+    cameraMode: settingsStore.get('cameraMode'),
+  });
+
   const particles = new ImpactParticles(scene);
   spider.onScuttleStep = (mat) => audio.playScuttleStep(mat);
   spider.onPounceLaunch = () => {
     audio.playPounceLaunch();
     particles.emitBurst(spider.pos, 'stone', 6, 1.8, spider.surfaceNormal);
+    followCamera.triggerLaunchPulse(3.8, 0.08);
+    followCamera.addTrauma(0.1);
   };
   spider.onLand = (mat, intensity) => {
     audio.playLand(mat, intensity);
@@ -161,6 +167,8 @@ async function bootstrap() {
       2 + intensity * 1.4,
       spider.surfaceNormal,
     );
+    const clampedIntensity = Math.max(0, Math.min(1, Number(intensity) || 0));
+    followCamera.addTrauma(0.14 + clampedIntensity * 0.24, 0.06 + clampedIntensity * 0.11);
   };
   spider.onNonStickSlip = () => audio.playNonStickSlip();
   spider.onSilkWeave = () => {
@@ -170,12 +178,11 @@ async function bootstrap() {
   spider.onSwingLaunch = () => {
     audio.playSwingLaunch();
     particles.emitBurst(spider.pos, 'brass', 6, 3.2, null, 0.3);
+    followCamera.triggerLaunchPulse(5.5, 0.14);
+    followCamera.addTrauma(0.12);
   };
   spider.onCheckpointActivated = () => audio.playCheckpointChime();
 
-  const followCamera = new FollowCamera(camera, collisionWorld, {
-    cameraMode: settingsStore.get('cameraMode'),
-  });
   spider.onRespawnVisual = (kind) => {
     if (respawnOverlay) {
       respawnOverlay.classList.toggle('is-fade', kind === 'fade');
