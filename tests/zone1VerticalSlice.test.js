@@ -47,12 +47,13 @@ describe('Zone 1 Vertical Slice v0.6 — 3-Wing Contraption Chain & 10 Golden Sp
     expect(puzzle.collectibles.length).toBe(10);
     expect(puzzle.collectibles[0].style).toBe('spool');
 
-    // 3-Weight Apothecary Balance Scale (Spindle's own tiny body cannot fake it)
+    // 3-Weight Apothecary Balance Scale (circular brass liner, Spindle's own tiny body cannot fake it)
     const scalePlate = puzzle.addPressurePlate({
       x: 19.5,
       y: 0,
       z: 6.45,
-      width: 1.95,
+      width: 1.88,
+      shape: 'circle',
       mode: 'momentary',
       requiredBlocks: 3,
       allowSpiderWeight: false,
