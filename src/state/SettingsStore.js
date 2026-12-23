@@ -1,4 +1,5 @@
 const SETTINGS_STORAGE_KEY = 'spindle_demo_settings_v1';
+
 const DEFAULT_SETTINGS = {
   cameraMode: 'surface-aligned',
   masterVolume: 0.78,
@@ -6,7 +7,10 @@ const DEFAULT_SETTINGS = {
   graphicsProfile: 'high',
   touchLayout: 'standard',
   bestTimeSec: null,
-  worldProgress: {
+};
+
+function createEmptyProgress() {
+  return {
     towerCompleted: false,
     onboardingCompleted: false,
     wingsCompleted: [],
@@ -14,115 +18,134 @@ const DEFAULT_SETTINGS = {
     mainspringsCollected: [],
     sparksCollected: [],
     zoneEchoes: {},
-  },
-};
+  };
+}
+
+function getStorage() {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage || null;
+  } catch {
+    return null;
+  }
+}
+
 export class SettingsStore {
-  constructor() {
+  constructor(storage = null) {
+    this._storage = storage || getStorage();
     this.data = {
       ...DEFAULT_SETTINGS,
-      worldProgress: {
-        towerCompleted: false,
-        onboardingCompleted: false,
-        wingsCompleted: [],
-        leversPulled: [],
-        mainspringsCollected: [],
-        sparksCollected: [],
-        zoneEchoes: {},
-      },
+      worldProgress: createEmptyProgress(),
     };
     this._load();
   }
+
   _load() {
+    if (!this._storage) return;
     try {
-      const t = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-      if (!t) {
-        return;
+      const raw = this._storage.getItem(SETTINGS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return;
+
+      if (parsed.cameraMode === 'surface-aligned' || parsed.cameraMode === 'world-horizon') {
+        this.data.cameraMode = parsed.cameraMode;
       }
-      const e = JSON.parse(t);
-      if (!e || typeof e != 'object') {
-        return;
+      if (typeof parsed.masterVolume === 'number' && Number.isFinite(parsed.masterVolume)) {
+        this.data.masterVolume = Math.max(0, Math.min(1, parsed.masterVolume));
       }
-      if (e.cameraMode === 'surface-aligned' || e.cameraMode === 'world-horizon') {
-        this.data.cameraMode = e.cameraMode;
+      if (typeof parsed.ambienceVolume === 'number' && Number.isFinite(parsed.ambienceVolume)) {
+        this.data.ambienceVolume = Math.max(0, Math.min(1, parsed.ambienceVolume));
       }
-      if (typeof e.masterVolume == 'number' && Number.isFinite(e.masterVolume)) {
-        this.data.masterVolume = Math.max(0, Math.min(1, e.masterVolume));
+      if (parsed.graphicsProfile === 'high' || parsed.graphicsProfile === 'smooth') {
+        this.data.graphicsProfile = parsed.graphicsProfile;
       }
-      if (typeof e.ambienceVolume == 'number' && Number.isFinite(e.ambienceVolume)) {
-        this.data.ambienceVolume = Math.max(0, Math.min(1, e.ambienceVolume));
+      if (parsed.touchLayout === 'standard' || parsed.touchLayout === 'left-handed') {
+        this.data.touchLayout = parsed.touchLayout;
       }
-      if (e.graphicsProfile === 'high' || e.graphicsProfile === 'smooth') {
-        this.data.graphicsProfile = e.graphicsProfile;
+      if (
+        typeof parsed.bestTimeSec === 'number' &&
+        Number.isFinite(parsed.bestTimeSec) &&
+        parsed.bestTimeSec > 0
+      ) {
+        this.data.bestTimeSec = parsed.bestTimeSec;
       }
-      if (e.touchLayout === 'standard' || e.touchLayout === 'left-handed') {
-        this.data.touchLayout = e.touchLayout;
-      }
-      if (typeof e.bestTimeSec == 'number' && Number.isFinite(e.bestTimeSec) && e.bestTimeSec > 0) {
-        this.data.bestTimeSec = e.bestTimeSec;
-      }
-      if (e.worldProgress && typeof e.worldProgress == 'object') {
+      if (parsed.worldProgress && typeof parsed.worldProgress === 'object') {
+        const wp = parsed.worldProgress;
         this.data.worldProgress = {
-          towerCompleted: !!e.worldProgress.towerCompleted,
-          onboardingCompleted: !!e.worldProgress.onboardingCompleted,
-          wingsCompleted: Array.isArray(e.worldProgress.wingsCompleted)
-            ? e.worldProgress.wingsCompleted.filter((n) => typeof n == 'string')
+          towerCompleted: Boolean(wp.towerCompleted),
+          onboardingCompleted: Boolean(wp.onboardingCompleted),
+          wingsCompleted: Array.isArray(wp.wingsCompleted)
+            ? wp.wingsCompleted.filter((item) => typeof item === 'string')
             : [],
-          leversPulled: Array.isArray(e.worldProgress.leversPulled)
-            ? e.worldProgress.leversPulled.filter((n) => typeof n == 'string')
+          leversPulled: Array.isArray(wp.leversPulled)
+            ? wp.leversPulled.filter((item) => typeof item === 'string')
             : [],
-          mainspringsCollected: Array.isArray(e.worldProgress.mainspringsCollected)
-            ? e.worldProgress.mainspringsCollected.filter((n) => typeof n == 'string')
+          mainspringsCollected: Array.isArray(wp.mainspringsCollected)
+            ? wp.mainspringsCollected.filter((item) => typeof item === 'string')
             : [],
-          sparksCollected: Array.isArray(e.worldProgress.sparksCollected)
-            ? e.worldProgress.sparksCollected.filter((n) => typeof n == 'string')
+          sparksCollected: Array.isArray(wp.sparksCollected)
+            ? wp.sparksCollected.filter((item) => typeof item === 'string')
             : [],
           zoneEchoes:
-            e.worldProgress.zoneEchoes && typeof e.worldProgress.zoneEchoes === 'object'
-              ? { ...e.worldProgress.zoneEchoes }
-              : {},
+            wp.zoneEchoes && typeof wp.zoneEchoes === 'object' ? { ...wp.zoneEchoes } : {},
         };
       }
-    } catch {}
+    } catch {
+      // Ignore malformed persisted settings and fall back to defaults
+    }
   }
+
   _save() {
+    if (!this._storage) return;
     try {
-      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.data));
-    } catch {}
+      this._storage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.data));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
   }
-  get(t) {
-    return this.data[t];
+
+  get(key) {
+    return this.data[key];
   }
-  set(t, e) {
-    this.data[t] = e;
+
+  set(key, value) {
+    this.data[key] = value;
     this._save();
   }
+
   getProgress() {
     return this.data.worldProgress;
   }
+
   markTowerCompleted() {
     if (!this.data.worldProgress.towerCompleted) {
       this.data.worldProgress.towerCompleted = true;
       this._save();
     }
   }
+
   markOnboardingCompleted() {
     if (!this.data.worldProgress.onboardingCompleted) {
       this.data.worldProgress.onboardingCompleted = true;
       this._save();
     }
   }
-  markWingCompleted(t) {
-    if (!this.data.worldProgress.wingsCompleted.includes(t)) {
-      this.data.worldProgress.wingsCompleted.push(t);
+
+  markWingCompleted(wingId) {
+    if (!this.data.worldProgress.wingsCompleted.includes(wingId)) {
+      this.data.worldProgress.wingsCompleted.push(wingId);
       this._save();
     }
   }
-  markLeverPulled(t) {
-    if (!this.data.worldProgress.leversPulled.includes(t)) {
-      this.data.worldProgress.leversPulled.push(t);
+
+  markLeverPulled(leverId) {
+    if (!this.data.worldProgress.leversPulled.includes(leverId)) {
+      this.data.worldProgress.leversPulled.push(leverId);
       this._save();
     }
   }
+
   markMainspringCollected(id) {
     if (!this.data.worldProgress.mainspringsCollected.includes(id)) {
       this.data.worldProgress.mainspringsCollected.push(id);
@@ -131,6 +154,7 @@ export class SettingsStore {
     }
     return false;
   }
+
   markSparkCollected(id) {
     if (!this.data.worldProgress.sparksCollected.includes(id)) {
       this.data.worldProgress.sparksCollected.push(id);
@@ -139,9 +163,12 @@ export class SettingsStore {
     }
     return false;
   }
+
   markZoneEchoCollected(zoneKey, echoId) {
     if (!zoneKey || !echoId) return false;
-    if (!this.data.worldProgress.zoneEchoes) this.data.worldProgress.zoneEchoes = {};
+    if (!this.data.worldProgress.zoneEchoes) {
+      this.data.worldProgress.zoneEchoes = {};
+    }
     const list = Array.isArray(this.data.worldProgress.zoneEchoes[zoneKey])
       ? this.data.worldProgress.zoneEchoes[zoneKey]
       : (this.data.worldProgress.zoneEchoes[zoneKey] = []);
@@ -152,29 +179,27 @@ export class SettingsStore {
     }
     return false;
   }
+
   getZoneEchoes(zoneKey) {
     const map = this.data.worldProgress.zoneEchoes;
     return map && Array.isArray(map[zoneKey]) ? map[zoneKey] : [];
   }
+
   resetProgress() {
-    this.data.worldProgress = {
-      towerCompleted: false,
-      onboardingCompleted: false,
-      wingsCompleted: [],
-      leversPulled: [],
-      mainspringsCollected: [],
-      sparksCollected: [],
-      zoneEchoes: {},
-    };
+    this.data.worldProgress = createEmptyProgress();
     this._save();
   }
-  recordAscentTime(t) {
-    if (!Number.isFinite(t) || t <= 0) {
+
+  recordAscentTime(elapsedSec) {
+    if (!Number.isFinite(elapsedSec) || elapsedSec <= 0) {
       return false;
     }
-    const e = this.data.bestTimeSec;
-    return e === null || t < e
-      ? ((this.data.bestTimeSec = Number(t.toFixed(2))), this._save(), true)
-      : false;
+    const currentBest = this.data.bestTimeSec;
+    if (currentBest === null || elapsedSec < currentBest) {
+      this.data.bestTimeSec = Number(elapsedSec.toFixed(2));
+      this._save();
+      return true;
+    }
+    return false;
   }
 }

@@ -16,6 +16,8 @@
   - Compressed all 11 `public/assets/watercolor/*.png` (4.72 MB) to WebP (**481 KB**, 90.1% reduction)
   - Authored, exported, and verified first 2 real binary `.glb` hero props (`balance_scale.glb` with animated pivot/pan rig + `mantel_clock.glb`) with `heroModelManifest.js` eliminating unshipped 404 fetches
   - Added `staticBatcher.js` merging static workbench meshes & `InkEdges` (**520 → 273 draw calls**, **483 → 224 geometries**), gated `[DBG]` behind `DEV || ?debug=1` with full-frame GPU telemetry, added mobile DPR cap (`1.25x`), and wired CI `npm run budget` gate
-- [ ] **Sprint 4 — Ship Zone 1 Vertical Slice (`v0.5`) & Playtest**
-  - External playtest (3–5 players on desktop + mobile)
-  - Fix top friction issues, tag `v0.5.0`, and decide on Zone 2 greenlight
+- [x] **Sprint 4 — Ship Zone 1 Vertical Slice (`v0.5.0`) & Playtest Readiness**
+  - Audited and fixed desktop/mobile UX friction (`E`-release detach guard, `Escape` handling, toast cleanup on reset, Zone I arrival toast, stale copy removal, de-minified `DemoShell.js` & `SettingsStore.js`)
+  - Added full end-to-end Zone 1 vertical-slice integration test and `SettingsStore` persistence tests (25 total passing Vitest tests)
+  - Authored `docs/PLAYTEST_GUIDE.md`, refreshed `README.md`, bumped to `v0.5.0`, and verified desktop (`1280×720`) + mobile portrait (`390×844`) WebGL QA
+  - Ready for external 3–5 player playtest and Zone 2 greenlight decision

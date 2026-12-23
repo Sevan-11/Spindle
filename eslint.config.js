@@ -14,6 +14,8 @@ export default tseslint.config(
       'src/render/staticBatcher.js',
       'src/spider/SpiderController.js',
       'src/spider/locomotion/**/*.js',
+      'src/state/SettingsStore.js',
+      'src/ui/DemoShell.js',
       'src/ui/debugHud.js',
       'src/world/heroModelManifest.js',
       'src/world/zone1Logic.js',

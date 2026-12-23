@@ -1,52 +1,60 @@
 import { formatRunTime } from './formatTime.js';
+
 const CAMERA_MODE_CAPTIONS = {
   'surface-aligned': 'Aligns smoothly with ledges, walls, and undersides for full 360° crawling.',
   'world-horizon': 'Keeps the workshop upright while climbing vertical or inverted surfaces.',
 };
+
 export class DemoShell {
   constructor({
-    settingsStore: t,
-    audio: e,
-    onAscend: n,
-    onPauseChange: i,
-    onLastCheckpoint: r,
-    onRestartAscent: a,
-    onReturnToTitle: o,
-    onSettingsChange: c,
+    settingsStore,
+    audio,
+    onAscend,
+    onPauseChange,
+    onLastCheckpoint,
+    onRestartAscent,
+    onReturnToTitle,
+    onSettingsChange,
   }) {
-    this.settingsStore = t;
-    this.audio = e;
-    this.onAscend = n;
-    this.onPauseChange = i;
-    this.onLastCheckpoint = r;
-    this.onRestartAscent = a;
-    this.onReturnToTitle = o;
-    this.onSettingsChange = c;
+    this.settingsStore = settingsStore;
+    this.audio = audio;
+    this.onAscend = onAscend;
+    this.onPauseChange = onPauseChange;
+    this.onLastCheckpoint = onLastCheckpoint;
+    this.onRestartAscent = onRestartAscent;
+    this.onReturnToTitle = onReturnToTitle;
+    this.onSettingsChange = onSettingsChange;
+
     this.state = 'TITLE';
     this.activeModal = null;
     this._modalReturnState = 'TITLE';
     this._titleFadeTimer = null;
     this._shareResetTimer = null;
     this._lastShareText = "SPINDLE — I escaped The Clockmaker's Workbench in 00:00.0.";
+
     this._cacheElements();
     this._syncSettingsUI();
     this._bindEvents();
   }
+
   _cacheElements() {
     this.titleOverlay = document.getElementById('title-overlay');
     this.pauseOverlay = document.getElementById('pause-overlay');
     this.settingsOverlay = document.getElementById('settings-overlay');
     this.controlsOverlay = document.getElementById('controls-overlay');
     this.victoryOverlay = document.getElementById('victory-overlay');
+
     this.btnTitleAscend = document.getElementById('btn-title-ascend');
     this.btnTitleControls = document.getElementById('btn-title-controls');
     this.btnTitleSettings = document.getElementById('btn-title-settings');
+
     this.btnPauseResume = document.getElementById('btn-pause-resume');
     this.btnPauseCheckpoint = document.getElementById('btn-pause-checkpoint');
     this.btnPauseRestart = document.getElementById('btn-pause-restart');
     this.btnPauseSettings = document.getElementById('btn-pause-settings');
     this.btnPauseControls = document.getElementById('btn-pause-controls');
     this.btnPauseTitle = document.getElementById('btn-pause-title');
+
     this.optCameraSurface = document.getElementById('opt-camera-surface');
     this.optCameraHorizon = document.getElementById('opt-camera-horizon');
     this.cameraBadgeEl = document.getElementById('setting-camera-badge');
@@ -62,6 +70,7 @@ export class DemoShell {
     this.optTouchLeft = document.getElementById('opt-touch-left');
     this.btnSettingsBack = document.getElementById('btn-settings-back');
     this.btnControlsBack = document.getElementById('btn-controls-back');
+
     this.victoryTimeEl = document.getElementById('victory-stat-time');
     this.victorySilkEl = document.getElementById('victory-stat-silk');
     this.victoryFallsEl = document.getElementById('victory-stat-falls');
@@ -72,6 +81,7 @@ export class DemoShell {
     this.btnVictoryAgain = document.getElementById('btn-victory-again');
     this.btnVictoryTitle = document.getElementById('btn-victory-title');
   }
+
   _bindEvents() {
     this.btnTitleAscend.addEventListener('click', () => {
       if (this.state === 'TITLE') {
@@ -90,6 +100,7 @@ export class DemoShell {
       this.audio.playUiTick();
       this.openModal('SETTINGS', 'TITLE');
     });
+
     this.btnPauseResume.addEventListener('click', () => {
       this.audio.playUiTick();
       this.resumeFromPause();
@@ -123,60 +134,66 @@ export class DemoShell {
         this.onReturnToTitle();
       }
     });
-    const t = (i) => {
+
+    const selectCameraMode = (mode) => {
       this.audio.unlock();
       this.audio.playUiLatch();
-      this.settingsStore.set('cameraMode', i);
+      this.settingsStore.set('cameraMode', mode);
       this._syncSettingsUI();
       if (this.onSettingsChange) {
-        this.onSettingsChange('cameraMode', i);
+        this.onSettingsChange('cameraMode', mode);
       }
     };
-    this.optCameraSurface.addEventListener('click', () => t('surface-aligned'));
-    this.optCameraHorizon.addEventListener('click', () => t('world-horizon'));
+    this.optCameraSurface.addEventListener('click', () => selectCameraMode('surface-aligned'));
+    this.optCameraHorizon.addEventListener('click', () => selectCameraMode('world-horizon'));
+
     this.sliderMaster.addEventListener('input', () => {
-      const i = Number(this.sliderMaster.value);
-      const r = Math.max(0, Math.min(1, i / 100));
-      this.settingsStore.set('masterVolume', r);
-      this._updateSliderVisual(this.sliderMaster, this.valMaster, i);
-      if (r > 0 && this.audio.isMuted) {
+      const pct = Number(this.sliderMaster.value);
+      const level = Math.max(0, Math.min(1, pct / 100));
+      this.settingsStore.set('masterVolume', level);
+      this._updateSliderVisual(this.sliderMaster, this.valMaster, pct);
+      if (level > 0 && this.audio.isMuted) {
         this.audio.setMuted(false);
       }
       if (this.onSettingsChange) {
-        this.onSettingsChange('masterVolume', r);
+        this.onSettingsChange('masterVolume', level);
       }
     });
+
     this.sliderAmbience.addEventListener('input', () => {
-      const i = Number(this.sliderAmbience.value);
-      const r = Math.max(0, Math.min(1, i / 100));
-      this.settingsStore.set('ambienceVolume', r);
-      this._updateSliderVisual(this.sliderAmbience, this.valAmbience, i);
+      const pct = Number(this.sliderAmbience.value);
+      const level = Math.max(0, Math.min(1, pct / 100));
+      this.settingsStore.set('ambienceVolume', level);
+      this._updateSliderVisual(this.sliderAmbience, this.valAmbience, pct);
       if (this.onSettingsChange) {
-        this.onSettingsChange('ambienceVolume', r);
+        this.onSettingsChange('ambienceVolume', level);
       }
     });
-    const e = (i) => {
+
+    const selectGraphicsProfile = (profile) => {
       this.audio.unlock();
       this.audio.playUiLatch();
-      this.settingsStore.set('graphicsProfile', i);
+      this.settingsStore.set('graphicsProfile', profile);
       this._syncSettingsUI();
       if (this.onSettingsChange) {
-        this.onSettingsChange('graphicsProfile', i);
+        this.onSettingsChange('graphicsProfile', profile);
       }
     };
-    this.optGfxHigh.addEventListener('click', () => e('high'));
-    this.optGfxSmooth.addEventListener('click', () => e('smooth'));
-    const n = (i) => {
+    this.optGfxHigh.addEventListener('click', () => selectGraphicsProfile('high'));
+    this.optGfxSmooth.addEventListener('click', () => selectGraphicsProfile('smooth'));
+
+    const selectTouchLayout = (layout) => {
       this.audio.unlock();
       this.audio.playUiLatch();
-      this.settingsStore.set('touchLayout', i);
+      this.settingsStore.set('touchLayout', layout);
       this._syncSettingsUI();
       if (this.onSettingsChange) {
-        this.onSettingsChange('touchLayout', i);
+        this.onSettingsChange('touchLayout', layout);
       }
     };
-    this.optTouchStandard.addEventListener('click', () => n('standard'));
-    this.optTouchLeft.addEventListener('click', () => n('left-handed'));
+    this.optTouchStandard.addEventListener('click', () => selectTouchLayout('standard'));
+    this.optTouchLeft.addEventListener('click', () => selectTouchLayout('left-handed'));
+
     this.btnSettingsBack.addEventListener('click', () => {
       this.audio.playUiTick();
       this.closeModal();
@@ -185,6 +202,7 @@ export class DemoShell {
       this.audio.playUiTick();
       this.closeModal();
     });
+
     this.btnVictoryShare.addEventListener('click', () => {
       this.audio.playUiTick();
       this._shareRun();
@@ -206,38 +224,44 @@ export class DemoShell {
       }
     });
   }
-  _updateSliderVisual(t, e, n) {
-    const i = Math.max(0, Math.min(100, Math.round(n)));
-    t.value = String(i);
-    t.style.setProperty('--slider-pct', `${i}%`);
-    e.textContent = `${i}%`;
+
+  _updateSliderVisual(sliderEl, valueEl, pct) {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    sliderEl.value = String(clamped);
+    sliderEl.style.setProperty('--slider-pct', `${clamped}%`);
+    valueEl.textContent = `${clamped}%`;
   }
+
   _syncSettingsUI() {
-    const t = this.settingsStore.get('cameraMode');
-    const e = t === 'surface-aligned';
-    this.optCameraSurface.classList.toggle('is-active', e);
-    this.optCameraSurface.setAttribute('aria-checked', e ? 'true' : 'false');
-    this.optCameraHorizon.classList.toggle('is-active', !e);
-    this.optCameraHorizon.setAttribute('aria-checked', e ? 'false' : 'true');
-    this.cameraBadgeEl.textContent = e ? '360°' : 'COMFORT';
+    const cameraMode = this.settingsStore.get('cameraMode');
+    const isSurfaceAligned = cameraMode === 'surface-aligned';
+    this.optCameraSurface.classList.toggle('is-active', isSurfaceAligned);
+    this.optCameraSurface.setAttribute('aria-checked', isSurfaceAligned ? 'true' : 'false');
+    this.optCameraHorizon.classList.toggle('is-active', !isSurfaceAligned);
+    this.optCameraHorizon.setAttribute('aria-checked', isSurfaceAligned ? 'false' : 'true');
+    this.cameraBadgeEl.textContent = isSurfaceAligned ? '360°' : 'COMFORT';
     this.cameraCaptionEl.textContent =
-      CAMERA_MODE_CAPTIONS[t] || CAMERA_MODE_CAPTIONS['surface-aligned'];
-    const n = Math.round(this.settingsStore.get('masterVolume') * 100);
-    const i = Math.round(this.settingsStore.get('ambienceVolume') * 100);
-    this._updateSliderVisual(this.sliderMaster, this.valMaster, n);
-    this._updateSliderVisual(this.sliderAmbience, this.valAmbience, i);
-    const a = this.settingsStore.get('graphicsProfile') === 'high';
-    this.optGfxHigh.classList.toggle('is-active', a);
-    this.optGfxHigh.setAttribute('aria-checked', a ? 'true' : 'false');
-    this.optGfxSmooth.classList.toggle('is-active', !a);
-    this.optGfxSmooth.setAttribute('aria-checked', a ? 'false' : 'true');
-    this.gfxCaptionEl.textContent = a ? 'Full Detail' : 'Performance';
-    const c = this.settingsStore.get('touchLayout') === 'standard';
-    this.optTouchStandard.classList.toggle('is-active', c);
-    this.optTouchStandard.setAttribute('aria-checked', c ? 'true' : 'false');
-    this.optTouchLeft.classList.toggle('is-active', !c);
-    this.optTouchLeft.setAttribute('aria-checked', c ? 'false' : 'true');
+      CAMERA_MODE_CAPTIONS[cameraMode] || CAMERA_MODE_CAPTIONS['surface-aligned'];
+
+    const masterPct = Math.round(this.settingsStore.get('masterVolume') * 100);
+    const ambiencePct = Math.round(this.settingsStore.get('ambienceVolume') * 100);
+    this._updateSliderVisual(this.sliderMaster, this.valMaster, masterPct);
+    this._updateSliderVisual(this.sliderAmbience, this.valAmbience, ambiencePct);
+
+    const isHighGfx = this.settingsStore.get('graphicsProfile') === 'high';
+    this.optGfxHigh.classList.toggle('is-active', isHighGfx);
+    this.optGfxHigh.setAttribute('aria-checked', isHighGfx ? 'true' : 'false');
+    this.optGfxSmooth.classList.toggle('is-active', !isHighGfx);
+    this.optGfxSmooth.setAttribute('aria-checked', isHighGfx ? 'false' : 'true');
+    this.gfxCaptionEl.textContent = isHighGfx ? 'Full Detail' : 'Performance';
+
+    const isStandardTouch = this.settingsStore.get('touchLayout') === 'standard';
+    this.optTouchStandard.classList.toggle('is-active', isStandardTouch);
+    this.optTouchStandard.setAttribute('aria-checked', isStandardTouch ? 'true' : 'false');
+    this.optTouchLeft.classList.toggle('is-active', !isStandardTouch);
+    this.optTouchLeft.setAttribute('aria-checked', isStandardTouch ? 'false' : 'true');
   }
+
   beginEntryGlide() {
     if (this._titleFadeTimer) {
       clearTimeout(this._titleFadeTimer);
@@ -261,11 +285,13 @@ export class DemoShell {
       this.onAscend();
     }
   }
+
   completeEntryGlide() {
     if (this.state === 'ENTRY_GLIDE') {
       this.state = 'PLAYING';
     }
   }
+
   handlePauseOrBack() {
     if (this.activeModal) {
       this.audio.playUiTick();
@@ -280,46 +306,48 @@ export class DemoShell {
       this.resumeFromPause();
     }
   }
+
   pauseGame() {
-    if (this.state === 'PLAYING') {
-      this.state = 'PAUSED';
-      this.activeModal = null;
-      this.settingsOverlay.hidden = true;
-      this.controlsOverlay.hidden = true;
-      this.pauseOverlay.hidden = false;
-      this.audio.setPaused(true);
-      if (this.onPauseChange) {
-        this.onPauseChange(true);
-      }
+    if (this.state !== 'PLAYING') return;
+    this.state = 'PAUSED';
+    this.activeModal = null;
+    this.settingsOverlay.hidden = true;
+    this.controlsOverlay.hidden = true;
+    this.pauseOverlay.hidden = false;
+    this.audio.setPaused(true);
+    if (this.onPauseChange) {
+      this.onPauseChange(true);
     }
   }
+
   resumeFromPause() {
-    if (this.state === 'PAUSED') {
-      this.state = 'PLAYING';
-      this.activeModal = null;
-      this.pauseOverlay.hidden = true;
-      this.settingsOverlay.hidden = true;
-      this.controlsOverlay.hidden = true;
-      this.audio.setPaused(false);
-      if (this.onPauseChange) {
-        this.onPauseChange(false);
-      }
+    if (this.state !== 'PAUSED') return;
+    this.state = 'PLAYING';
+    this.activeModal = null;
+    this.pauseOverlay.hidden = true;
+    this.settingsOverlay.hidden = true;
+    this.controlsOverlay.hidden = true;
+    this.audio.setPaused(false);
+    if (this.onPauseChange) {
+      this.onPauseChange(false);
     }
   }
-  openModal(t, e) {
-    this._modalReturnState = e;
-    this.activeModal = t;
-    if (e === 'TITLE') {
+
+  openModal(modalName, returnState) {
+    this._modalReturnState = returnState;
+    this.activeModal = modalName;
+    if (returnState === 'TITLE') {
       this.titleOverlay.hidden = true;
-    } else if (e === 'PAUSED') {
+    } else if (returnState === 'PAUSED') {
       this.pauseOverlay.hidden = true;
     }
-    this.settingsOverlay.hidden = t !== 'SETTINGS';
-    this.controlsOverlay.hidden = t !== 'CONTROLS';
-    if (t === 'SETTINGS') {
+    this.settingsOverlay.hidden = modalName !== 'SETTINGS';
+    this.controlsOverlay.hidden = modalName !== 'CONTROLS';
+    if (modalName === 'SETTINGS') {
       this._syncSettingsUI();
     }
   }
+
   closeModal() {
     this.activeModal = null;
     this.settingsOverlay.hidden = true;
@@ -331,6 +359,7 @@ export class DemoShell {
       this.pauseOverlay.hidden = false;
     }
   }
+
   showTitle() {
     if (this._titleFadeTimer) {
       clearTimeout(this._titleFadeTimer);
@@ -346,6 +375,7 @@ export class DemoShell {
     this.titleOverlay.hidden = false;
     this.audio.setPaused(false);
   }
+
   showVictory({ elapsedSec, echoesCollected = 0, totalEchoes = 3, falls = 0 }) {
     this.state = 'VICTORY';
     this.activeModal = null;
@@ -353,20 +383,23 @@ export class DemoShell {
     this.settingsOverlay.hidden = true;
     this.controlsOverlay.hidden = true;
     this.titleOverlay.hidden = true;
+
     const formatted = formatRunTime(elapsedSec);
     const isBest = this.settingsStore.recordAscentTime(elapsedSec);
-    const flawless = falls === 0;
+    const isFlawless = falls === 0;
     const safeEchoes = Math.max(0, Math.floor(echoesCollected));
     const safeTotal = Math.max(1, Math.floor(totalEchoes));
+
     this.victoryTimeEl.textContent = formatted;
     this.victorySilkEl.textContent = `${safeEchoes} / ${safeTotal}`;
     this.victoryFallsEl.textContent = String(Math.max(0, Math.floor(falls)));
     this.victoryBadgeBest.hidden = !isBest;
-    this.victoryBadgeFlawless.hidden = !flawless;
+    this.victoryBadgeFlawless.hidden = !isFlawless;
     this._lastShareText = `SPINDLE — I escaped The Clockmaker's Workbench (${safeEchoes}/${safeTotal} Echoes) in ${formatted}.`;
     this._resetShareButton();
     this.victoryOverlay.hidden = false;
   }
+
   _resetShareButton() {
     if (this._shareResetTimer) {
       clearTimeout(this._shareResetTimer);
@@ -375,47 +408,48 @@ export class DemoShell {
     this.victoryShareLabel.textContent = 'SHARE RUN';
     this.btnVictoryShare.classList.remove('is-confirmed');
   }
+
   async _shareRun() {
-    const t = this._lastShareText;
-    if (document.body.classList.contains('is-touch') && typeof navigator.share == 'function') {
+    const shareText = this._lastShareText;
+    if (document.body.classList.contains('is-touch') && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: "SPINDLE — The Clockmaker's Workbench",
-          text: t,
+          text: shareText,
         });
         return;
-      } catch (i) {
-        if (i && i.name === 'AbortError') {
-          return;
-        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
       }
     }
-    let n = false;
-    if (navigator.clipboard && typeof navigator.clipboard.writeText == 'function') {
+
+    let copied = false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       try {
-        await navigator.clipboard.writeText(t);
-        n = true;
+        await navigator.clipboard.writeText(shareText);
+        copied = true;
       } catch {
-        n = false;
+        copied = false;
       }
     }
-    if (!n) {
+    if (!copied) {
       try {
-        const i = document.createElement('textarea');
-        i.value = t;
-        i.setAttribute('readonly', '');
-        i.style.position = 'fixed';
-        i.style.opacity = '0';
-        i.style.pointerEvents = 'none';
-        document.body.appendChild(i);
-        i.select();
-        n = document.execCommand('copy');
-        document.body.removeChild(i);
+        const tempInput = document.createElement('textarea');
+        tempInput.value = shareText;
+        tempInput.setAttribute('readonly', '');
+        tempInput.style.position = 'fixed';
+        tempInput.style.opacity = '0';
+        tempInput.style.pointerEvents = 'none';
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(tempInput);
       } catch {
-        n = false;
+        copied = false;
       }
     }
-    this.victoryShareLabel.textContent = n ? 'COPIED TO CLIPBOARD' : 'RUN READY TO SHARE';
+
+    this.victoryShareLabel.textContent = copied ? 'COPIED TO CLIPBOARD' : 'RUN READY TO SHARE';
     this.btnVictoryShare.classList.add('is-confirmed');
     if (this._shareResetTimer) {
       clearTimeout(this._shareResetTimer);

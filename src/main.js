@@ -202,6 +202,15 @@ async function bootstrap() {
       worldToastTimer = null;
     }, durationMs);
   }
+  function hideWorldToast() {
+    if (worldToastTimer) {
+      clearTimeout(worldToastTimer);
+      worldToastTimer = null;
+    }
+    if (worldToastEl) {
+      worldToastEl.classList.add('is-hidden');
+    }
+  }
 
   let runElapsedSec = 0;
   let titleElapsedSec = 0;
@@ -283,6 +292,7 @@ async function bootstrap() {
   };
 
   function resetSession() {
+    hideWorldToast();
     spider.reset();
     applyWorldSpawnForward();
     puzzleSystem.reset();
@@ -478,6 +488,7 @@ async function bootstrap() {
         demoShell.completeEntryGlide();
         hud.setGameplayVisible(true);
         hud.setEnabled(true);
+        showWorldToast('ZONE I', "THE CLOCKMAKER'S WORKBENCH", false, 3000);
       }
     } else if (shellState === 'PLAYING') {
       const rawDt = Math.min(dt, 0.05);
