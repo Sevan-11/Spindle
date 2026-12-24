@@ -29,5 +29,7 @@
 - **Decision:** Require **3 Brass Counterweights** on the Apothecary Balance Scale (`requiredBlocks: 3`, `allowSpiderWeight: false`, with non-overlapping radial pan slots), scatter them across **3 distinct wings** (Sunken Drawer Hoist, Mantel Clock Gear Arch Drop, High Canopy Gooseneck Lamp Drop), fire one mandatory **Story Memory** as each wing's lever activates, add a tactile Pocket Watch chime micro-delight, and tuck **10 sculpted Golden Silk Spools** (`style: 'spool'`) into nooks/crannies across the room (`MASTER WEAVER` Victory badge).
 - **Consequence:** Every player experiences the full story arc, interacts with all major room landmarks using every core traversal verb, and completionists get a genuine 10-spool exploration hunt across every corner of the workbench.
 
-
-
+## ADR-007: Complete 4-Zone Campaign via Lazy ES Chunks, Shared `zoneKit`, and 7/7 Binary Hero GLBs (`v1.0.0`)
+- **Context:** After locking Zone 1 (`v0.6.1`, equalized scale physics, and cinematic *Spider-Man*-style camera), expanding into Zones II–IV risks bloating initial mobile load times and duplicating collision/enclosure/disposal boilerplate.
+- **Decision:** Centralize metadata and dynamic `import()` loaders in `src/world/zoneRegistry.js`; extract reusable builder primitives, airtight enclosure checks, wind updraft volumes, and safe disposal into `src/world/zoneKit.js`; add `clear()` hooks on `CollisionWorld` and `PuzzleSystem` plus tagged cleanup in `applyStorybookAtmosphere()`; ship all remaining 5 Zone 1 `.glb` props (`826.2 KB` total across 7 verified models); and expose a clean Title Zone Selector (`I–IV`), Next Zone progression, Photo Mode (`P`), per-zone ambience, and the Zone IV Great Bell Noon Finale.
+- **Consequence:** Main entry JS chunk actually *shrank* (`298.5 KB → 273.1 KB`) while adding 3 full handcrafted zones totaling just `81.4 KB` of lazy chunks, **12 Story Memories**, and **40 Golden Silk Spools**.

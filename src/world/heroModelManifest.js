@@ -7,6 +7,11 @@
 export const AVAILABLE_HERO_MODELS = new Set([
   'zone1/balance_scale.glb',
   'zone1/mantel_clock.glb',
+  'zone1/pocket_watch.glb',
+  'zone1/gooseneck_lamp.glb',
+  'zone1/teacup_saucer.glb',
+  'zone1/magnifying_glass.glb',
+  'zone1/brass_calipers.glb',
 ]);
 
 export function normalizeHeroModelPath(path) {

@@ -1210,4 +1210,34 @@ export class PuzzleSystem {
       this.onCollect(0, this.collectibles.length);
     }
   }
+
+  /** Removes and disposes every zone-specific puzzle entity while preserving shared reusable resources. */
+  clear() {
+    this._flashTimer = 0;
+    this._flashMesh.visible = false;
+    const keep = new Set([this._flashMesh]);
+    for (let i = this.root.children.length - 1; i >= 0; i--) {
+      const child = this.root.children[i];
+      if (keep.has(child)) continue;
+      child.traverse((node) => {
+        if (node.geometry && node.geometry !== this._collectibleOrbGeo && node.geometry !== this._collectibleHaloGeo && node.geometry !== this._pipGeo) {
+          if (typeof node.geometry.dispose === 'function') node.geometry.dispose();
+        }
+      });
+      this.root.remove(child);
+    }
+    this.blocks.length = 0;
+    this.plates.length = 0;
+    this.levers.length = 0;
+    this.gates.length = 0;
+    this.collectibles.length = 0;
+    this.collectedCount = 0;
+    this._pullMeshes.length = 0;
+    this._baseInteractables.length = 0;
+    this._interactables.length = 0;
+    this._links.length = 0;
+    if (this.onCollect) {
+      this.onCollect(0, 0);
+    }
+  }
 }

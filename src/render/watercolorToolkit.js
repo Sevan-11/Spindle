@@ -796,18 +796,34 @@ export function applyStorybookAtmosphere(scene, renderer, preset = 'golden') {
   scene.background = skyTex;
   scene.fog = new Fog(cfg.fogColor, cfg.fogNear, cfg.fogFar);
 
+  // Remove any previously installed atmosphere skyDome / sun / hemi so zone switches stay spotless
+  for (let i = scene.children.length - 1; i >= 0; i--) {
+    const ch = scene.children[i];
+    if (ch && ch.userData && ch.userData.isStorybookAtmosphere) {
+      if (ch.geometry && typeof ch.geometry.dispose === 'function') ch.geometry.dispose();
+      if (ch.material && typeof ch.material.dispose === 'function') ch.material.dispose();
+      scene.remove(ch);
+    }
+  }
+  if (scene.background && typeof scene.background.dispose === 'function') {
+    scene.background.dispose();
+  }
+
   const skyDome = new Mesh(
     new SphereGeometry(260, 20, 14),
     new MeshBasicMaterial({ map: skyTex, side: BackSide, depthWrite: false, fog: false }),
   );
   skyDome.name = 'StorybookSkyDome';
   skyDome.userData.noCameraOcclude = true;
+  skyDome.userData.isStorybookAtmosphere = true;
   skyDome.renderOrder = -10;
   scene.add(skyDome);
 
   const hemi = new HemisphereLight(cfg.hemiSky, cfg.hemiGround, cfg.hemiIntensity);
+  hemi.userData.isStorybookAtmosphere = true;
   const sun = new DirectionalLight(cfg.sunColor, cfg.sunIntensity);
   sun.position.set(cfg.sunPos[0], cfg.sunPos[1], cfg.sunPos[2]);
+  sun.userData.isStorybookAtmosphere = true;
   scene.add(hemi, sun);
 
   return { sun, hemi, skyDome, preset };

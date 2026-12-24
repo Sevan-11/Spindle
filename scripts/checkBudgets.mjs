@@ -36,11 +36,13 @@ if (indexBytes > BUDGETS.indexHtmlMaxBytes) {
   );
 }
 
-// 2. Verify JS chunk split (three-vendor separated from app chunk)
+// 2. Verify JS chunk split (three-vendor separated from main app chunk + lazy zone chunks)
 const assetFiles = walkFiles(resolve(DIST, 'assets'));
 const jsFiles = assetFiles.filter((file) => extname(file) === '.js');
 const vendorChunk = jsFiles.find((file) => file.includes('three-vendor'));
-const appChunk = jsFiles.find((file) => !file.includes('three-vendor'));
+const nonVendorJs = jsFiles.filter((file) => !file.includes('three-vendor'));
+const appChunk = nonVendorJs.find((file) => /\/index-[^/]+\.js$/.test(file)) || nonVendorJs[0];
+const lazyChunks = nonVendorJs.filter((file) => file !== appChunk);
 
 if (!vendorChunk) {
   failures.push('Expected a separate three-vendor JS chunk in dist/assets/ for browser caching');
@@ -51,8 +53,16 @@ if (!appChunk) {
   const appBytes = statSync(appChunk).size;
   if (appBytes > BUDGETS.appChunkMaxBytes) {
     failures.push(
-      `App JS chunk is ${(appBytes / 1024).toFixed(1)} KB (budget <= ${(BUDGETS.appChunkMaxBytes / 1024).toFixed(0)} KB)`,
+      `Main app JS chunk is ${(appBytes / 1024).toFixed(1)} KB (budget <= ${(BUDGETS.appChunkMaxBytes / 1024).toFixed(0)} KB)`,
     );
+  }
+}
+let lazyTotalBytes = 0;
+for (const chunk of lazyChunks) {
+  const bytes = statSync(chunk).size;
+  lazyTotalBytes += bytes;
+  if (bytes > 160 * 1024) {
+    failures.push(`Lazy chunk ${chunk} is ${(bytes / 1024).toFixed(1)} KB (budget <= 160 KB)`);
   }
 }
 
@@ -73,8 +83,8 @@ if (wcTotalBytes > BUDGETS.watercolorTotalMaxBytes) {
 const modelFiles = walkFiles(resolve(DIST, 'assets', 'models')).filter(
   (file) => extname(file).toLowerCase() === '.glb',
 );
-if (modelFiles.length < 2) {
-  failures.push(`Expected at least 2 hero .glb models in dist/assets/models/, found ${modelFiles.length}`);
+if (modelFiles.length < 7) {
+  failures.push(`Expected all 7 Zone 1 hero .glb models in dist/assets/models/, found ${modelFiles.length}`);
 }
 let modelsTotalBytes = 0;
 for (const glb of modelFiles) {
@@ -97,6 +107,7 @@ console.log('=== SPINDLE Asset & Bundle Budget Report ===');
 console.log(`index.html:          ${(indexBytes / 1024).toFixed(2)} KB (max 50 KB)`);
 console.log(`three-vendor chunk:  ${vendorKb} KB (cached separately)`);
 console.log(`app JS chunk:        ${appKb} KB (max 400 KB)`);
+console.log(`lazy zone chunks:    ${(lazyTotalBytes / 1024).toFixed(1)} KB across ${lazyChunks.length} chunk(s)`);
 console.log(`watercolor WebPs:    ${(wcTotalBytes / 1024).toFixed(1)} KB across ${wcFiles.length} files (max 1200 KB)`);
 console.log(`hero GLB models:     ${(modelsTotalBytes / 1024).toFixed(1)} KB across ${modelFiles.length} files (max 1024 KB)`);
 
@@ -105,4 +116,4 @@ if (failures.length > 0) {
   for (const msg of failures) console.error(` - ${msg}`);
   process.exit(1);
 }
-console.log('All Sprint 3 asset & chunk budgets PASSED.');
+console.log('All SPINDLE v1.0 asset & chunk budgets PASSED.');

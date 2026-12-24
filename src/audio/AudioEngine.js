@@ -819,4 +819,77 @@ export class AudioEngine {
       o.stop(e + 1.12);
     }
   }
+
+  /** Smoothly retunes background wind/drone texture for each of the 4 campaign zones. */
+  setZoneAmbience(zoneId) {
+    if (!this.ctx || !this.windGain || !this.humOscA || !this.humOscB) return;
+    const t = this.ctx.currentTime;
+    const profiles = {
+      zone1_workbench: { wind: 0.022, humA: 55, humB: 82.4 },
+      zone2_garden: { wind: 0.048, humA: 65.4, humB: 98.0 },
+      zone3_windmill: { wind: 0.072, humA: 49.0, humB: 73.4 },
+      zone4_clocktower: { wind: 0.038, humA: 43.65, humB: 65.4 },
+    };
+    const p = profiles[zoneId] || profiles.zone1_workbench;
+    this.windGain.gain.setTargetAtTime(p.wind, t, 0.35);
+    this.humOscA.frequency.setTargetAtTime(p.humA, t, 0.45);
+    this.humOscB.frequency.setTargetAtTime(p.humB, t, 0.45);
+  }
+
+  /** Gentle shimmering metallic chime for Garden wind chimes and Clock Tower rings. */
+  playWindChime(pitchMult = 1) {
+    if (!this._canPlay()) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const notes = [880, 1174.66, 1396.91, 1760];
+    const base = notes[Math.floor(Math.random() * notes.length)] * pitchMult;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(base, now);
+    const over = ctx.createOscillator();
+    over.type = 'triangle';
+    over.frequency.setValueAtTime(base * 2.756, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(1e-4, now);
+    gain.gain.linearRampToValueAtTime(0.06, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(1e-4, now + 1.5);
+    osc.connect(gain);
+    over.connect(gain);
+    gain.connect(this.sfxGain);
+    gain.connect(this.reverbSend);
+    osc.start(now);
+    over.start(now);
+    osc.stop(now + 1.55);
+    over.stop(now + 1.1);
+  }
+
+  /** Triumphant multi-toll Great Bell carillon fanfare for the Zone IV Noon Finale. */
+  playNoonFinale() {
+    if (!this._canPlay()) return;
+    this.playSummitBell();
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const fanfare = [
+      { time: 0.45, freq: 293.66, dur: 2.2, vol: 0.12 },
+      { time: 0.85, freq: 369.99, dur: 2.3, vol: 0.12 },
+      { time: 1.25, freq: 440.0, dur: 2.6, vol: 0.14 },
+      { time: 1.75, freq: 587.33, dur: 3.4, vol: 0.16 },
+      { time: 1.75, freq: 293.66, dur: 3.4, vol: 0.11 },
+    ];
+    for (const n of fanfare) {
+      const start = now + n.time;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, start);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(1e-4, start);
+      gain.gain.linearRampToValueAtTime(n.vol, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(1e-4, start + n.dur);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      gain.connect(this.reverbSend);
+      osc.start(start);
+      osc.stop(start + n.dur + 0.06);
+    }
+  }
 }

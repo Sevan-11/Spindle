@@ -13,15 +13,15 @@
     <meta name="apple-mobile-web-app-title" content="SPINDLE" />
     <meta
       name="description"
-      content="SPINDLE — Explore a sunlit watercolor Clockmaker's Workbench as a tiny jumping spider. Weave silk, solve mechanical puzzles, collect Memory Echoes, and unlock the casement window."
+      content="SPINDLE — A 4-zone 3D watercolor macro-world adventure. Climb from the Clockmaker's Workbench through the Garden Trellis and Valley Windmill to restore the Frozen Clock Tower."
     />
-    <meta property="og:title" content="SPINDLE — The Clockmaker's Workbench" />
+    <meta property="og:title" content="SPINDLE — The Clockmaker's Journey" />
     <meta
       property="og:description"
-      content="A 3D watercolor macro-world adventure. Scuttle 360°, web-swing across brass instruments, tip the apothecary scale, and escape beyond the casement window."
+      content="Scuttle 360°, web-swing across brass clockwork, ride windmill updrafts, uncover 12 memories, gather 40 Golden Silk Spools, and strike noon."
     />
     <meta property="og:type" content="website" />
-    <title>SPINDLE — The Clockmaker's Workbench</title>
+    <title>SPINDLE — The Clockmaker's Journey</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -163,8 +163,15 @@
         <span><kbd>E</kbd> Swing &middot; Zip &middot; Pull</span>
         <span><kbd>Q</kbd> Focus</span>
         <span><kbd>X</kbd> Cut</span>
+        <span><kbd>P</kbd> Photo</span>
         <span><kbd>Esc</kbd> Pause</span>
       </aside>
+
+      <!-- Minimal Photo Mode Exit Pill (shown only while Photo Mode is active) -->
+      <button id="photo-mode-exit" class="photo-mode-pill" type="button" hidden>
+        <span class="photo-mode-pill__dot" aria-hidden="true"></span>
+        <span>PHOTO MODE &middot; DRAG TO ORBIT &middot; EXIT</span>
+      </button>
 
       <!-- ================================================================
            1. LIVE 3D TITLE SCREEN (VICTORIAN HOROLOGY & SILK)
@@ -216,7 +223,6 @@
                 <line x1="90" y1="40" x2="90" y2="118" stroke="url(#silkThread)" stroke-width="1.1" />
                 <!-- Minimal geometric jumping spider silhouette suspended on silk -->
                 <g transform="translate(90, 74)">
-                  <!-- 8 articulated geometric legs -->
                   <path d="M -5 -4 L -15 -14 L -23 -8" stroke="url(#brassStroke)" stroke-width="1.35" stroke-linecap="square" />
                   <path d="M -6 -1 L -19 -5 L -26 4" stroke="url(#brassStroke)" stroke-width="1.35" stroke-linecap="square" />
                   <path d="M -6 3 L -18 8 L -23 18" stroke="url(#brassStroke)" stroke-width="1.25" stroke-linecap="square" />
@@ -225,10 +231,8 @@
                   <path d="M 6 -1 L 19 -5 L 26 4" stroke="url(#brassStroke)" stroke-width="1.35" stroke-linecap="square" />
                   <path d="M 6 3 L 18 8 L 23 18" stroke="url(#brassStroke)" stroke-width="1.25" stroke-linecap="square" />
                   <path d="M 4 6 L 12 16 L 14 25" stroke="url(#brassStroke)" stroke-width="1.15" stroke-linecap="square" />
-                  <!-- Faceted abdomen & prosoma -->
                   <polygon points="0,-13 5.2,-7.5 3.6,-1 0,1 -3.6,-1 -5.2,-7.5" fill="#121824" stroke="url(#brassStroke)" stroke-width="1.3" />
                   <polygon points="0,1 6.4,6 4.4,14 0,18 -4.4,14 -6.4,6" fill="#0d131d" stroke="url(#brassStroke)" stroke-width="1.3" />
-                  <!-- Subtle emerald glint eyes -->
                   <circle cx="-1.9" cy="-8.2" r="1.05" fill="#2ee59d" />
                   <circle cx="1.9" cy="-8.2" r="1.05" fill="#2ee59d" />
                 </g>
@@ -243,7 +247,27 @@
               <span class="silk-divider__line"></span>
             </div>
 
-            <p class="title-subtitle">Weave silk. Follow the echoes. Find the Clockmaker.</p>
+            <p class="title-subtitle">Weave silk. Follow the echoes. Restore the noon bell.</p>
+          </div>
+
+          <!-- Compact 4-Zone Horology Selector -->
+          <div id="zone-select-strip" class="zone-select-strip" role="group" aria-label="Select Zone">
+            <button class="zone-chip is-selected" data-zone-id="zone1_workbench" type="button">
+              <span class="zone-chip__num">I</span>
+              <span class="zone-chip__name">WORKBENCH</span>
+            </button>
+            <button class="zone-chip" data-zone-id="zone2_garden" type="button">
+              <span class="zone-chip__num">II</span>
+              <span class="zone-chip__name">GARDEN</span>
+            </button>
+            <button class="zone-chip" data-zone-id="zone3_windmill" type="button">
+              <span class="zone-chip__num">III</span>
+              <span class="zone-chip__name">WINDMILL</span>
+            </button>
+            <button class="zone-chip" data-zone-id="zone4_clocktower" type="button">
+              <span class="zone-chip__num">IV</span>
+              <span class="zone-chip__name">TOWER</span>
+            </button>
           </div>
 
           <nav class="title-actions" aria-label="Main Menu">
@@ -258,7 +282,7 @@
             </button>
           </nav>
 
-          <footer class="title-footer">THE CLOCKMAKER&rsquo;S WORKBENCH &bull; ZONE I &bull; v0.6</footer>
+          <footer id="title-footer-text" class="title-footer">FOUR ZONES &bull; 12 MEMORIES &bull; 40 SPOOLS &bull; v1.0</footer>
         </div>
       </section>
 
@@ -282,7 +306,7 @@
           </svg>
 
           <header class="plate-header">
-            <span class="plate-kicker">ESCAPEMENT HALTED</span>
+            <span id="pause-kicker" class="plate-kicker">ESCAPEMENT HALTED</span>
             <h2 id="pause-heading" class="plate-title">PAUSED</h2>
             <div class="silk-divider silk-divider--compact" aria-hidden="true">
               <span class="silk-divider__line"></span>
@@ -299,7 +323,10 @@
               <span class="horology-btn__text">LAST CHECKPOINT</span>
             </button>
             <button id="btn-pause-restart" class="horology-btn horology-btn--secondary" type="button">
-              <span class="horology-btn__text">RESTART WORKBENCH</span>
+              <span id="btn-pause-restart-label" class="horology-btn__text">RESTART ZONE</span>
+            </button>
+            <button id="btn-pause-photo" class="horology-btn horology-btn--ghost" type="button">
+              <span class="horology-btn__text">PHOTO MODE</span>
             </button>
             <div class="plate-pair">
               <button id="btn-pause-settings" class="horology-btn horology-btn--ghost" type="button">
@@ -626,12 +653,12 @@
               <line x1="48" y1="82" x2="48" y2="90" stroke="#c8a45d" stroke-width="1.1" />
               <line x1="6" y1="48" x2="14" y2="48" stroke="#c8a45d" stroke-width="1.1" />
               <line x1="82" y1="48" x2="90" y2="48" stroke="#c8a45d" stroke-width="1.1" />
-              <text x="48" y="55" text-anchor="middle" fill="#f3dfb0" font-family="Cinzel, Georgia, serif" font-size="22" font-weight="700" letter-spacing="2">I</text>
+              <text id="victory-crest-numeral" x="48" y="55" text-anchor="middle" fill="#f3dfb0" font-family="Cinzel, Georgia, serif" font-size="22" font-weight="700" letter-spacing="2">I</text>
             </svg>
           </div>
 
           <header class="plate-header plate-header--victory">
-            <span class="plate-kicker">ZONE 1 COMPLETE &bull; THE WORKBENCH</span>
+            <span id="victory-kicker" class="plate-kicker">ZONE I COMPLETE &bull; THE WORKBENCH</span>
             <h2 id="victory-heading" class="plate-title plate-title--victory">BEYOND THE CASEMENT</h2>
             <div class="silk-divider silk-divider--compact" aria-hidden="true">
               <span class="silk-divider__line"></span>
@@ -641,7 +668,7 @@
           </header>
 
           <!-- Clean 3-Column Horology Stat Bar -->
-          <div class="victory-stats" aria-label="Zone 1 Summary">
+          <div class="victory-stats" aria-label="Zone Summary">
             <div class="victory-stat">
               <span class="victory-stat__label">TIME</span>
               <span id="victory-stat-time" class="victory-stat__value">00:00.0</span>
@@ -659,12 +686,22 @@
             </div>
           </div>
 
+          <!-- Full-Campaign Rollup Row (revealed on Zone IV Finale) -->
+          <div id="victory-campaign-row" class="victory-campaign-row" hidden>
+            <span id="victory-campaign-spools">TOTAL SPOOLS: 0 / 40</span>
+            <span aria-hidden="true">&bull;</span>
+            <span id="victory-campaign-memories">MEMORIES: 0 / 12</span>
+          </div>
+
           <div class="victory-actions">
+            <button id="btn-victory-next" class="horology-btn horology-btn--primary" type="button" hidden>
+              <span id="victory-next-label" class="horology-btn__text">NEXT ZONE</span>
+            </button>
+            <button id="btn-victory-again" class="horology-btn horology-btn--secondary" type="button">
+              <span class="horology-btn__text">REPLAY ZONE</span>
+            </button>
             <button id="btn-victory-share" class="horology-btn horology-btn--secondary" type="button">
               <span id="victory-share-label" class="horology-btn__text">SHARE RUN</span>
-            </button>
-            <button id="btn-victory-again" class="horology-btn horology-btn--primary" type="button">
-              <span class="horology-btn__text">EXPLORE AGAIN</span>
             </button>
             <button id="btn-victory-title" class="horology-btn horology-btn--subtle" type="button">
               <span class="horology-btn__text">TITLE SCREEN</span>

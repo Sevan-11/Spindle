@@ -436,6 +436,393 @@ function buildMantelClockModel() {
   return root;
 }
 
+/**
+ * Hero Asset 3: `zone1/pocket_watch.glb`
+ * Turned beveled brass hunter case, cream Roman-tick dial with hands, winding crown + bow, and open hinged lid.
+ */
+function buildPocketWatchModel() {
+  const mat = makePalette();
+  const dialMat = new MeshStandardMaterial({
+    name: 'WatchDialCream',
+    color: 0xf4ead3,
+    roughness: 0.56,
+    metalness: 0.04,
+  });
+  const root = new Group();
+  root.name = 'HeroPocketWatch';
+
+  const body = lathe(
+    [
+      [0.0, 0.0],
+      [1.34, 0.0],
+      [1.52, 0.14],
+      [1.56, 0.3],
+      [1.48, 0.46],
+      [1.36, 0.46],
+      [1.32, 0.38],
+      [0.0, 0.38],
+    ],
+    mat.agedBrass,
+    24,
+  );
+  const dial = new Mesh(new CylinderGeometry(1.3, 1.3, 0.05, 24), dialMat);
+  dial.position.y = 0.4;
+  root.add(body, dial);
+
+  // 12 Roman tick marks & frozen clock hands (11:59)
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const tick = new Mesh(
+      new BoxGeometry(i % 3 === 0 ? 0.09 : 0.05, 0.03, i % 3 === 0 ? 0.22 : 0.14),
+      mat.darkIron,
+    );
+    tick.position.set(Math.sin(a) * 1.04, 0.435, -Math.cos(a) * 1.04);
+    tick.rotation.y = -a;
+    root.add(tick);
+  }
+  const hourHand = new Mesh(new BoxGeometry(0.08, 0.03, 0.62), mat.darkIron);
+  hourHand.position.set(-0.04, 0.45, -0.28);
+  hourHand.rotation.y = 0.14;
+  const minHand = new Mesh(new BoxGeometry(0.05, 0.03, 0.88), mat.darkIron);
+  minHand.position.set(0.03, 0.46, -0.4);
+  minHand.rotation.y = -0.07;
+  const pinCap = new Mesh(new CylinderGeometry(0.09, 0.1, 0.07, 10), mat.burnishedBrass);
+  pinCap.position.y = 0.46;
+  root.add(hourHand, minHand, pinCap);
+
+  // Winding crown & bow loop on +X edge
+  const neck = new Mesh(new CylinderGeometry(0.18, 0.22, 0.36, 12), mat.agedBrass);
+  neck.rotation.z = Math.PI * 0.5;
+  neck.position.set(1.66, 0.26, 0);
+  const crown = new Mesh(new CylinderGeometry(0.28, 0.28, 0.22, 14), mat.burnishedBrass);
+  crown.rotation.z = Math.PI * 0.5;
+  crown.position.set(1.88, 0.26, 0);
+  const bow = new Mesh(new TorusGeometry(0.42, 0.072, 8, 18), mat.burnishedBrass);
+  bow.rotation.x = Math.PI * 0.5;
+  bow.position.set(2.14, 0.26, 0);
+  root.add(neck, crown, bow);
+
+  // Hinged open brass dome lid on -Z edge
+  const lidPivot = new Group();
+  lidPivot.position.set(0, 0.44, -1.48);
+  lidPivot.rotation.x = -1.24;
+  const lidDome = lathe(
+    [
+      [0.0, 0.22],
+      [0.85, 0.19],
+      [1.34, 0.1],
+      [1.5, 0.02],
+      [1.46, 0.0],
+      [0.0, 0.0],
+    ],
+    mat.agedBrass,
+    22,
+  );
+  lidDome.position.set(0, 0, 1.48);
+  lidPivot.add(lidDome);
+  root.add(lidPivot);
+
+  return root;
+}
+
+/**
+ * Hero Asset 4: `zone1/gooseneck_lamp.glb`
+ * Weighted iron base, graceful S-curve brass neck, fluted vent cap, double-walled shade,
+ * glowing cream-enamel inner reflector dome, and turned Edison socket cup.
+ */
+function buildGooseneckLampModel() {
+  const mat = makePalette();
+  const enamelMat = new MeshStandardMaterial({
+    name: 'LampInnerEnamel',
+    color: 0xfff2d2,
+    emissive: 0xffc96e,
+    emissiveIntensity: 0.45,
+    roughness: 0.4,
+    metalness: 0.04,
+    side: DoubleSide,
+  });
+  const root = new Group();
+  root.name = 'HeroGooseneckLamp';
+
+  const base = lathe(
+    [
+      [0.0, 0.0],
+      [2.25, 0.0],
+      [2.18, 0.28],
+      [1.92, 0.48],
+      [1.75, 0.72],
+      [0.75, 0.88],
+      [0.42, 1.1],
+      [0.0, 1.1],
+    ],
+    mat.darkIron,
+    22,
+  );
+  const brassCollar = new Mesh(new TorusGeometry(1.78, 0.09, 8, 22), mat.burnishedBrass);
+  brassCollar.rotation.x = Math.PI * 0.5;
+  brassCollar.position.y = 0.68;
+
+  const neckCurve = new CatmullRomCurve3([
+    new Vector3(0, 0.95, 0),
+    new Vector3(0.05, 5.8, -0.15),
+    new Vector3(0.25, 11.4, 0.1),
+    new Vector3(0.95, 15.65, 1.25),
+    new Vector3(1.85, 17.25, 2.55),
+    new Vector3(2.3, 17.0, 3.4),
+  ]);
+  const neck = new Mesh(new TubeGeometry(neckCurve, 30, 0.27, 10, false), mat.agedBrass);
+
+  const shadeGroup = new Group();
+  shadeGroup.position.set(2.3, 15.05, 3.4);
+
+  const ventCap = lathe(
+    [
+      [0.0, 2.34],
+      [0.34, 2.32],
+      [0.42, 2.2],
+      [0.64, 2.08],
+      [0.72, 1.9],
+      [0.0, 1.9],
+    ],
+    mat.agedBrass,
+    18,
+  );
+  const ventBand = new Mesh(new CylinderGeometry(0.66, 0.69, 0.14, 16), mat.darkIron);
+  ventBand.position.y = 1.98;
+  const knuckleRing = new Mesh(new TorusGeometry(0.36, 0.06, 8, 16), mat.darkIron);
+  knuckleRing.rotation.x = Math.PI * 0.5;
+  knuckleRing.position.y = 2.24;
+
+  const outerShade = lathe(
+    [
+      [0.0, 1.96],
+      [0.68, 1.94],
+      [1.36, 1.76],
+      [1.92, 1.44],
+      [2.44, 0.96],
+      [2.88, 0.42],
+      [3.12, 0.04],
+      [3.04, 0.0],
+      [2.96, 0.04],
+    ],
+    mat.agedBrass,
+    24,
+  );
+  const innerEnamel = lathe(
+    [
+      [0.0, 1.84],
+      [0.62, 1.82],
+      [1.28, 1.66],
+      [1.84, 1.35],
+      [2.36, 0.9],
+      [2.8, 0.38],
+      [2.98, 0.04],
+    ],
+    enamelMat,
+    24,
+  );
+  const rimBead = new Mesh(new TorusGeometry(3.06, 0.09, 8, 24), mat.burnishedBrass);
+  rimBead.rotation.x = Math.PI * 0.5;
+  rimBead.position.y = 0.04;
+  const waistBead = new Mesh(new TorusGeometry(1.94, 0.048, 8, 22), mat.darkIron);
+  waistBead.rotation.x = Math.PI * 0.5;
+  waistBead.position.y = 1.42;
+
+  const socketCup = lathe(
+    [
+      [0.0, 1.84],
+      [0.44, 1.84],
+      [0.48, 1.62],
+      [0.42, 1.36],
+      [0.46, 1.12],
+      [0.38, 0.96],
+      [0.0, 0.96],
+    ],
+    mat.agedBrass,
+    16,
+  );
+  const socketRing = new Mesh(new TorusGeometry(0.45, 0.04, 8, 16), mat.darkIron);
+  socketRing.rotation.x = Math.PI * 0.5;
+  socketRing.position.y = 1.12;
+
+  shadeGroup.add(ventCap, ventBand, knuckleRing, outerShade, innerEnamel, rimBead, waistBead, socketCup, socketRing);
+  root.add(base, brassCollar, neck, shadeGroup);
+  return root;
+}
+
+/**
+ * Hero Asset 5: `zone1/teacup_saucer.glb`
+ * Fluted cream porcelain cup with cobalt blue & gold rim bands, curved handle, saucer, and amber tea pool.
+ */
+function buildTeacupSaucerModel() {
+  const mat = makePalette();
+  const porcelain = new MeshStandardMaterial({
+    name: 'PorcelainCream',
+    color: 0xf4eee2,
+    roughness: 0.24,
+    metalness: 0.04,
+  });
+  const cobalt = new MeshStandardMaterial({
+    name: 'PorcelainCobalt',
+    color: 0x365b8c,
+    roughness: 0.28,
+    metalness: 0.06,
+  });
+  const teaMat = new MeshStandardMaterial({
+    name: 'ColdAmberTea',
+    color: 0x5c361a,
+    roughness: 0.14,
+    metalness: 0.1,
+  });
+
+  const root = new Group();
+  root.name = 'HeroTeacupSaucer';
+
+  const saucer = lathe(
+    [
+      [0.0, 0.0],
+      [1.45, 0.0],
+      [1.62, 0.08],
+      [2.15, 0.24],
+      [2.52, 0.44],
+      [2.44, 0.48],
+      [2.05, 0.3],
+      [1.3, 0.14],
+      [0.0, 0.14],
+    ],
+    porcelain,
+    24,
+  );
+  const saucerStripe = new Mesh(new TorusGeometry(2.44, 0.032, 6, 24), cobalt);
+  saucerStripe.rotation.x = Math.PI * 0.5;
+  saucerStripe.position.y = 0.45;
+
+  const cup = lathe(
+    [
+      [0.0, 0.15],
+      [0.95, 0.15],
+      [1.05, 0.32],
+      [1.24, 0.85],
+      [1.56, 1.75],
+      [1.72, 2.55],
+      [1.76, 2.8],
+      [1.64, 2.84],
+      [1.56, 2.52],
+      [1.36, 1.55],
+      [0.95, 0.48],
+      [0.0, 0.42],
+    ],
+    porcelain,
+    24,
+  );
+  const cupRimBlue = new Mesh(new TorusGeometry(1.7, 0.038, 6, 24), cobalt);
+  cupRimBlue.rotation.x = Math.PI * 0.5;
+  cupRimBlue.position.y = 2.79;
+  const cupGoldBand = new Mesh(new TorusGeometry(1.66, 0.025, 6, 24), mat.burnishedBrass);
+  cupGoldBand.rotation.x = Math.PI * 0.5;
+  cupGoldBand.position.y = 2.66;
+
+  const handleCurve = new CatmullRomCurve3([
+    new Vector3(-1.46, 2.34, 0),
+    new Vector3(-2.12, 2.48, 0),
+    new Vector3(-2.34, 1.92, 0),
+    new Vector3(-2.06, 1.24, 0),
+    new Vector3(-1.28, 0.84, 0),
+  ]);
+  const handle = new Mesh(new TubeGeometry(handleCurve, 20, 0.135, 10, false), porcelain);
+  const tea = new Mesh(new CylinderGeometry(1.48, 1.46, 0.06, 20), teaMat);
+  tea.position.y = 2.38;
+
+  root.add(saucer, saucerStripe, cup, cupRimBlue, cupGoldBand, handle, tea);
+  return root;
+}
+
+/**
+ * Hero Asset 6: `zone1/magnifying_glass.glb`
+ * Turned brass pedestal stand, gimbal bezel ring, dark-iron inner rim, and crystal-clear glass lens.
+ */
+function buildMagnifyingGlassModel() {
+  const mat = makePalette();
+  const lensMat = new MeshStandardMaterial({
+    name: 'MagnifierLensGlass',
+    color: 0xeef9ff,
+    roughness: 0.04,
+    metalness: 0.18,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: DoubleSide,
+  });
+
+  const root = new Group();
+  root.name = 'HeroMagnifyingGlass';
+
+  const base = lathe(
+    [
+      [0.0, 0.0],
+      [1.3, 0.0],
+      [1.24, 0.18],
+      [0.98, 0.34],
+      [0.52, 0.44],
+      [0.24, 0.62],
+      [0.18, 3.15],
+      [0.32, 3.28],
+      [0.0, 3.35],
+    ],
+    mat.agedBrass,
+    20,
+  );
+
+  const lensGroup = new Group();
+  lensGroup.position.set(0, 4.95, 0);
+  lensGroup.rotation.y = Math.PI * 0.5;
+  lensGroup.rotation.x = 0.24;
+
+  const bezel = new Mesh(new TorusGeometry(1.74, 0.17, 10, 26), mat.agedBrass);
+  const innerRim = new Mesh(new TorusGeometry(1.58, 0.045, 8, 26), mat.darkIron);
+  const lens = new Mesh(new CylinderGeometry(1.58, 1.58, 0.06, 22), lensMat);
+  lens.rotation.x = Math.PI * 0.5;
+  const screwL = new Mesh(new CylinderGeometry(0.08, 0.08, 0.14, 8), mat.burnishedBrass);
+  screwL.position.set(0, -1.78, 0);
+  lensGroup.add(bezel, innerRim, lens, screwL);
+
+  root.add(base, lensGroup);
+  return root;
+}
+
+/**
+ * Hero Asset 7: `zone1/brass_calipers.glb`
+ * Curved bow caliper legs with dark-iron hinge plate, brass pivot rivet, and wall-hang ring.
+ */
+function buildBrassCalipersModel() {
+  const mat = makePalette();
+  const root = new Group();
+  root.name = 'HeroBrassCalipers';
+  const yOff = 2.35;
+
+  for (const s of [-1, 1]) {
+    const legCurve = new CatmullRomCurve3([
+      new Vector3(0, 2.55 + yOff, 0),
+      new Vector3(s * 0.55, 1.85 + yOff, 0.04),
+      new Vector3(s * 1.42, 0.55 + yOff, 0.06),
+      new Vector3(s * 1.18, -1.05 + yOff, 0.05),
+      new Vector3(s * 0.34, -2.35 + yOff, 0.03),
+    ]);
+    const leg = new Mesh(new TubeGeometry(legCurve, 20, 0.13, 10, false), mat.agedBrass);
+    root.add(leg);
+  }
+  const hinge = new Mesh(new CylinderGeometry(0.42, 0.42, 0.28, 14), mat.darkIron);
+  hinge.rotation.x = Math.PI * 0.5;
+  hinge.position.set(0, 2.55 + yOff, 0.04);
+  const rivet = new Mesh(new CylinderGeometry(0.18, 0.18, 0.36, 12), mat.burnishedBrass);
+  rivet.rotation.x = Math.PI * 0.5;
+  rivet.position.set(0, 2.55 + yOff, 0.05);
+  const hangLoop = new Mesh(new TorusGeometry(0.32, 0.065, 8, 16), mat.burnishedBrass);
+  hangLoop.position.set(0, 3.02 + yOff, 0.04);
+  root.add(hinge, rivet, hangLoop);
+  return root;
+}
+
 async function exportGlb(object, outPath) {
   const exporter = new GLTFExporter();
   const arrayBuffer = await new Promise((resolvePromise, rejectPromise) => {
@@ -453,10 +840,22 @@ async function exportGlb(object, outPath) {
 
 async function main() {
   mkdirSync(OUT_DIR, { recursive: true });
-  const scaleBytes = await exportGlb(buildBalanceScaleModel(), resolve(OUT_DIR, 'balance_scale.glb'));
-  const clockBytes = await exportGlb(buildMantelClockModel(), resolve(OUT_DIR, 'mantel_clock.glb'));
-  console.log(`balance_scale.glb: ${(scaleBytes / 1024).toFixed(1)} KB`);
-  console.log(`mantel_clock.glb:  ${(clockBytes / 1024).toFixed(1)} KB`);
+  const assets = [
+    ['balance_scale.glb', buildBalanceScaleModel],
+    ['mantel_clock.glb', buildMantelClockModel],
+    ['pocket_watch.glb', buildPocketWatchModel],
+    ['gooseneck_lamp.glb', buildGooseneckLampModel],
+    ['teacup_saucer.glb', buildTeacupSaucerModel],
+    ['magnifying_glass.glb', buildMagnifyingGlassModel],
+    ['brass_calipers.glb', buildBrassCalipersModel],
+  ];
+  let totalBytes = 0;
+  for (const [filename, builder] of assets) {
+    const size = await exportGlb(builder(), resolve(OUT_DIR, filename));
+    totalBytes += size;
+    console.log(`${filename.padEnd(22)} ${(size / 1024).toFixed(1)} KB`);
+  }
+  console.log(`TOTAL:                 ${(totalBytes / 1024).toFixed(1)} KB`);
 }
 
 main().catch((err) => {

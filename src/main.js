@@ -24,6 +24,7 @@ import { SPAWN_POSITION } from './config/constants.js';
 import { ImpactParticles } from './fx/ImpactParticles.js';
 import { CollisionWorld } from './physics/CollisionWorld.js';
 import { createMaterialPalette } from './render/materials.js';
+import { getStorybookMaterials } from './render/watercolorToolkit.js';
 import { FocusPounce } from './spider/FocusPounce.js';
 import { HeroSpindle } from './spider/HeroSpindle.js';
 import { SpiderController } from './spider/SpiderController.js';
@@ -32,11 +33,18 @@ import { DemoShell } from './ui/DemoShell.js';
 import { Hud } from './ui/Hud.js';
 import { createDebugHud } from './ui/debugHud.js';
 import { PuzzleSystem } from './world/PuzzleSystem.js';
-import { buildZone1Workbench } from './world/zone1Workbench.js';
+import { disposeWorldRoot } from './world/zoneKit.js';
+import {
+  CAMPAIGN_TOTAL_MEMORIES,
+  CAMPAIGN_TOTAL_SPOOLS,
+  getZoneMeta,
+  resolveInitialZoneFromQuery,
+} from './world/zoneRegistry.js';
 
 const params = new URLSearchParams(window.location.search);
 const DEBUG_MODE = import.meta.env.DEV || params.get('debug') === '1';
-const ACTIVE_SCENE = import.meta.env.DEV && params.get('gym') === '1' ? 'gym' : 'workbench';
+const INITIAL_IS_GYM = import.meta.env.DEV && params.get('gym') === '1';
+const INITIAL_ZONE_ID = resolveInitialZoneFromQuery(window.location.search);
 
 function isCompactMobileViewport() {
   const coarsePointer =
@@ -44,12 +52,13 @@ function isCompactMobileViewport() {
   return coarsePointer || Math.min(window.innerWidth, window.innerHeight) <= 768;
 }
 
-async function loadWorld(scene, collisionWorld, puzzleSystem, renderer) {
-  if (import.meta.env.DEV && params.get('gym') === '1') {
+async function loadWorld(zoneId, scene, collisionWorld, puzzleSystem, renderer) {
+  if (INITIAL_IS_GYM) {
     const { buildMechanicsGym } = await import('./world/mechanicsGym.js');
     return buildMechanicsGym(scene, collisionWorld, puzzleSystem);
   }
-  return buildZone1Workbench(scene, collisionWorld, puzzleSystem, renderer);
+  const meta = getZoneMeta(zoneId);
+  return meta.load(scene, collisionWorld, puzzleSystem, renderer);
 }
 
 async function bootstrap() {
@@ -112,7 +121,9 @@ async function bootstrap() {
   const palette = createMaterialPalette();
   const collisionWorld = new CollisionWorld();
   const puzzleSystem = new PuzzleSystem(scene, collisionWorld);
-  const world = await loadWorld(scene, collisionWorld, puzzleSystem, renderer);
+  let activeZoneId = INITIAL_ZONE_ID;
+  let activeZoneMeta = getZoneMeta(activeZoneId);
+  let world = await loadWorld(activeZoneId, scene, collisionWorld, puzzleSystem, renderer);
 
   if (world && world.spawnPoint) {
     SPAWN_POSITION.copy(world.spawnPoint);
@@ -269,6 +280,7 @@ async function bootstrap() {
 
   hud.setMutedState(audio.isMuted);
   hud.setTouchLayout(settingsStore.get('touchLayout'));
+  hud.setObjectiveIcon(activeZoneMeta.objectiveIcon);
   hud.setGameplayVisible(false);
   hud.setEnabled(false);
   if (typeof world.getScaleProgress === 'function') {
@@ -284,7 +296,7 @@ async function bootstrap() {
       audio.playCheckpointChime();
       particles.emitBurst(spider.pos, 'silk', 10, 2.6);
       if (item.id && typeof settingsStore.markZoneEchoCollected === 'function') {
-        settingsStore.markZoneEchoCollected(ACTIVE_SCENE, item.id);
+        settingsStore.markZoneEchoCollected(activeZoneId, item.id);
       }
       if (collected === total && total >= 10) {
         showWorldToast('ALL SPOOLS GATHERED', 'MASTER WEAVER (10 / 10)', true, 3200);
@@ -333,10 +345,124 @@ async function bootstrap() {
     });
   }
 
+  let photoMode = false;
+  let isSwitchingZone = false;
+  const photoModeExitBtn = document.getElementById('photo-mode-exit');
+
+  function setPhotoMode(active) {
+    const next = Boolean(active);
+    if (photoMode === next) return;
+    photoMode = next;
+    if (photoModeExitBtn) photoModeExitBtn.hidden = !photoMode;
+    if (photoMode) {
+      focusPounce.cancel();
+      grappleSystem.detach();
+      silkSystem.cancelPending();
+      hud.clearInputs();
+      hud.setGameplayVisible(false);
+      hud.setEnabled(false);
+      hideWorldToast();
+    } else if (demoShell && demoShell.state === 'PLAYING' && !demoShell.activeModal) {
+      hud.setGameplayVisible(true);
+      hud.setEnabled(true);
+    }
+  }
+  if (photoModeExitBtn) {
+    photoModeExitBtn.addEventListener('click', () => setPhotoMode(false));
+  }
+  let photoPointerId = null;
+  let photoLastX = 0;
+  let photoLastY = 0;
+  canvas.addEventListener('pointerdown', (ev) => {
+    if (!photoMode) return;
+    photoPointerId = ev.pointerId;
+    photoLastX = ev.clientX;
+    photoLastY = ev.clientY;
+  });
+  window.addEventListener('pointermove', (ev) => {
+    if (!photoMode || ev.pointerId !== photoPointerId) return;
+    const dx = ev.clientX - photoLastX;
+    const dy = ev.clientY - photoLastY;
+    photoLastX = ev.clientX;
+    photoLastY = ev.clientY;
+    followCamera.orbitBy(-dx * 0.007, dy * 0.0058);
+  });
+  const endPhotoDrag = (ev) => {
+    if (ev.pointerId === photoPointerId) photoPointerId = null;
+  };
+  window.addEventListener('pointerup', endPhotoDrag);
+  window.addEventListener('pointercancel', endPhotoDrag);
+  window.addEventListener('keydown', (ev) => {
+    if (ev.code === 'KeyP' && demoShell && demoShell.state === 'PLAYING' && !demoShell.activeModal) {
+      ev.preventDefault();
+      setPhotoMode(!photoMode);
+    } else if (ev.code === 'Escape' && photoMode) {
+      ev.preventDefault();
+      setPhotoMode(false);
+    }
+  });
+
+  async function switchToZone(nextZoneId, { beginGlide = true, previewOnTitle = false } = {}) {
+    if (isSwitchingZone) return;
+    isSwitchingZone = true;
+    try {
+      setPhotoMode(false);
+      hideWorldToast();
+      focusSystem.reset();
+      focusPounce.cancel();
+      grappleSystem.detach();
+      silkSystem.cancelPending();
+      puzzleSystem.clear();
+      collisionWorld.clear();
+      if (world && world.root) {
+        disposeWorldRoot(world.root, scene, getStorybookMaterials());
+      }
+      activeZoneId = nextZoneId;
+      activeZoneMeta = getZoneMeta(nextZoneId);
+      world = await activeZoneMeta.load(scene, collisionWorld, puzzleSystem, renderer);
+      if (world && world.spawnPoint) {
+        SPAWN_POSITION.copy(world.spawnPoint);
+      }
+      if (typeof world.setDustDensity === 'function') {
+        world.setDustDensity(settingsStore.get('graphicsProfile') === 'smooth' ? 0.5 : 1);
+      }
+      audio.setZoneAmbience(activeZoneId);
+      hud.setObjectiveIcon(activeZoneMeta.objectiveIcon);
+      hud.setCollectibleCount(puzzleSystem.collectedCount, puzzleSystem.collectibles.length, false);
+      if (demoShell) demoShell.setActiveZoneMeta(activeZoneMeta);
+      resetSession();
+      followCamera.snapToStart(spider.pos, spider.surfaceNormal, spider.forward);
+      if (DEBUG_MODE && window.__SPINDLE__) {
+        window.__SPINDLE__.world = world;
+      }
+
+      if (previewOnTitle) {
+        titleElapsedSec = 0;
+        hud.setGameplayVisible(false);
+        hud.setEnabled(false);
+        if (typeof world.updateTitleCamera === 'function') {
+          world.updateTitleCamera(0, followCamera);
+        }
+      } else if (beginGlide) {
+        hudShownAfterGlide = false;
+        hud.setGameplayVisible(false);
+        hud.setEnabled(false);
+        demoShell.beginEntryGlide();
+      } else {
+        hud.setGameplayVisible(true);
+        hud.setEnabled(true);
+      }
+    } finally {
+      isSwitchingZone = false;
+    }
+  }
+
   demoShell = new DemoShell({
     settingsStore,
     audio,
+    initialZoneId: activeZoneId,
     onAscend: () => {
+      audio.setZoneAmbience(activeZoneId);
       resetSession();
       hudShownAfterGlide = false;
       hud.setGameplayVisible(false);
@@ -346,13 +472,25 @@ async function bootstrap() {
         beaconPos: null,
       });
     },
+    onSelectZone: (zoneId) => {
+      if (zoneId && zoneId !== activeZoneId) {
+        void switchToZone(zoneId, { beginGlide: false, previewOnTitle: true });
+      }
+    },
+    onNextZone: (zoneId) => {
+      if (zoneId) {
+        void switchToZone(zoneId, { beginGlide: true, previewOnTitle: false });
+      }
+    },
+    onPhotoModeToggle: (enabled) => setPhotoMode(enabled),
     onPauseChange: (paused) => {
       if (paused) {
+        setPhotoMode(false);
         focusPounce.cancel();
         grappleSystem.detach();
         silkSystem.cancelPending();
         hud.setEnabled(false);
-      } else {
+      } else if (!photoMode) {
         hud.setGameplayVisible(true);
         hud.setEnabled(true);
       }
@@ -363,12 +501,14 @@ async function bootstrap() {
       hud.setEnabled(true);
     },
     onRestartAscent: () => {
+      setPhotoMode(false);
       resetSession();
       followCamera.snapToStart(spider.pos, spider.surfaceNormal, spider.forward);
       hud.setGameplayVisible(true);
       hud.setEnabled(true);
     },
     onReturnToTitle: () => {
+      setPhotoMode(false);
       resetSession();
       hud.setGameplayVisible(false);
       hud.setEnabled(false);
@@ -398,10 +538,17 @@ async function bootstrap() {
       }
     },
   });
+  demoShell.setActiveZoneMeta(activeZoneMeta);
 
   function handleZoneEvents(events) {
-    if (typeof world.getScaleProgress === 'function') {
-      const sp = world.getScaleProgress();
+    const progressFn =
+      typeof world.getObjectiveProgress === 'function'
+        ? () => world.getObjectiveProgress()
+        : typeof world.getScaleProgress === 'function'
+          ? () => world.getScaleProgress()
+          : null;
+    if (progressFn) {
+      const sp = progressFn();
       if (sp.seated !== lastHudSeatedWeights) {
         hud.setScaleProgress(sp.seated, sp.required, sp.seated > lastHudSeatedWeights);
         lastHudSeatedWeights = sp.seated;
@@ -412,9 +559,12 @@ async function bootstrap() {
       if (ev && typeof ev === 'object' && ev.type === 'story_memory') {
         audio.playCheckpointChime();
         particles.emitBurst(spider.pos, 'brass', 10, 2.8);
+        if (typeof settingsStore.markZoneMemoryUnlocked === 'function') {
+          settingsStore.markZoneMemoryUnlocked(activeZoneId, `${activeZoneId}_${ev.wingId}`);
+        }
         showWorldToast(
           `MEMORY ${ev.unlockedCount} / ${ev.totalMemories}`,
-          `${ev.title} — WEIGHT FREED`,
+          `${ev.title} — UNLOCKED`,
           true,
           3200,
         );
@@ -433,22 +583,61 @@ async function bootstrap() {
       } else if (ev === 'window_opened') {
         audio.playCheckpointChime();
         showWorldToast('WINDOW OPEN', 'STEP ONTO THE SUNLIT SILL', true, 3400);
+      } else if (ev === 'latch_1' || ev === 'latch_2') {
+        audio.playWindChime(ev === 'latch_2' ? 1.15 : 1.0);
+        showWorldToast(`GARDEN LATCH ${ev.slice(-1)} / 3`, 'KEEP EXPLORING THE TRELLIS', false, 2600);
+      } else if (ev === 'gate_opened') {
+        audio.playCheckpointChime();
+        showWorldToast('MILLPATH GATE OPEN', 'STEP ONTO THE VALLEY PATH', true, 3400);
+      } else if (ev === 'wind_chime') {
+        audio.playWindChime();
+      } else if (ev === 'brake_1' || ev === 'brake_2') {
+        audio.playCheckpointChime();
+        showWorldToast(`MILL BRAKE ${ev.slice(-1)} / 3`, 'UPDRAFTS GROW STRONGER', false, 2600);
+      } else if (ev === 'shutter_opened') {
+        audio.playCheckpointChime();
+        showWorldToast('SKYWAY OPEN', 'STEP ONTO THE BRIDGE PERCH', true, 3400);
+      } else if (ev === 'ring_1' || ev === 'ring_2') {
+        audio.playWindChime(ev === 'ring_2' ? 1.25 : 0.9);
+        showWorldToast(`ESCAPEMENT RING ${ev.slice(-1)} / 3`, 'THE TOWER STIRS TO LIFE', false, 2800);
+      } else if (ev === 'bell_unlocked') {
+        audio.playCheckpointChime();
+        showWorldToast('ALL RINGS LIT (3 / 3)', 'PULL THE GREAT BELL LEVER', true, 3600);
+      } else if (ev === 'noon_restored') {
+        audio.playNoonFinale();
+        followCamera.triggerLaunchPulse(8.0, 0.2);
+        followCamera.addTrauma(0.45, 0.14);
+        particles.emitBurst(spider.pos, 'brass', 28, 4.8);
+        showWorldToast('XII • NOON RESTORED', 'THE GREAT BELL TOLLS', true, 4200);
       } else if (ev === 'pocket_watch_chime') {
         audio.playUiTick();
         particles.emitBurst(spider.pos, 'brass', 6, 1.8);
       } else if (ev === 'zone_complete' && demoShell && demoShell.state === 'PLAYING') {
+        setPhotoMode(false);
         focusPounce.cancel();
         grappleSystem.detach();
         silkSystem.cancelPending();
         hud.setGameplayVisible(false);
         hud.setEnabled(false);
         settingsStore.markTowerCompleted();
-        audio.playSummitBell();
+        if (activeZoneMeta.nextZoneId) {
+          settingsStore.unlockZone(activeZoneMeta.nextZoneId);
+          audio.playSummitBell();
+        } else {
+          settingsStore.markCampaignCompleted();
+        }
         demoShell.showVictory({
           elapsedSec: runElapsedSec,
           echoesCollected: puzzleSystem.collectedCount,
           totalEchoes: puzzleSystem.collectibles.length || 10,
           falls: spider.fallCount,
+          zoneMeta: activeZoneMeta,
+          campaignTotals: {
+            spools: settingsStore.getTotalSpoolsCollected(),
+            totalSpools: CAMPAIGN_TOTAL_SPOOLS,
+            memories: settingsStore.getTotalMemoriesUnlocked(),
+            totalMemories: CAMPAIGN_TOTAL_MEMORIES,
+          },
         });
       }
     }
@@ -486,6 +675,8 @@ async function bootstrap() {
       audio,
       settingsStore,
       demoShell,
+      switchToZone,
+      setPhotoMode,
       getRunElapsedSec: () => runElapsedSec,
     };
   }
@@ -497,7 +688,7 @@ async function bootstrap() {
     lastFrameMs = nowMs;
 
     const shellState = demoShell.state;
-    const isActivePlay = shellState === 'PLAYING' && !demoShell.activeModal;
+    const isActivePlay = shellState === 'PLAYING' && !demoShell.activeModal && !photoMode;
     grappleSystem.setCrosshairVisible(isActivePlay);
     if (debugHud) {
       debugHud.setVisible(isActivePlay);
@@ -534,8 +725,11 @@ async function bootstrap() {
         demoShell.completeEntryGlide();
         hud.setGameplayVisible(true);
         hud.setEnabled(true);
-        showWorldToast('ZONE I', "THE CLOCKMAKER'S WORKBENCH", false, 3000);
+        showWorldToast(activeZoneMeta.toastKicker, activeZoneMeta.toastTitle, false, 3000);
       }
+    } else if (shellState === 'PLAYING' && photoMode) {
+      // Photo Mode freezes simulation timer/physics while keeping subtle ambient motion & free orbit alive
+      followCamera.update(dt, spider, false, true);
     } else if (shellState === 'PLAYING') {
       const rawDt = Math.min(dt, 0.05);
       const effectiveScale = Math.min(focusPounce.timeScale, spider.hangtimeTimeScale || 1);
@@ -545,6 +739,9 @@ async function bootstrap() {
       collisionWorld.stepGears(scaledDt);
       world.update(scaledDt);
       spider.update(rawDt, scaledDt, hud.input, followCamera);
+      if (typeof world.applyEnvironmentForces === 'function') {
+        world.applyEnvironmentForces(spider, scaledDt);
+      }
       if (typeof world.checkBoundary === 'function') {
         world.checkBoundary(spider, grappleSystem);
       }

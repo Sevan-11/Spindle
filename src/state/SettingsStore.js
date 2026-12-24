@@ -12,7 +12,11 @@ const DEFAULT_SETTINGS = {
 function createEmptyProgress() {
   return {
     towerCompleted: false,
+    campaignCompleted: false,
     onboardingCompleted: false,
+    unlockedZones: ['zone1_workbench'],
+    zoneBestTimes: {},
+    zoneMemories: {},
     wingsCompleted: [],
     leversPulled: [],
     mainspringsCollected: [],
@@ -72,9 +76,23 @@ export class SettingsStore {
       }
       if (parsed.worldProgress && typeof parsed.worldProgress === 'object') {
         const wp = parsed.worldProgress;
+        const unlocked = Array.isArray(wp.unlockedZones)
+          ? wp.unlockedZones.filter((item) => typeof item === 'string')
+          : [];
+        if (!unlocked.includes('zone1_workbench')) unlocked.unshift('zone1_workbench');
+        // Backwards compatibility: players who previously beat Zone 1 get Zone 2 unlocked automatically
+        if (wp.towerCompleted && !unlocked.includes('zone2_garden')) {
+          unlocked.push('zone2_garden');
+        }
         this.data.worldProgress = {
           towerCompleted: Boolean(wp.towerCompleted),
+          campaignCompleted: Boolean(wp.campaignCompleted),
           onboardingCompleted: Boolean(wp.onboardingCompleted),
+          unlockedZones: unlocked,
+          zoneBestTimes:
+            wp.zoneBestTimes && typeof wp.zoneBestTimes === 'object' ? { ...wp.zoneBestTimes } : {},
+          zoneMemories:
+            wp.zoneMemories && typeof wp.zoneMemories === 'object' ? { ...wp.zoneMemories } : {},
           wingsCompleted: Array.isArray(wp.wingsCompleted)
             ? wp.wingsCompleted.filter((item) => typeof item === 'string')
             : [],
@@ -123,6 +141,79 @@ export class SettingsStore {
       this.data.worldProgress.towerCompleted = true;
       this._save();
     }
+  }
+
+  markCampaignCompleted() {
+    this.data.worldProgress.towerCompleted = true;
+    this.data.worldProgress.campaignCompleted = true;
+    this._save();
+  }
+
+  unlockZone(zoneId) {
+    if (!zoneId) return false;
+    const list = this.data.worldProgress.unlockedZones;
+    if (!list.includes(zoneId)) {
+      list.push(zoneId);
+      this._save();
+      return true;
+    }
+    return false;
+  }
+
+  isZoneUnlocked(zoneId) {
+    if (zoneId === 'zone1_workbench') return true;
+    return this.data.worldProgress.unlockedZones.includes(zoneId);
+  }
+
+  recordZoneTime(zoneId, elapsedSec) {
+    if (!zoneId || !Number.isFinite(elapsedSec) || elapsedSec <= 0) return false;
+    const map = this.data.worldProgress.zoneBestTimes;
+    const current = map[zoneId];
+    if (zoneId === 'zone1_workbench') {
+      this.recordAscentTime(elapsedSec);
+    }
+    if (typeof current !== 'number' || elapsedSec < current) {
+      map[zoneId] = Number(elapsedSec.toFixed(2));
+      this._save();
+      return true;
+    }
+    return false;
+  }
+
+  markZoneMemoryUnlocked(zoneId, memoryId) {
+    if (!zoneId || !memoryId) return false;
+    const map = this.data.worldProgress.zoneMemories;
+    const list = Array.isArray(map[zoneId]) ? map[zoneId] : (map[zoneId] = []);
+    if (!list.includes(memoryId)) {
+      list.push(memoryId);
+      this._save();
+      return true;
+    }
+    return false;
+  }
+
+  getTotalSpoolsCollected() {
+    const map = this.data.worldProgress.zoneEchoes || {};
+    const unique = new Set();
+    for (const [zoneKey, list] of Object.entries(map)) {
+      if (!Array.isArray(list)) continue;
+      for (const id of list) {
+        if (typeof id === 'string') unique.add(`${zoneKey}:${id}`);
+      }
+    }
+    return unique.size;
+  }
+
+  getTotalMemoriesUnlocked() {
+    const map = this.data.worldProgress.zoneMemories || {};
+    const unique = new Set();
+    for (const [zoneKey, list] of Object.entries(map)) {
+      if (!Array.isArray(list)) continue;
+      for (const id of list) {
+        if (typeof id === 'string') unique.add(`${zoneKey}:${id}`);
+      }
+    }
+    return unique.size;
   }
 
   markOnboardingCompleted() {
