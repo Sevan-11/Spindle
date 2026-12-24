@@ -1,4 +1,10 @@
 import { formatRunTime } from './formatTime.js';
+import {
+  MEMORY_QUOTE_FADE_MS,
+  MEMORY_QUOTE_GAP_MS,
+  computeMemoryQuoteDurationMs,
+  formatMemoryLabel,
+} from './memoryReveal.js';
 export class Hud {
   constructor({
     canvas: t,
@@ -990,42 +996,160 @@ export class Hud {
       this.btnFocus.style.color = active ? '#ffffff' : '#cfefff';
     }
   }
-  showMemoryLine(text) {
-    if (!text) return;
-    if (!this._memoryLineEl) {
-      const el = document.createElement('div');
-      el.id = 'hud-memory-line';
-      el.style.cssText =
-        "position:fixed;left:50%;top:max(100px,calc(env(safe-area-inset-top) + 94px));transform:translateX(-50%);width:min(calc(100vw - 148px),460px);padding:6px 14px;border:none;border-radius:18px;background:radial-gradient(ellipse at center,rgba(22,16,12,0.34) 0%,rgba(22,16,12,0.12) 58%,rgba(22,16,12,0) 82%);text-align:center;font-family:Georgia,'Times New Roman',serif;font-style:italic;font-size:clamp(13px,3.3vw,17px);line-height:1.4;letter-spacing:0.015em;color:#fff8ea;text-shadow:0 1px 6px rgba(14,10,8,0.95),0 0 14px rgba(14,10,8,0.72);pointer-events:none;z-index:14;opacity:0;transition:opacity 0.6s ease;";
-      document.body.appendChild(el);
-      this._memoryLineEl = el;
+  _ensureMemoryCard() {
+    if (this._memoryLineEl) return this._memoryLineEl;
+    const el = document.createElement('aside');
+    el.id = 'hud-memory-line';
+    el.className = 'memory-quote-card';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+
+    const kicker = document.createElement('div');
+    kicker.className = 'memory-quote-card__kicker';
+    const label = document.createElement('span');
+    label.className = 'memory-quote-card__label';
+    const hint = document.createElement('span');
+    hint.className = 'memory-quote-card__hint';
+    hint.textContent = '[M] REPLAY';
+    kicker.appendChild(label);
+    kicker.appendChild(hint);
+
+    const textEl = document.createElement('p');
+    textEl.className = 'memory-quote-card__text';
+
+    const progress = document.createElement('div');
+    progress.className = 'memory-quote-card__progress';
+    const bar = document.createElement('span');
+    bar.className = 'memory-quote-card__bar';
+    progress.appendChild(bar);
+
+    el.appendChild(kicker);
+    el.appendChild(textEl);
+    el.appendChild(progress);
+    document.body.appendChild(el);
+
+    this._memoryLineEl = el;
+    this._memoryLabelEl = label;
+    this._memoryTextEl = textEl;
+    this._memoryBarEl = bar;
+    this._memoryQueue = [];
+    this._memoryActive = false;
+    this._memoryDelayTimer = null;
+    this._memoryHoldTimer = null;
+    this._memoryFadeTimer = null;
+    return el;
+  }
+  _clearMemoryTimers() {
+    if (this._memoryDelayTimer) {
+      clearTimeout(this._memoryDelayTimer);
+      this._memoryDelayTimer = null;
     }
     if (this._memoryHoldTimer) {
       clearTimeout(this._memoryHoldTimer);
       this._memoryHoldTimer = null;
     }
-    const el = this._memoryLineEl;
-    el.style.transition = 'opacity 0.6s ease';
-    el.textContent = text;
-    // Force reflow so rapid sequential pickups cleanly trigger fade-in
+    if (this._memoryFadeTimer) {
+      clearTimeout(this._memoryFadeTimer);
+      this._memoryFadeTimer = null;
+    }
+  }
+  _normalizeMemoryEntry(entry) {
+    if (typeof entry === 'string') {
+      return { text: entry.trim(), unlockedCount: null, totalMemories: null, title: '' };
+    }
+    if (entry && typeof entry === 'object') {
+      return {
+        text: typeof entry.text === 'string' ? entry.text.trim() : typeof entry.line === 'string' ? entry.line.trim() : '',
+        unlockedCount: entry.unlockedCount,
+        totalMemories: entry.totalMemories,
+        title: typeof entry.title === 'string' ? entry.title : '',
+      };
+    }
+    return { text: '', unlockedCount: null, totalMemories: null, title: '' };
+  }
+  _presentMemoryEntry(item) {
+    const el = this._ensureMemoryCard();
+    const { entry, onShow } = item;
+    const holdMs = computeMemoryQuoteDurationMs(entry.text);
+
+    this._memoryActive = true;
+    this._memoryLabelEl.textContent = formatMemoryLabel(entry);
+    this._memoryTextEl.textContent = entry.text;
+
+    // Reset card & reading bar before forcing reflow so sequential arrivals animate cleanly
+    el.classList.remove('is-fading', 'is-visible');
+    this._memoryBarEl.style.transition = 'none';
+    this._memoryBarEl.style.transform = 'scaleX(1)';
     void el.offsetWidth;
-    el.style.opacity = '1';
+
+    document.body.classList.add('has-memory-card');
+    el.classList.add('is-visible');
+    if (typeof onShow === 'function') {
+      onShow(entry);
+    }
+
+    // Drain progress bar smoothly across the reading duration
+    requestAnimationFrame(() => {
+      if (!this._memoryActive || !this._memoryBarEl) return;
+      this._memoryBarEl.style.transition = `transform ${holdMs}ms linear`;
+      this._memoryBarEl.style.transform = 'scaleX(0)';
+    });
+
     this._memoryHoldTimer = setTimeout(() => {
-      if (this._memoryLineEl) {
-        this._memoryLineEl.style.transition = 'opacity 1.2s ease';
-        this._memoryLineEl.style.opacity = '0';
-      }
       this._memoryHoldTimer = null;
-    }, 6100);
+      if (!this._memoryLineEl) return;
+      this._memoryLineEl.classList.remove('is-visible');
+      this._memoryLineEl.classList.add('is-fading');
+      this._memoryFadeTimer = setTimeout(() => {
+        this._memoryFadeTimer = null;
+        this._memoryActive = false;
+        document.body.classList.remove('has-memory-card');
+        if (this._memoryLineEl) {
+          this._memoryLineEl.classList.remove('is-fading');
+        }
+        this._drainNextMemory(MEMORY_QUOTE_GAP_MS);
+      }, MEMORY_QUOTE_FADE_MS);
+    }, holdMs);
+  }
+  _drainNextMemory(delayMs = 0) {
+    if (!this._memoryQueue || this._memoryQueue.length === 0) return;
+    if (this._memoryActive || this._memoryDelayTimer) return;
+    const next = this._memoryQueue.shift();
+    const waitMs = Math.max(0, Number(delayMs) || 0);
+    if (waitMs > 0) {
+      this._memoryDelayTimer = setTimeout(() => {
+        this._memoryDelayTimer = null;
+        this._presentMemoryEntry(next);
+      }, waitMs);
+    } else {
+      this._presentMemoryEntry(next);
+    }
+  }
+  showMemoryLine(entry, { delayMs = 0, onShow = null } = {}) {
+    const normalized = this._normalizeMemoryEntry(entry);
+    if (!normalized.text) return;
+    this._ensureMemoryCard();
+    this._memoryQueue.push({ entry: normalized, onShow });
+    if (!this._memoryActive && !this._memoryDelayTimer) {
+      this._drainNextMemory(delayMs);
+    }
+  }
+  replayMemoryLine(entry, { onShow = null } = {}) {
+    const normalized = this._normalizeMemoryEntry(entry);
+    if (!normalized.text) return;
+    this.hideMemoryLine();
+    this._ensureMemoryCard();
+    this._presentMemoryEntry({ entry: normalized, onShow });
   }
   hideMemoryLine() {
-    if (this._memoryHoldTimer) {
-      clearTimeout(this._memoryHoldTimer);
-      this._memoryHoldTimer = null;
+    this._clearMemoryTimers();
+    if (this._memoryQueue) {
+      this._memoryQueue.length = 0;
     }
+    this._memoryActive = false;
+    document.body.classList.remove('has-memory-card');
     if (this._memoryLineEl) {
-      this._memoryLineEl.style.transition = 'opacity 0.25s ease';
-      this._memoryLineEl.style.opacity = '0';
+      this._memoryLineEl.classList.remove('is-visible', 'is-fading');
     }
   }
 }
