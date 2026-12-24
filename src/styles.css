@@ -1842,4 +1842,119 @@ body.is-touch .setting-group:has(+ .setting-group--touch-layout) {
   }
 }
 
+/* ==========================================================================
+   V1.0 CAMPAIGN: ZONE SELECTOR STRIP, PHOTO MODE PILL & FINALE ROLLUP
+   ========================================================================== */
+.zone-select-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 auto 14px;
+  width: min(100%, 420px);
+}
+
+.zone-chip {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(200, 164, 93, 0.34);
+  background: rgba(10, 15, 24, 0.68);
+  color: rgba(243, 232, 204, 0.78);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.16s ease, opacity 0.16s ease;
+  font-family: 'Raleway', system-ui, sans-serif;
+}
+
+.zone-chip:hover {
+  border-color: rgba(240, 213, 140, 0.75);
+  background: rgba(22, 30, 44, 0.85);
+}
+
+.zone-chip.is-selected {
+  border-color: #f0d58c;
+  background: rgba(46, 36, 18, 0.88);
+  color: #fff3cf;
+  box-shadow: 0 0 14px rgba(200, 164, 93, 0.28);
+  transform: translateY(-1px);
+}
+
+.zone-chip__num {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f0d58c;
+}
+
+.zone-chip__name {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.photo-mode-pill {
+  position: fixed;
+  bottom: max(18px, var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 32;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 213, 140, 0.45);
+  background: rgba(10, 14, 22, 0.72);
+  color: #f3e4bc;
+  font-family: 'Raleway', system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.photo-mode-pill[hidden] {
+  display: none;
+}
+
+.photo-mode-pill__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2ee59d;
+  box-shadow: 0 0 8px #2ee59d;
+}
+
+.victory-campaign-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin: -4px 0 14px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(240, 213, 140, 0.35);
+  background: rgba(24, 20, 14, 0.65);
+  color: #f5e2ae;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.victory-campaign-row[hidden] {
+  display: none;
+}
+
+
     

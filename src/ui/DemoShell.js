@@ -9,7 +9,11 @@ export class DemoShell {
   constructor({
     settingsStore,
     audio,
+    initialZoneId = 'zone1_workbench',
     onAscend,
+    onSelectZone,
+    onNextZone,
+    onPhotoModeToggle,
     onPauseChange,
     onLastCheckpoint,
     onRestartAscent,
@@ -18,7 +22,11 @@ export class DemoShell {
   }) {
     this.settingsStore = settingsStore;
     this.audio = audio;
+    this.selectedZoneId = initialZoneId;
     this.onAscend = onAscend;
+    this.onSelectZone = onSelectZone || null;
+    this.onNextZone = onNextZone || null;
+    this.onPhotoModeToggle = onPhotoModeToggle || null;
     this.onPauseChange = onPauseChange;
     this.onLastCheckpoint = onLastCheckpoint;
     this.onRestartAscent = onRestartAscent;
@@ -30,10 +38,12 @@ export class DemoShell {
     this._modalReturnState = 'TITLE';
     this._titleFadeTimer = null;
     this._shareResetTimer = null;
-    this._lastShareText = "SPINDLE — I escaped The Clockmaker's Workbench in 00:00.0.";
+    this._lastNextZoneId = null;
+    this._lastShareText = 'SPINDLE — I completed the Clockmaker’s Journey in 00:00.0.';
 
     this._cacheElements();
     this._syncSettingsUI();
+    this.syncZoneSelector(this.selectedZoneId);
     this._bindEvents();
   }
 
@@ -47,10 +57,14 @@ export class DemoShell {
     this.btnTitleAscend = document.getElementById('btn-title-ascend');
     this.btnTitleControls = document.getElementById('btn-title-controls');
     this.btnTitleSettings = document.getElementById('btn-title-settings');
+    this.zoneChips = Array.from(document.querySelectorAll('#zone-select-strip .zone-chip'));
 
+    this.pauseKickerEl = document.getElementById('pause-kicker');
     this.btnPauseResume = document.getElementById('btn-pause-resume');
     this.btnPauseCheckpoint = document.getElementById('btn-pause-checkpoint');
     this.btnPauseRestart = document.getElementById('btn-pause-restart');
+    this.btnPauseRestartLabel = document.getElementById('btn-pause-restart-label');
+    this.btnPausePhoto = document.getElementById('btn-pause-photo');
     this.btnPauseSettings = document.getElementById('btn-pause-settings');
     this.btnPauseControls = document.getElementById('btn-pause-controls');
     this.btnPauseTitle = document.getElementById('btn-pause-title');
@@ -71,19 +85,59 @@ export class DemoShell {
     this.btnSettingsBack = document.getElementById('btn-settings-back');
     this.btnControlsBack = document.getElementById('btn-controls-back');
 
+    this.victoryCrestNumeral = document.getElementById('victory-crest-numeral');
+    this.victoryKickerEl = document.getElementById('victory-kicker');
+    this.victoryHeadingEl = document.getElementById('victory-heading');
     this.victoryTimeEl = document.getElementById('victory-stat-time');
     this.victorySilkEl = document.getElementById('victory-stat-silk');
     this.victoryFallsEl = document.getElementById('victory-stat-falls');
     this.victoryBadgeBest = document.getElementById('victory-badge-best');
     this.victoryBadgeSpools = document.getElementById('victory-badge-spools');
     this.victoryBadgeFlawless = document.getElementById('victory-badge-flawless');
+    this.victoryCampaignRow = document.getElementById('victory-campaign-row');
+    this.victoryCampaignSpools = document.getElementById('victory-campaign-spools');
+    this.victoryCampaignMemories = document.getElementById('victory-campaign-memories');
+    this.btnVictoryNext = document.getElementById('btn-victory-next');
+    this.victoryNextLabel = document.getElementById('victory-next-label');
     this.btnVictoryShare = document.getElementById('btn-victory-share');
     this.victoryShareLabel = document.getElementById('victory-share-label');
     this.btnVictoryAgain = document.getElementById('btn-victory-again');
     this.btnVictoryTitle = document.getElementById('btn-victory-title');
   }
 
+  syncZoneSelector(activeZoneId = this.selectedZoneId) {
+    this.selectedZoneId = activeZoneId;
+    for (const chip of this.zoneChips) {
+      const zId = chip.getAttribute('data-zone-id');
+      chip.classList.toggle('is-selected', zId === activeZoneId);
+    }
+  }
+
+  setActiveZoneMeta(meta) {
+    if (!meta) return;
+    if (this.pauseKickerEl) {
+      this.pauseKickerEl.textContent = `ZONE ${meta.numeral} • ${meta.shortTitle}`;
+    }
+    if (this.btnPauseRestartLabel) {
+      this.btnPauseRestartLabel.textContent = meta.restartLabel || 'RESTART ZONE';
+    }
+    this.syncZoneSelector(meta.id);
+  }
+
   _bindEvents() {
+    for (const chip of this.zoneChips) {
+      chip.addEventListener('click', () => {
+        const zId = chip.getAttribute('data-zone-id');
+        if (!zId || this.state !== 'TITLE') return;
+        this.audio.unlock();
+        this.audio.playUiTick();
+        this.syncZoneSelector(zId);
+        if (this.onSelectZone) {
+          this.onSelectZone(zId);
+        }
+      });
+    }
+
     this.btnTitleAscend.addEventListener('click', () => {
       if (this.state === 'TITLE') {
         this.audio.unlock();
@@ -120,6 +174,15 @@ export class DemoShell {
         this.onRestartAscent();
       }
     });
+    if (this.btnPausePhoto) {
+      this.btnPausePhoto.addEventListener('click', () => {
+        this.audio.playUiTick();
+        this.resumeFromPause();
+        if (this.onPhotoModeToggle) {
+          this.onPhotoModeToggle(true);
+        }
+      });
+    }
     this.btnPauseSettings.addEventListener('click', () => {
       this.audio.playUiTick();
       this.openModal('SETTINGS', 'PAUSED');
@@ -204,6 +267,17 @@ export class DemoShell {
       this.closeModal();
     });
 
+    if (this.btnVictoryNext) {
+      this.btnVictoryNext.addEventListener('click', () => {
+        if (!this._lastNextZoneId) return;
+        this.audio.playAscendSwell();
+        this.victoryOverlay.hidden = true;
+        this.activeModal = null;
+        if (this.onNextZone) {
+          this.onNextZone(this._lastNextZoneId);
+        }
+      });
+    }
     this.btnVictoryShare.addEventListener('click', () => {
       this.audio.playUiTick();
       this._shareRun();
@@ -377,7 +451,14 @@ export class DemoShell {
     this.audio.setPaused(false);
   }
 
-  showVictory({ elapsedSec, echoesCollected = 0, totalEchoes = 10, falls = 0 }) {
+  showVictory({
+    elapsedSec,
+    echoesCollected = 0,
+    totalEchoes = 10,
+    falls = 0,
+    zoneMeta = null,
+    campaignTotals = null,
+  }) {
     this.state = 'VICTORY';
     this.activeModal = null;
     this.pauseOverlay.hidden = true;
@@ -386,11 +467,26 @@ export class DemoShell {
     this.titleOverlay.hidden = true;
 
     const formatted = formatRunTime(elapsedSec);
-    const isBest = this.settingsStore.recordAscentTime(elapsedSec);
+    const zId = zoneMeta ? zoneMeta.id : 'zone1_workbench';
+    const isBest =
+      typeof this.settingsStore.recordZoneTime === 'function'
+        ? this.settingsStore.recordZoneTime(zId, elapsedSec)
+        : this.settingsStore.recordAscentTime(elapsedSec);
     const isFlawless = falls === 0;
     const safeSpools = Math.max(0, Math.floor(echoesCollected));
     const safeTotal = Math.max(1, Math.floor(totalEchoes));
 
+    if (this.victoryCrestNumeral) {
+      this.victoryCrestNumeral.textContent = zoneMeta ? zoneMeta.numeral : 'I';
+    }
+    if (this.victoryKickerEl) {
+      this.victoryKickerEl.textContent = zoneMeta
+        ? zoneMeta.victoryKicker
+        : 'ZONE I COMPLETE • THE WORKBENCH';
+    }
+    if (this.victoryHeadingEl) {
+      this.victoryHeadingEl.textContent = zoneMeta ? zoneMeta.victoryTitle : 'BEYOND THE CASEMENT';
+    }
     this.victoryTimeEl.textContent = formatted;
     this.victorySilkEl.textContent = `${safeSpools} / ${safeTotal}`;
     this.victoryFallsEl.textContent = String(Math.max(0, Math.floor(falls)));
@@ -399,7 +495,37 @@ export class DemoShell {
       this.victoryBadgeSpools.hidden = safeSpools < safeTotal;
     }
     this.victoryBadgeFlawless.hidden = !isFlawless;
-    this._lastShareText = `SPINDLE — I escaped The Clockmaker's Workbench (${safeSpools}/${safeTotal} Golden Spools) in ${formatted}.`;
+
+    this._lastNextZoneId = zoneMeta ? zoneMeta.nextZoneId : null;
+    if (this.btnVictoryNext) {
+      if (this._lastNextZoneId && zoneMeta?.nextZoneLabel) {
+        this.btnVictoryNext.hidden = false;
+        if (this.victoryNextLabel) {
+          this.victoryNextLabel.textContent = `CONTINUE • ${zoneMeta.nextZoneLabel}`;
+        }
+      } else {
+        this.btnVictoryNext.hidden = true;
+      }
+    }
+
+    if (this.victoryCampaignRow) {
+      if (campaignTotals && !this._lastNextZoneId) {
+        this.victoryCampaignRow.hidden = false;
+        if (this.victoryCampaignSpools) {
+          this.victoryCampaignSpools.textContent = `TOTAL SPOOLS: ${campaignTotals.spools} / ${campaignTotals.totalSpools}`;
+        }
+        if (this.victoryCampaignMemories) {
+          this.victoryCampaignMemories.textContent = `MEMORIES: ${campaignTotals.memories} / ${campaignTotals.totalMemories}`;
+        }
+      } else {
+        this.victoryCampaignRow.hidden = true;
+      }
+    }
+
+    const zoneLabel = zoneMeta ? zoneMeta.title : "The Clockmaker's Workbench";
+    this._lastShareText = this._lastNextZoneId
+      ? `SPINDLE — I cleared ${zoneLabel} (${safeSpools}/${safeTotal} Golden Spools) in ${formatted}.`
+      : `SPINDLE — Noon Restored! Completed all 4 zones (${campaignTotals ? campaignTotals.spools : safeSpools}/40 Spools) in ${formatted}.`;
     this._resetShareButton();
     this.victoryOverlay.hidden = false;
   }

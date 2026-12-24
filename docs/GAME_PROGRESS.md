@@ -1,29 +1,19 @@
 # SPINDLE — Game Progress Log
 
-- **Current Phase:** Sprint 6 Complete — **Pre-Playtest Room Seal & Visual Polish (`v0.6.1`)**
-- **Last Updated:** 2026-12-23
+- **Current Phase:** **v1.0.0 Full Campaign Complete — All 4 Zones, 7/7 Binary GLBs, 12 Memories, 40 Golden Silk Spools & Photo Mode**
+- **Last Updated:** 2026-12-24
 
-## Completed in Sprint 6 (`v0.6.1` — Room Seal & Visual Polish)
-- **Airtight Room Enclosure:** Tightened `collisionWorld.shaftBounds`, converted the South wall, corner pilasters, and timber ceiling into solid `noEdgeWrap` colliders, added `noEdgeWrap: true` to all fixed casement jambs/mullions/transoms/glass panes, and wired `enforceRoomEnclosure()` in `zone1Logic.js` so the opened Casement Window is the sole exit from the workshop.
-- **Mantel Clock Cavity & Arch Colliders:** Added `DoubleSide` materials and thickened the recessed oak backplate in `mantel_clock.glb` (and fallback) so interior cavity walls never vanish from backface culling; replaced the oversized rectangular crown collider with 3 arch-conforming stepped tiers.
-- **Visual Craft Pass:**
-  - **Pull Latches:** Upgraded `PuzzleSystem.addPullLever` to a Victorian cast-iron & brass escutcheon backplate with corner rivets, vertical guide slot, turned pivot collar, tapered crank arm, and double-bevel pull ring.
-  - **Balance Scale Leveling:** Added `shape: 'circle'` inlaid brass pan liner, added a graduated fulcrum pointer arc and flush `dropLen: 5.96` in `balance_scale.glb`, synchronized the moving brass dish, circular pressure plate, and walkable pan collider via `computeScaleSouthPanPose()`, and built a 4-step cedar & brass West loading ramp.
-  - **Weight Lifts:** Upgraded Wing 1 into a brass elevator cage with gallows crossbar, spinning pulley sheaves, and live shortening cables; Wing 2 into a brass drop-chute with an animated hinged retainer gate; Wing 3 into a dome-rim pulley clamp with an articulated twin-jaw brass caliper clasp.
-  - **Gooseneck Lamp Shade:** Rebuilt with a fluted brass top vent chimney, swivel knuckle ferrule, smooth double-walled antique brass dome, warm glowing cream-enamel inner reflector dome (zero apex hole), and turned brass Edison socket seating the glowing bulb cleanly inside the shade.
+## Completed in v1.0.0 (Full Campaign)
+- **All 7/7 Zone 1 Hero `.glb` Models:** Authored & exported `pocket_watch.glb`, `gooseneck_lamp.glb`, `teacup_saucer.glb`, `magnifying_glass.glb`, and `brass_calipers.glb` alongside `balance_scale.glb` and `mantel_clock.glb` (`826.2 KB` total, `<= 1024 KB` budget).
+- **Zone II — The Garden Trellis (`golden`):** Sunlit courtyard outside the cottage window with stone birdbath, copper watering can valve + rising cork lift, wooden lattice trellis + 5 swaying brass wind chimes, high pergola lantern, wrought-iron Millpath Gate, **Memories IV–VI**, **10 Golden Silk Spools**, and airtight enclosure.
+- **Zone III — The Valley Windmill (`dawn`):** Three-tier timber mill interior with **live updraft wind columns**, rotating oak crown & sail bevel gears, grain-sack hoist, **Memories VII–IX**, **10 Golden Silk Spools**, Belfry Skyway Shutter, and airtight enclosure.
+- **Zone IV — The Frozen Clock Tower Finale (`dusk` → `golden` Noon Transformation!):** Colossal translucent Roman-numeral dial (`11:59 → XII:00`), living swinging brass pendulum, 3 glowing Escapement Rings, chime updrafts, **Great Bronze Bell Noon Finale** (`playNoonFinale()` carillon + sunlight transformation), **Memories X–XII**, **10 Golden Silk Spools**, and Grand Campaign Finale summary (`40 / 40` spools, `12 / 12` memories).
+- **Campaign Shell & Infrastructure:** Lazy-loaded dynamic ES zone chunks (`zoneRegistry.js`, `zoneKit.js`), leak-free runtime zone switching (`CollisionWorld.clear()`, `PuzzleSystem.clear()`, atmosphere cleanup), **Title Zone Selector (`I–IV`)**, **Next Zone** progression, **Photo Mode (`P`)**, per-zone procedural ambience, and multi-zone `SettingsStore` persistence.
+- **Verification:** `npm run check` passed (**37/37 Vitest tests**, `tsc --noEmit`, `eslint .`, lazy-chunk build, all asset budgets), followed by live WebGL QA across all 4 zones + Photo Mode.
 
-## Completed in Sprint 5 (`v0.6.0` — Fun Pass)
-- Replaced the trivial 1-weight puzzle + 3 optional Echo coins with a **3-Wing Interlocking Contraption Chain** across the entire workbench:
-  - **Wing 1 (Sunken Drawer):** Animated brass hoist platform & one-shot pull lever lifting Counterweight #1 from the sunken drawer to the desk + **Story Memory I**.
-  - **Wing 2 (Mantel Clock Gears):** High clock-arch release lever (reached via the 2 live rotating brass gears) dropping Counterweight #2 onto the desk + **Story Memory II**.
-  - **Wing 3 (High Canopy Gooseneck Lamp):** Lamp rim pull lever (reached via Teacup / Pegboard / Calipers / Shelf) dropping Counterweight #3 through the sunbeam + **Story Memory III**.
-- Upgraded `PuzzleSystem.js` to support multi-weight pressure plates (`requiredBlocks: 3`, `allowSpiderWeight: false`, radial non-overlapping slot settling), held/releasable counterweights, one-shot levers, and sculpted Golden Silk Spool collectibles (`style: 'spool'`).
-- Animated the live `balance_scale.glb` crossbeam progressively (`0/3 → 1/3 → 2/3 → 3/3 LEVEL`) with matching HUD pill (`⚖ 0/3 · ✦ 0/10`) and progressive toasts.
-- Tucked **10 hidden Golden Silk Spools** across hard-to-reach nooks & perches (`MASTER WEAVER` Victory badge) and added the Pocket Watch escapement chime micro-delight.
-- Upgraded `tests/zone1VerticalSlice.test.js` to exercise the entire 3-wing chain, 3 mandatory memories, 3-weight scale, and 10 Golden Silk Spools.
-
-## Completed in Sprints 1–4
-- **Sprint 4 (`v0.5.0`):** Desktop/mobile UX polish (`E`-release fix, `Escape`, arrival toast, de-minified `DemoShell` & `SettingsStore`), E2E + persistence tests, `PLAYTEST_GUIDE.md`.
-- **Sprint 3:** Multi-chunk Vite caching, WebP watercolor compression (-90.1%), first 2 binary `.glb` hero props (`balance_scale.glb`, `mantel_clock.glb`), `staticBatcher.js` (-47.5% draw calls), CI `npm run budget`.
-- **Sprint 2:** TypeScript + ESLint CI gates, de-minified `CollisionWorld` & `FollowCamera`, modular `SpiderStateMachine.ts` + 6 locomotion modules.
-- **Sprint 1:** Deleted 2,103 LOC legacy code, dev-gated `mechanicsGym.js`, aligned Zone 1 Victory loop & living docs.
+## Completed in Prior Sprints (Sprints 1–6 + PRs #7–8)
+- **PR #8:** Insomniac *Spider-Man*-inspired `FollowCamera` upgrade (velocity look-ahead, lower-third swing framing, elastic lag, turn banking, wall peel, trauma/bounce, lateral side-peek).
+- **PR #7:** Balance scale equalized chains (`5.62u`) + 3 matching counterweights on left pan.
+- **Sprint 6 (`v0.6.1`):** Airtight Zone 1 room seal, Mantel Clock `DoubleSide` cavity & arch colliders, visual polish (pull latches, scale leveling, weight lifts, gooseneck lamp shade).
+- **Sprint 5 (`v0.6.0`):** Zone 1 3-Wing Contraption Chain, 3 mandatory Story Memories, 10 Golden Silk Spools.
+- **Sprints 1–4 (`v0.5.0`):** Cleanup, FSM refactor, TS/ESLint/Vitest/Budget CI gates, WebP compression (-90.1%), static batching, playtest polish.

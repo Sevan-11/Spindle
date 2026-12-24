@@ -761,4 +761,28 @@ export class CollisionWorld {
       }
     }
   }
+
+  /** Clears all boxes, OBBs, gears, silk bridges, anchors, and camera occluders before loading another zone. */
+  clear() {
+    this.boxes.length = 0;
+    this.orientedBoxes.length = 0;
+    this.gears.length = 0;
+    this.silkBridges.length = 0;
+    this.anchorPins.length = 0;
+    this.grappleHooks.length = 0;
+    this.checkpoints.length = 0;
+    this.cameraOccluders.length = 0;
+    this.tetherLevers.length = 0;
+    this.worldChunks.length = 0;
+    this.spatialGrid.clear();
+    this._queryStamp = 0;
+    this._queryResult.length = 0;
+    this.shaftBounds = {
+      minX: -140,
+      maxX: 140,
+      minZ: -140,
+      maxZ: 140,
+      abyssY: -24,
+    };
+  }
 }

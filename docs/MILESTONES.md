@@ -21,3 +21,9 @@
   - Added full end-to-end Zone 1 vertical-slice integration test and `SettingsStore` persistence tests (25 total passing Vitest tests)
   - Authored `docs/PLAYTEST_GUIDE.md`, refreshed `README.md`, bumped to `v0.5.0`, and verified desktop (`1280×720`) + mobile portrait (`390×844`) WebGL QA
   - Ready for external 3–5 player playtest and Zone 2 greenlight decision
+- [x] **Sprints 5–6 & PRs #7–8 (`v0.6.0`–`v0.6.1`) — Zone 1 Fun Pass, Seal, Visual Polish, Scale Physics & Cinematic Camera**
+  - 3-Wing Contraption Chain, 3 mandatory Story Memories, 3-weight equal-chain Balance Scale, 10 Golden Silk Spools, airtight room seal, Mantel Clock cavity fix, Victorian pull latches, lamp shade polish, and *Spider-Man*-style `FollowCamera` upgrade
+- [x] **v1.0.0 — Full 4-Zone Campaign (`The Clockmaker's Journey`)**
+  - Shipped all 7/7 Zone 1 binary `.glb` hero props (`826.2 KB` total)
+  - Built **Zone II — The Garden Trellis**, **Zone III — The Valley Windmill** (live updraft wind columns), and **Zone IV — The Frozen Clock Tower Finale** (`11:59 → XII:00` Great Bell Noon restoration)
+  - Wired lazy dynamic ES chunk loading (`zoneRegistry.js`), clean zone switching, Title Zone Selector (`I–IV`), `NEXT ZONE` flow, Photo Mode (`P`), per-zone ambience & finale carillon audio, multi-zone `SettingsStore` persistence, and **37/37 passing Vitest tests**

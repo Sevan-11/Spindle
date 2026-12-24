@@ -946,8 +946,9 @@ export class Hud {
   }
   _renderProgressPill(animate = false) {
     if (!this._collectiblePillEl) return;
+    const icon = this._objectiveIcon || '⚖';
     const weightsPart =
-      this._scaleRequired > 0 ? `⚖ ${this._scaleSeated}/${this._scaleRequired}  ·  ` : '';
+      this._scaleRequired > 0 ? `${icon} ${this._scaleSeated}/${this._scaleRequired}  ·  ` : '';
     this._collectiblePillEl.textContent = `${weightsPart}✦ ${this._spoolsCollected} / ${this._spoolsTotal}`;
     if (animate) {
       this._collectiblePillEl.style.transform = 'translateX(-50%) scale(1.18)';
@@ -959,6 +960,10 @@ export class Hud {
         this._collectiblePopTimer = null;
       }, 200);
     }
+  }
+  setObjectiveIcon(icon = '⚖') {
+    this._objectiveIcon = icon || '⚖';
+    this._renderProgressPill(false);
   }
   setScaleProgress(seated, required, animate = false) {
     this._scaleSeated = Math.max(0, Math.floor(seated || 0));

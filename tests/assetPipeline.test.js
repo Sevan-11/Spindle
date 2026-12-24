@@ -52,10 +52,15 @@ describe('Sprint 3 Asset & Hero GLB Pipeline', () => {
   });
 
   it('keeps heroModelManifest strictly synchronized with binary GLB files on disk', () => {
-    expect(AVAILABLE_HERO_MODELS.size).toBeGreaterThanOrEqual(2);
+    expect(AVAILABLE_HERO_MODELS.size).toBe(7);
     expect(isHeroModelAvailable('zone1/balance_scale.glb')).toBe(true);
     expect(isHeroModelAvailable('/zone1/mantel_clock.glb')).toBe(true);
-    expect(isHeroModelAvailable('zone1/pocket_watch.glb')).toBe(false);
+    expect(isHeroModelAvailable('zone1/pocket_watch.glb')).toBe(true);
+    expect(isHeroModelAvailable('zone1/gooseneck_lamp.glb')).toBe(true);
+    expect(isHeroModelAvailable('zone1/teacup_saucer.glb')).toBe(true);
+    expect(isHeroModelAvailable('zone1/magnifying_glass.glb')).toBe(true);
+    expect(isHeroModelAvailable('zone1/brass_calipers.glb')).toBe(true);
+    expect(isHeroModelAvailable('zone1/nonexistent_prop.glb')).toBe(false);
     expect(normalizeHeroModelPath('/zone1/balance_scale.glb')).toBe('zone1/balance_scale.glb');
 
     for (const relPath of AVAILABLE_HERO_MODELS) {
