@@ -60,6 +60,8 @@ export class DemoShell {
     this.zoneChips = Array.from(document.querySelectorAll('#zone-select-strip .zone-chip'));
 
     this.pauseKickerEl = document.getElementById('pause-kicker');
+    this.pauseMemoriesEl = document.getElementById('pause-memories');
+    this.pauseMemoriesListEl = document.getElementById('pause-memories-list');
     this.btnPauseResume = document.getElementById('btn-pause-resume');
     this.btnPauseCheckpoint = document.getElementById('btn-pause-checkpoint');
     this.btnPauseRestart = document.getElementById('btn-pause-restart');
@@ -587,5 +589,37 @@ export class DemoShell {
     this._shareResetTimer = setTimeout(() => {
       this._resetShareButton();
     }, 2400);
+  }
+
+  setPauseMemories(memories = []) {
+    if (!this.pauseMemoriesEl || !this.pauseMemoriesListEl) return;
+    const list = Array.isArray(memories) ? memories.filter((m) => m && m.line) : [];
+    this.pauseMemoriesListEl.textContent = '';
+    if (list.length === 0) {
+      this.pauseMemoriesEl.hidden = true;
+      return;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const m = list[i];
+      const item = document.createElement('li');
+      item.className = 'pause-memories__item';
+
+      const label = document.createElement('span');
+      label.className = 'pause-memories__label';
+      const numPart =
+        Number.isFinite(m.unlockedCount) && Number.isFinite(m.totalMemories)
+          ? `MEMORY ${m.unlockedCount}/${m.totalMemories}`
+          : `MEMORY ${i + 1}`;
+      label.textContent = m.title ? `${numPart} · ${m.title}` : numPart;
+
+      const quote = document.createElement('p');
+      quote.className = 'pause-memories__quote';
+      quote.textContent = m.line;
+
+      item.appendChild(label);
+      item.appendChild(quote);
+      this.pauseMemoriesListEl.appendChild(item);
+    }
+    this.pauseMemoriesEl.hidden = false;
   }
 }

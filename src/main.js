@@ -32,6 +32,7 @@ import { SettingsStore } from './state/SettingsStore.js';
 import { DemoShell } from './ui/DemoShell.js';
 import { Hud } from './ui/Hud.js';
 import { createDebugHud } from './ui/debugHud.js';
+import { MEMORY_QUOTE_DELAY_MS, MEMORY_TOAST_DURATION_MS } from './ui/memoryReveal.js';
 import { PuzzleSystem } from './world/PuzzleSystem.js';
 import { disposeWorldRoot } from './world/zoneKit.js';
 import {
@@ -316,8 +317,13 @@ async function bootstrap() {
     followCamera.applyViewport(width, height);
   };
 
+  let zoneUnlockedMemories = [];
   function resetSession() {
     hideWorldToast();
+    zoneUnlockedMemories = [];
+    if (demoShell && typeof demoShell.setPauseMemories === 'function') {
+      demoShell.setPauseMemories(zoneUnlockedMemories);
+    }
     spider.reset();
     applyWorldSpawnForward();
     puzzleSystem.reset();
@@ -362,6 +368,7 @@ async function bootstrap() {
       hud.setGameplayVisible(false);
       hud.setEnabled(false);
       hideWorldToast();
+      hud.hideMemoryLine();
     } else if (demoShell && demoShell.state === 'PLAYING' && !demoShell.activeModal) {
       hud.setGameplayVisible(true);
       hud.setEnabled(true);
@@ -396,6 +403,19 @@ async function bootstrap() {
     if (ev.code === 'KeyP' && demoShell && demoShell.state === 'PLAYING' && !demoShell.activeModal) {
       ev.preventDefault();
       setPhotoMode(!photoMode);
+    } else if (
+      ev.code === 'KeyM' &&
+      !photoMode &&
+      demoShell &&
+      demoShell.state === 'PLAYING' &&
+      !demoShell.activeModal
+    ) {
+      ev.preventDefault();
+      const latest = zoneUnlockedMemories[zoneUnlockedMemories.length - 1];
+      if (latest) {
+        hideWorldToast();
+        hud.replayMemoryLine(latest, { onShow: () => audio.playUiTick() });
+      }
     } else if (ev.code === 'Escape' && photoMode) {
       ev.preventDefault();
       setPhotoMode(false);
@@ -408,6 +428,7 @@ async function bootstrap() {
     try {
       setPhotoMode(false);
       hideWorldToast();
+      hud.hideMemoryLine();
       focusSystem.reset();
       focusPounce.cancel();
       grappleSystem.detach();
@@ -486,6 +507,8 @@ async function bootstrap() {
     onPauseChange: (paused) => {
       if (paused) {
         setPhotoMode(false);
+        hideWorldToast();
+        hud.hideMemoryLine();
         focusPounce.cancel();
         grappleSystem.detach();
         silkSystem.cancelPending();
@@ -562,14 +585,35 @@ async function bootstrap() {
         if (typeof settingsStore.markZoneMemoryUnlocked === 'function') {
           settingsStore.markZoneMemoryUnlocked(activeZoneId, `${activeZoneId}_${ev.wingId}`);
         }
+        const memoryEntry = {
+          wingId: ev.wingId,
+          unlockedCount: ev.unlockedCount,
+          totalMemories: ev.totalMemories,
+          title: ev.title,
+          line: ev.line || '',
+        };
+        if (
+          memoryEntry.line &&
+          !zoneUnlockedMemories.some((m) => m.wingId === memoryEntry.wingId)
+        ) {
+          zoneUnlockedMemories.push(memoryEntry);
+          if (demoShell && typeof demoShell.setPauseMemories === 'function') {
+            demoShell.setPauseMemories(zoneUnlockedMemories);
+          }
+        }
+        // Beat 1: short unlock toast at top
         showWorldToast(
           `MEMORY ${ev.unlockedCount} / ${ev.totalMemories}`,
           `${ev.title} — UNLOCKED`,
           true,
-          3200,
+          MEMORY_TOAST_DURATION_MS,
         );
+        // Beat 2: full quote card arrives after Beat 1 clears in its own subtitle band
         if (ev.line) {
-          hud.showMemoryLine(ev.line);
+          hud.showMemoryLine(memoryEntry, {
+            delayMs: MEMORY_QUOTE_DELAY_MS,
+            onShow: () => audio.playUiTick(),
+          });
         }
       } else if (ev === 'weight_1') {
         audio.playCheckpointChime();
@@ -614,6 +658,8 @@ async function bootstrap() {
         particles.emitBurst(spider.pos, 'brass', 6, 1.8);
       } else if (ev === 'zone_complete' && demoShell && demoShell.state === 'PLAYING') {
         setPhotoMode(false);
+        hideWorldToast();
+        hud.hideMemoryLine();
         focusPounce.cancel();
         grappleSystem.detach();
         silkSystem.cancelPending();
