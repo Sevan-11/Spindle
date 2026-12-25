@@ -28,9 +28,9 @@ export const ZONE2_EXIT_BOUNDS = Object.freeze({
 });
 
 export const ZONE2_MEMORY_LINES = Object.freeze([
-  'Every spring he hung the brass chimes outside the window so the valley wind could keep time with his workshop.',
-  'When the storm broke over the ridge, the mill sails slowed—and he hurried out with his oil can and his lantern.',
-  "Fresh footprints still run along the trellis stone toward the windmill. He didn't forget noon; he went looking for it.",
+  'He left his copper watering can half-tipped by the planter—hurrying out the moment the brass chimes went silent.',
+  'Every spring he hung these brass chimes outside the window so the valley wind could keep time with his workshop.',
+  "His brass oil can sits beside the lantern—and fresh footprints run east along the garden stone toward the windmill. He didn't forget noon; he went looking for it.",
 ]);
 
 export function createZone2MilestoneState() {

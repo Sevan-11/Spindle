@@ -28,6 +28,12 @@ import {
 } from '../render/watercolorToolkit.js';
 import { createZoneBuilder } from './zoneKit.js';
 import {
+  buildFootprintTrail,
+  buildOilCan,
+  buildStoryClueHalo,
+  buildWaterSpillPuddle,
+} from './storyProps.js';
+import {
   ZONE2_MEMORY_LINES,
   createZone2MilestoneState,
   enforceZone2Enclosure,
@@ -401,6 +407,33 @@ export function buildZone2Garden(scene, collisionWorld, puzzleSystem = null, ren
       onActivate: () => triggerMemory('lantern', 2, 'THE PERGOLA LANTERN'),
     });
     markNoOcclude(lanternLever.group);
+
+    // Physical storytelling props seated right beside each Zone II memory lever
+    const waterSpill = buildWaterSpillPuddle();
+    waterSpill.position.set(-6.8, 1.82, 10.3);
+    const wateringHalo = buildStoryClueHalo(1.3);
+    wateringHalo.position.set(-6.8, 1.83, 10.3);
+    decorGroup.add(waterSpill, wateringHalo);
+
+    const chimesHalo = buildStoryClueHalo(1.5, 0xd8f0ff);
+    chimesHalo.position.set(0.0, 13.28, -13.4);
+    decorGroup.add(chimesHalo);
+
+    const z2OilCan = buildOilCan(sb, { tipped: false, withPuddle: true });
+    z2OilCan.position.set(10.8, 19.18, 5.6);
+    z2OilCan.rotation.y = 0.4;
+    const lanternHalo = buildStoryClueHalo(1.25);
+    lanternHalo.position.set(10.8, 19.2, 5.6);
+    decorGroup.add(z2OilCan, lanternHalo);
+
+    // Dusty boot-prints running east across pergola & garden path toward the Millpath Gate / Windmill
+    const gardenFootprints = buildFootprintTrail([
+      [11.4, 19.18, 6.2, 0.1], [12.5, 19.18, 6.2, 0.0],
+      [6.5, 0.02, 0.0, 0.0], [8.5, 0.02, 0.0, 0.0], [10.5, 0.02, 0.0, 0.0],
+      [14.5, 0.02, 0.0, 0.0], [17.0, 0.02, 0.0, 0.0], [19.5, 0.02, 0.0, 0.0],
+      [22.0, 0.02, 0.0, 0.0], [23.8, 0.02, 0.0, 0.0],
+    ]);
+    decorGroup.add(gardenFootprints);
 
     // Millpath Garden Gate — opens smoothly once all 3 garden latches are pulled!
     gardenGate = puzzleSystem.addMovingGate({
