@@ -33,6 +33,14 @@ import {
   buildTeaFlask,
 } from './storyProps.js';
 import {
+  addGuardRail,
+  addHumanDoorway,
+  addKneeBrace,
+  addSupportPost,
+  addTimberLadder,
+  addTimberStaircase,
+} from './humanArchitecture.js';
+import {
   ZONE4_MEMORY_LINES,
   createZone4MilestoneState,
   enforceZone4Enclosure,
@@ -241,26 +249,56 @@ export function buildZone4ClockTower(scene, collisionWorld, puzzleSystem = null,
     rp.speedMult = 0.2;
   }
 
-  // Tier 0 — Pendulum Vault perimeter ledges & brass spectacles prop
+  // Grand iron-bound oak entrance doorway on West wall (arrival from the Windmill Skyway, clear of low catwalk!)
+  addHumanDoorway(decorGroup, sb, { x: -19.3, y: 0, z: 8.6, width: 5.8, height: 9.8, facing: 'x' });
+
+  // Tier 0 — Pendulum Vault perimeter ledges supported by stone/timber piers + walkable staircase!
   addBox(0, 4.2, -16.2, 34.0, 0.65, 6.8, 'weatheredStone', true);
+  addSupportPost(decorGroup, sb, { x: -13.0, z: -13.2, yBot: 0, yTop: 4.0, size: 0.9, matKey: 'weatheredStone' });
+  addSupportPost(decorGroup, sb, { x: 13.0, z: -13.2, yBot: 0, yTop: 4.0, size: 0.9, matKey: 'weatheredStone' });
+  addTimberStaircase(builder, decorGroup, sb, {
+    xStart: -11.5, zStart: -5.2, yBot: 0, yTop: 4.2, dir: '-z', length: 7.6, width: 3.4, steps: 6,
+  });
   addBox(-15.5, 8.8, -5.0, 7.2, 0.65, 18.0, 'oakWood', true);
-  // Tier 1 — Giant Dial Gallery (y = 18.5)
+  addSupportPost(decorGroup, sb, { x: -12.4, z: 2.5, yBot: 0, yTop: 8.52, size: 0.85 });
+  addSupportPost(decorGroup, sb, { x: -19.0, z: -5.0, yBot: 0, yTop: 8.52, size: 0.72, matKey: 'oakWood' });
+  addKneeBrace(decorGroup, sb, { x1: -19.0, y1: 5.0, z1: -5.0, x2: -12.6, y2: 8.52, z2: -5.0, thick: 0.58 });
+
+  // Tier 1 — Giant Dial Gallery (y = 18.5) with full-height timber/iron piers & guardrails
   addBox(-14.5, 18.5, 0, 9.2, 0.72, 34.0, 'oakWood', true);
   addBox(14.0, 18.5, 0, 10.0, 0.72, 34.0, 'oakWood', true);
   addBox(0, 18.5, -14.8, 22.0, 0.72, 8.8, 'oakWood', true);
   addBox(0, 18.5, 14.8, 22.0, 0.72, 8.8, 'oakWood', true);
-  // Tier 2 — Belfry Ring Loft (y = 33.5)
+  for (const [px, pz] of [[-10.2, -10.8], [10.2, -10.8], [-10.2, 10.8], [10.2, 10.8]]) {
+    addSupportPost(decorGroup, sb, { x: px, z: pz, yBot: 0, yTop: 33.5, size: 0.92, matKey: 'darkIron' });
+  }
+  addGuardRail(decorGroup, sb, { x: 0, y: 18.86, z: -10.8, length: 18.0, axis: 'x', matKey: 'darkIron' });
+  addGuardRail(decorGroup, sb, { x: 0, y: 18.86, z: 10.8, length: 18.0, axis: 'x', matKey: 'darkIron' });
+
+  // Tier 2 — Belfry Ring Loft (y = 33.5) with guardrails & vertical maintenance ladders
   addBox(-14.2, 33.5, 0, 9.0, 0.72, 30.0, 'cedarWood', true);
   addBox(14.2, 33.5, 0, 9.0, 0.72, 30.0, 'cedarWood', true);
   addBox(0, 33.5, -14.2, 22.0, 0.72, 9.0, 'cedarWood', true);
   addBox(0, 33.5, 14.2, 22.0, 0.72, 9.0, 'cedarWood', true);
+  addGuardRail(decorGroup, sb, { x: 0, y: 33.86, z: -10.1, length: 16.5, axis: 'x', matKey: 'darkIron' });
+  addGuardRail(decorGroup, sb, { x: 0, y: 33.86, z: 10.1, length: 16.5, axis: 'x', matKey: 'darkIron' });
 
-  // Central Sunlit Great Bell Crown Platform (y = 36.2) with 4 approach bridges
+  // Human maintenance ladders linking every floor from Vault -> Catwalk -> Dial Gallery -> Belfry Loft!
+  addTimberLadder(decorGroup, sb, { x: -12.6, z: -11.4, yBot: 4.53, yTop: 9.15, facing: 'z', width: 2.0, rungMatKey: 'agedBrass' });
+  addTimberLadder(decorGroup, sb, { x: -12.6, z: 1.5, yBot: 9.15, yTop: 18.86, facing: 'z', width: 2.2, rungMatKey: 'agedBrass' });
+  addTimberLadder(decorGroup, sb, { x: 11.4, z: 11.2, yBot: 18.86, yTop: 33.86, facing: 'z', width: 2.2, rungMatKey: 'agedBrass' });
+
+  // Central Sunlit Great Bell Crown Platform (y = 36.2) with 4 approach bridges + diagonal iron trusses!
   addCyl(0, 35.8, 0, 5.8, 6.2, 0.9, 'agedBrass', true, 24);
   addBox(0, 34.9, -8.5, 3.6, 0.55, 7.5, 'oakWood', true);
   addBox(0, 34.9, 8.5, 3.6, 0.55, 7.5, 'oakWood', true);
   addBox(-8.5, 34.9, 0, 7.5, 0.55, 3.6, 'oakWood', true);
   addBox(8.5, 34.9, 0, 7.5, 0.55, 3.6, 'oakWood', true);
+  // 4 sweeping structural trusses anchoring the central bell crown directly to the outer piers
+  for (const [tx, tz] of [[-10.2, -10.2], [10.2, -10.2], [-10.2, 10.2], [10.2, 10.2]]) {
+    addKneeBrace(decorGroup, sb, { x1: tx, y1: 27.5, z1: tz, x2: tx * 0.42, y2: 35.5, z2: tz * 0.42, thick: 0.62, matKey: 'darkIron' });
+  }
+  addTimberLadder(decorGroup, sb, { x: 0, z: 12.1, yBot: 33.86, yTop: 35.2, facing: 'z', width: 2.2, rungMatKey: 'agedBrass' });
 
   // The Great Bronze Bell hung high overhead on timber beams above the central platform
   const bellPivot = markNoOcclude(buildGreatBronzeBell(sb));

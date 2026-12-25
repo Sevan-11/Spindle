@@ -28,6 +28,15 @@ import {
   buildStoryClueHalo,
 } from './storyProps.js';
 import {
+  addGuardRail,
+  addHoistRig,
+  addHumanDoorway,
+  addKneeBrace,
+  addSupportPost,
+  addTimberLadder,
+  addTimberStaircase,
+} from './humanArchitecture.js';
+import {
   ZONE3_MEMORY_LINES,
   createZone3MilestoneState,
   enforceZone3Enclosure,
@@ -89,10 +98,15 @@ export function buildZone3Windmill(scene, collisionWorld, puzzleSystem = null, r
   addBox(22.8, 29.35, -4.6, 6.8, 0.75, 0.55, 'oakWood', true);
   addBox(22.8, 29.35, 4.6, 6.8, 0.75, 0.55, 'oakWood', true);
 
-  // Heavy corner vertical oak structural beams running full shaft height
+  // Heavy corner vertical oak structural beams running full shaft height + West entrance doorway
   for (const [bx, bz] of [[-18.8, -18.8], [18.8, -18.8], [-18.8, 18.8], [18.8, 18.8]]) {
     addBox(bx, 21.5, bz, 1.5, 43.0, 1.5, 'oakWood', true, { noCameraOcclude: true, noEdgeWrap: true }, false);
   }
+  // West wall arched oak entrance door (where the clockmaker walked in from the Garden Millpath!)
+  addHumanDoorway(decorGroup, sb, { x: -19.05, y: 0, z: 0, width: 5.4, height: 9.2, facing: 'x' });
+  // Diagonal brackets bracing the exterior East Skyway Bridge underneath
+  addKneeBrace(decorGroup, sb, { x1: 19.6, y1: 23.0, z1: -3.6, x2: 24.4, y2: 28.2, z2: -3.6, thick: 0.65 });
+  addKneeBrace(decorGroup, sb, { x1: 19.6, y1: 23.0, z1: 3.6, x2: 24.4, y2: 28.2, z2: 3.6, thick: 0.65 });
   // Dramatic warm dawn sunbeam streaming inward through the high East Skyway arch
   const dawnBeam = markNoOcclude(
     new Mesh(
@@ -138,14 +152,31 @@ export function buildZone3Windmill(scene, collisionWorld, puzzleSystem = null, r
     addBox(sx, h * 0.5, sz, 2.1, h, 2.1, 'leather', true, { noCameraOcclude: true }, false).visible = false;
   }
 
-  // Stepped wooden chute ramp & Tier 1 perimeter galleries (y = 14.0)
+  // Supported wooden chute landing & walkable timber staircase climbing from floor -> Hopper chute (y = 6.0)
   addBox(-11.0, 6.0, 0.0, 4.6, 0.55, 10.5, 'cedarWood', true);
+  addSupportPost(decorGroup, sb, { x: -12.8, z: -4.4, yBot: 0, yTop: 5.8, size: 0.72 });
+  addSupportPost(decorGroup, sb, { x: -9.2, z: 4.4, yBot: 0, yTop: 5.8, size: 0.72 });
+  addTimberStaircase(builder, decorGroup, sb, {
+    xStart: -11.0, zStart: 9.9, yBot: 0, yTop: 6.0, dir: '-z', length: 4.7, width: 3.4, steps: 6,
+  });
+
+  // Tier 1 perimeter galleries (y = 14.0) with structural support columns & waist-high guardrails
   addBox(-14.5, 14.0, 0, 9.0, 0.72, 34.0, 'oakWood', true);
   addBox(14.5, 14.0, 0, 9.0, 0.72, 34.0, 'oakWood', true);
   addBox(0, 14.0, -14.5, 22.0, 0.72, 9.0, 'oakWood', true);
   addBox(0, 14.0, 14.5, 22.0, 0.72, 9.0, 'oakWood', true);
+  for (const [px, pz] of [[-10.2, -10.2], [10.2, -10.2], [-13.5, 10.2], [-10.2, 15.6], [10.2, 10.2]]) {
+    addSupportPost(decorGroup, sb, { x: px, z: pz, yBot: 0, yTop: 28.0, size: 0.85, matKey: 'oakWood' });
+  }
+  addGuardRail(decorGroup, sb, { x: 0, y: 14.36, z: -10.3, length: 18.0, axis: 'x' });
+  addGuardRail(decorGroup, sb, { x: 0, y: 14.36, z: 10.3, length: 18.0, axis: 'x' });
+  addGuardRail(decorGroup, sb, { x: 10.3, y: 14.36, z: 0, length: 18.0, axis: 'z' });
+  // Human maintenance ladders climbing Floor -> Tier 1 (near jammed wrench!) & Tier 1 -> Tier 2 Loft
+  addTimberLadder(decorGroup, sb, { x: 11.2, z: -10.6, yBot: 0, yTop: 14.36, facing: 'z', width: 2.2 });
+  addTimberLadder(decorGroup, sb, { x: -11.0, z: -10.6, yBot: 14.36, yTop: 28.36, facing: 'z', width: 2.2 });
+  addTimberLadder(decorGroup, sb, { x: 11.0, z: 10.6, yBot: 14.36, yTop: 29.16, facing: 'z', width: 2.2 });
 
-  // Wing 2 — Animated Brass Grain Hoist Platform lifted when Brake I releases
+  // Wing 2 — Animated Brass Grain Hoist Platform lifted when Brake I releases + overhead pulley rig!
   const hoistGroup = markNoOcclude(new Group());
   hoistGroup.name = 'MillGrainHoist';
   hoistGroup.position.set(-10.0, 3.2, 12.2);
@@ -154,16 +185,19 @@ export function buildZone3Windmill(scene, collisionWorld, puzzleSystem = null, r
   hoistRim.position.y = -0.18;
   hoistGroup.add(hoistDeck, hoistRim);
   root.add(hoistGroup);
+  addHoistRig(decorGroup, sb, { x: -10.0, z: 12.2, platformY: 3.4, ceilingY: 42.4, width: 4.4 });
   const hoistCol = collisionWorld.addBox({
     minX: -12.2, maxX: -7.8, minY: 2.98, maxY: 3.42, minZ: 10.0, maxZ: 14.4,
     climbable: true, surfaceMaterial: 'wood', mesh: hoistDeck,
   });
 
-  // Tier 2 — Upper Sail Loft Rafters & Skyway Approach (y = 28.0..29.0)
+  // Tier 2 — Upper Sail Loft Rafters & Skyway Approach (y = 28.0..29.0) with guardrails
   addBox(-14.0, 28.0, 0, 9.6, 0.72, 30.0, 'cedarWood', true);
   addBox(14.0, 28.8, 0, 10.4, 0.72, 22.0, 'cedarWood', true);
   addBox(0, 28.0, -13.8, 22.0, 0.72, 9.2, 'cedarWood', true);
   addBox(0, 28.0, 13.8, 22.0, 0.72, 9.2, 'cedarWood', true);
+  addGuardRail(decorGroup, sb, { x: 0, y: 28.36, z: -9.5, length: 16.5, axis: 'x', matKey: 'cedarWood' });
+  addGuardRail(decorGroup, sb, { x: 0, y: 28.36, z: 9.5, length: 16.5, axis: 'x', matKey: 'cedarWood' });
   // Overhead soaring rafters giving grapple swing anchors
   addBox(0, 34.5, -5.8, 36.0, 0.7, 0.9, 'oakWood', true);
   addBox(0, 34.5, 5.8, 36.0, 0.7, 0.9, 'oakWood', true);
