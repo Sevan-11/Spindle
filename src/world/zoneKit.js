@@ -128,30 +128,19 @@ export function createZoneBuilder({ root, decorGroup, collisionWorld, sb, tileSc
           : matKey === 'weatheredStone'
             ? 'stone'
             : 'wood';
-      const isTapered = Math.abs(rTop - rBot) > 0.22;
-      const tiers = isTapered ? Math.max(3, Math.min(7, Math.round(h * 1.4))) : 1;
-      const tierH = h / tiers;
-      const yStart = y - h * 0.5;
-      const cols = [];
-      for (let t = 0; t < tiers; t++) {
-        const frac = tiers === 1 ? 0.5 : (t + 0.5) / tiers;
-        const r = rBot + (rTop - rBot) * frac;
-        if (r < 0.14) continue;
-        const ty = yStart + (t + 0.5) * tierH;
-        const minY = ty - tierH * 0.5;
-        const maxY = ty + tierH * 0.5;
-        if (r > 0.85) {
-          const b1 = r * 0.96;
-          const b2 = r * 0.42;
-          const b3 = r * 0.71;
-          cols.push(collisionWorld.addBox({ minX: x - b1, maxX: x + b1, minY, maxY, minZ: z - b2, maxZ: z + b2, climbable: true, surfaceMaterial: matName, noCameraOcclude, mesh }));
-          cols.push(collisionWorld.addBox({ minX: x - b2, maxX: x + b2, minY, maxY, minZ: z - b1, maxZ: z + b1, climbable: true, surfaceMaterial: matName, noCameraOcclude, mesh }));
-          cols.push(collisionWorld.addBox({ minX: x - b3, maxX: x + b3, minY, maxY, minZ: z - b3, maxZ: z + b3, climbable: true, surfaceMaterial: matName, noCameraOcclude, mesh }));
-        } else {
-          cols.push(collisionWorld.addBox({ minX: x - r, maxX: x + r, minY, maxY, minZ: z - r, maxZ: z + r, climbable: true, surfaceMaterial: matName, noCameraOcclude, mesh }));
-        }
-      }
-      meshColliders.set(mesh, cols);
+      const col = collisionWorld.addCylinder({
+        cx: x,
+        cz: z,
+        minY: y - h * 0.5,
+        maxY: y + h * 0.5,
+        rBot,
+        rTop,
+        climbable: true,
+        surfaceMaterial: matName,
+        noCameraOcclude,
+        mesh,
+      });
+      meshColliders.set(mesh, [col]);
       if (!noCameraOcclude) collisionWorld.cameraOccluders.push(mesh);
       walkables.push(mesh);
     }
@@ -214,11 +203,13 @@ export function createZoneBuilder({ root, decorGroup, collisionWorld, sb, tileSc
     return m;
   }
 
-  function placeSculptedProp(obj, x, y, z, surfaceY = null, name = '', rotY = 0) {
+  function placeSculptedProp(obj, x, y, z, surfaceY = null, name = '', rotY = 0, { exactCollision = false, surfaceMaterial = 'brass' } = {}) {
     obj.traverse((child) => {
       child.userData = child.userData || {};
-      child.userData.noCameraOcclude = true;
-      if (child.isMesh) child.raycast = () => {};
+      if (!exactCollision) {
+        child.userData.noCameraOcclude = true;
+        if (child.isMesh) child.raycast = () => {};
+      }
     });
     obj.position.set(x, y, z);
     obj.rotation.y = rotY;
@@ -226,6 +217,9 @@ export function createZoneBuilder({ root, decorGroup, collisionWorld, sb, tileSc
     if (surfaceY !== null && surfaceY !== undefined) {
       seatOnSurface(obj, surfaceY, 0.01);
       if (name) seatedProps.push({ name, mesh: obj, expectedSupportY: surfaceY });
+    }
+    if (exactCollision) {
+      collisionWorld.addMeshCollider(obj, { climbable: true, surfaceMaterial });
     }
     return obj;
   }
@@ -245,8 +239,17 @@ export function createZoneBuilder({ root, decorGroup, collisionWorld, sb, tileSc
       rim.rotation.x = Math.PI * 0.5;
       spokeA.rotation.x = Math.PI * 0.5;
       spokeB.rotation.x = Math.PI * 0.5;
-      const deck = addMovingBox(gPivot, 0, 0, 0, radius * 1.5, thickness * 0.5, radius * 1.5, matKey);
-      deck.visible = false;
+      collisionWorld.addCylinder({
+        cx: gx,
+        cz: gz,
+        minY: gy - thickness * 0.25,
+        maxY: gy + thickness * 0.25,
+        rBot: radius + 0.14,
+        rTop: radius + 0.14,
+        climbable: true,
+        surfaceMaterial: matKey === 'agedBrass' || matKey === 'darkIron' ? 'brass' : 'wood',
+        mesh: rim,
+      });
     } else if (axis === 'x') {
       hub.rotation.z = Math.PI * 0.5;
       rim.rotation.y = Math.PI * 0.5;
