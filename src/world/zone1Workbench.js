@@ -176,30 +176,19 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     (walkable ? root : decorGroup).add(mesh);
     if (walkable) {
       const matName = matKey === 'agedBrass' || matKey === 'darkIron' ? 'brass' : 'wood';
-      const isTapered = Math.abs(rTop - rBot) > 0.22;
-      const tiers = isTapered ? Math.max(3, Math.min(8, Math.round(h * 2))) : 1;
-      const tierH = h / tiers;
-      const yStart = y - h * 0.5;
-      const cols = [];
-      for (let t = 0; t < tiers; t++) {
-        const frac = tiers === 1 ? 0.5 : (t + 0.5) / tiers;
-        const r = rBot + (rTop - rBot) * frac;
-        if (r < 0.12) continue;
-        const ty = yStart + (t + 0.5) * tierH;
-        const minY = ty - tierH * 0.5;
-        const maxY = ty + tierH * 0.5;
-        if (r > 0.85) {
-          const b1 = r * 0.96;
-          const b2 = r * 0.42;
-          const b3 = r * 0.71;
-          cols.push(collisionWorld.addBox({ minX: x - b1, maxX: x + b1, minY, maxY, minZ: z - b2, maxZ: z + b2, climbable: true, surfaceMaterial: matName, noCameraOcclude, mesh }));
-          cols.push(collisionWorld.addBox({ minX: x - b2, maxX: x + b2, minY, maxY, minZ: z - b1, maxZ: z + b1, climbable: true, surfaceMaterial: matName, noCameraOcclude, mesh }));
-          cols.push(collisionWorld.addBox({ minX: x - b3, maxX: x + b3, minY, maxY, minZ: z - b3, maxZ: z + b3, climbable: true, surfaceMaterial: matName, noCameraOcclude, mesh }));
-        } else {
-          cols.push(collisionWorld.addBox({ minX: x - r, maxX: x + r, minY, maxY, minZ: z - r, maxZ: z + r, climbable: true, surfaceMaterial: matName, noCameraOcclude, mesh }));
-        }
-      }
-      meshColliders.set(mesh, cols);
+      const col = collisionWorld.addCylinder({
+        cx: x,
+        cz: z,
+        minY: y - h * 0.5,
+        maxY: y + h * 0.5,
+        rBot,
+        rTop,
+        climbable: true,
+        surfaceMaterial: matName,
+        noCameraOcclude,
+        mesh,
+      });
+      meshColliders.set(mesh, [col]);
       if (!noCameraOcclude) {
         collisionWorld.cameraOccluders.push(mesh);
       }
@@ -243,11 +232,13 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   }
 
   /** Mounts a permanent sculpted visual prop in decorGroup (never walkables) and seats it flush. */
-  function placeSculptedProp(obj, x, y, z, surfaceY = null, name = '', rotY = 0) {
+  function placeSculptedProp(obj, x, y, z, surfaceY = null, name = '', rotY = 0, { exactCollision = false, surfaceMaterial = 'brass' } = {}) {
     obj.traverse((child) => {
       child.userData = child.userData || {};
-      child.userData.noCameraOcclude = true;
-      if (child.isMesh) child.raycast = () => {};
+      if (!exactCollision) {
+        child.userData.noCameraOcclude = true;
+        if (child.isMesh) child.raycast = () => {};
+      }
     });
     obj.position.set(x, y, z);
     obj.rotation.y = rotY;
@@ -256,17 +247,29 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       seatOnSurface(obj, surfaceY, 0.01);
       if (name) seatedProps.push({ name, mesh: obj, expectedSupportY: surfaceY });
     }
+    if (exactCollision) {
+      collisionWorld.addMeshCollider(obj, { climbable: true, surfaceMaterial });
+    }
     return obj;
   }
 
   /** Mounts one of Zone 1's 7 hybrid .glb hero prop slots with immediate sculpted fallback & silent swap. */
   function registerHeroSlot(path, fallbackMesh, opts = {}) {
+    const { exactCollision = false, surfaceMaterial = 'brass', onLoaded: userOnLoaded, ...loaderOpts } = opts;
+    let meshCol = null;
     const holder = loadStorybookModel({
       path,
       fallbackMesh,
       decorGroup,
-      ...opts,
+      ...loaderOpts,
+      onLoaded: (model, loadedHolder) => {
+        if (typeof userOnLoaded === 'function') userOnLoaded(model, loadedHolder);
+        if (meshCol) collisionWorld.refreshMeshCollider(meshCol);
+      },
     });
+    if (exactCollision) {
+      meshCol = collisionWorld.addMeshCollider(holder, { climbable: true, surfaceMaterial });
+    }
     heroModelSlots.push({ path, holder });
     if (opts.surfaceY !== null && opts.surfaceY !== undefined && opts.auditName) {
       seatedProps.push({ name: opts.auditName, mesh: holder, expectedSupportY: opts.surfaceY });
@@ -538,16 +541,21 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   windowSunPool.position.set(6.0, 0.025, 1.8);
   decorGroup.add(sunbeamA, sunbeamB, windowSunPool);
 
-  // Waist-high turned brass thimble of water (~0.76u tall) with glossy meniscus catching morning window sky
-  seatProp(addInvisibleCyl(-22.0, 0.37, 3.8, 0.48, 0.36, 0.76, 'agedBrass', 14), 0);
-  placeSculptedProp(createBrassThimble(sb), -22.0, 0, 3.8, 0, 'BrassThimble');
+  // Waist-high turned brass thimble of water (~0.76u tall) with exact mesh collider
+  placeSculptedProp(createBrassThimble(sb), -22.0, 0, 3.8, 0, 'BrassThimble', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'brass',
+  });
 
-  // Terraced stack of 3 sculpted leather-bound ledgers with ribbed spines & recessed cream pages
-  seatProp(addInvisibleBox(-17.8, 0.54, -5.8, 7.2, 1.12, 5.2, 'leather'), 0);
-  placeSculptedProp(createLeatherLedger(sb, { w: 7.2, h: 1.12, d: 5.2 }), -17.8, 0, -5.8, 0, 'Ledger1');
-  seatProp(addInvisibleBox(-17.2, 1.64, -6.4, 6.8, 1.12, 5.0, 'leather'), 1.11);
-  placeSculptedProp(createLeatherLedger(sb, { w: 6.8, h: 1.12, d: 5.0 }), -17.2, 1.11, -6.4, 1.11, 'Ledger2');
-  seatProp(addInvisibleBox(-16.6, 2.74, -7.0, 6.4, 1.12, 4.6, 'leather'), 2.22);
+  // Terraced stack of 3 sculpted leather-bound ledgers with exact mesh colliders
+  placeSculptedProp(createLeatherLedger(sb, { w: 7.2, h: 1.12, d: 5.2 }), -17.8, 0, -5.8, 0, 'Ledger1', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'leather',
+  });
+  placeSculptedProp(createLeatherLedger(sb, { w: 6.8, h: 1.12, d: 5.0 }), -17.2, 1.11, -6.4, 1.11, 'Ledger2', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'leather',
+  });
   placeSculptedProp(
     createLeatherLedger(sb, { w: 6.4, h: 1.12, d: 4.6, coverKey: 'cedarWood' }),
     -16.6,
@@ -555,9 +563,11 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     -7.0,
     2.22,
     'Ledger3',
+    0,
+    { exactCollision: true, surfaceMaterial: 'leather' },
   );
 
-  // Tilted 30 cm wooden ruler (7.5u long) leaning cleanly as a ramp onto Ledger 2 (y = 2.2)
+  // Tilted 30 cm wooden ruler (7.5u long) leaning cleanly as a ramp onto Ledger 2 with ONE exact OBB
   const rulerGeo = applyWorldBoxUVs(new BoxGeometry(7.5, 0.16, 1.05), 7.5, 0.16, 1.05, 4.5);
   const rulerVisual = new Mesh(rulerGeo, sb.oakWood);
   rulerVisual.position.set(-23.8, 1.12, -4.4);
@@ -568,21 +578,14 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   rulerVisual.add(rulerEdge);
   decorGroup.add(rulerVisual);
   collisionWorld.cameraOccluders.push(rulerVisual);
-  for (let i = 0; i < 16; i++) {
-    const f = (i + 0.5) / 16;
-    addBox(
-      -27.2 + f * 6.8,
-      f * 2.2 - 0.08,
-      -4.4,
-      0.52,
-      0.2,
-      1.05,
-      'oakWood',
-      true,
-      { isRampStep: true },
-      false,
-    ).visible = false;
-  }
+  collisionWorld.addOrientedBox(rulerVisual, {
+    halfW: 3.75,
+    halfH: 0.08,
+    halfD: 0.525,
+    climbable: true,
+    surfaceMaterial: 'wood',
+    isRampStep: true,
+  });
 
   // Pinned hand-painted parchment Clock Tower blueprint on desk
   const blueprint = markNoOcclude(
@@ -595,50 +598,38 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
     decorGroup.add(tack);
   }
 
-  // Hero Slot: zone1/teacup_saucer.glb — Sculpted porcelain teacup & saucer with decoupled walkable colliders
-  seatProp(addInvisibleCyl(-14.0, 0.22, 8.2, 2.5, 1.65, 0.46, 'porcelain', 14), 0);
-  seatProp(addInvisibleCyl(-14.0, 1.62, 8.2, 1.72, 1.15, 2.48, 'porcelain', 14), 0.38);
-  addInvisibleBox(-15.7, 2.32, 8.2, 0.85, 0.28, 0.36, 'porcelain');
-  addInvisibleBox(-16.18, 1.66, 8.2, 0.28, 1.55, 0.36, 'porcelain');
-  addInvisibleBox(-15.7, 0.98, 8.2, 0.85, 0.28, 0.36, 'porcelain');
+  // Hero Slot: zone1/teacup_saucer.glb — exact triangle-level collision derived directly from rendered model
   registerHeroSlot('zone1/teacup_saucer.glb', createTeacupSaucerFallback(sb), {
     targetHeight: 2.84,
     targetPos: [-14.0, 0, 8.2],
     surfaceY: 0,
     auditName: 'PorcelainTeacup',
+    exactCollision: true,
+    surfaceMaterial: 'porcelain',
   });
 
-  // Hero Slot: zone1/pocket_watch.glb — Half-open turned brass pocket watch nestling Echo A
-  seatProp(addInvisibleCyl(-13.8, 0.22, 1.2, 1.54, 1.48, 0.46, 'agedBrass', 14), 0);
-  seatProp(addInvisibleBox(-13.8, 1.44, -0.35, 2.6, 2.24, 0.32, 'agedBrass'), 0.32);
+  // Hero Slot: zone1/pocket_watch.glb — exact triangle-level collision derived directly from rendered model
   registerHeroSlot('zone1/pocket_watch.glb', createPocketWatchFallback(sb), {
     targetHeight: 2.48,
     targetPos: [-13.8, 0, 1.2],
     surfaceY: 0,
     auditName: 'PocketWatch',
+    exactCollision: true,
+    surfaceMaterial: 'brass',
   });
 
   // =========================================================================
   // 3. CENTER DESK — MANTEL CLOCK, MAGNIFIER & SUNKEN DRAWER (x: -12 to +14)
   // =========================================================================
-  // Hero Slot: zone1/mantel_clock.glb — Carved arched mantel clock framing 2 live rotating brass gears
+  // Hero Slot: zone1/mantel_clock.glb — exact triangle-level arch & DoubleSide cavity collision
   seatProp(addBox(-5.0, 0.06, -4.8, 11.4, 0.12, 6.2, 'velvetFelt', true, null, false), 0, 'ClockFeltMat');
-  // Plinth base (y: 0.11..1.11)
-  seatProp(addInvisibleBox(-5.0, 0.61, -6.1, 10.4, 1.0, 3.3, 'cedarWood'), 0.11);
-  // Straight side pilasters (y: 1.1..6.7, hugging inner & outer arch pillars cleanly)
-  addInvisibleBox(-9.22, 3.9, -6.1, 1.12, 5.6, 2.75, 'cedarWood');
-  addInvisibleBox(-0.78, 3.9, -6.1, 1.12, 5.6, 2.75, 'cedarWood');
-  // Solid recessed oak backplate (z: -7.52..-6.68, flush with visual backplate)
-  addInvisibleBox(-5.0, 4.4, -7.1, 8.6, 6.6, 0.85, 'oakWood');
-  // 3-tier arch-conforming crown colliders (zero invisible air walls above the curved shoulders!)
-  addInvisibleBox(-5.0, 7.15, -6.1, 8.2, 1.0, 2.7, 'cedarWood');
-  addInvisibleBox(-5.0, 8.15, -6.1, 5.9, 1.0, 2.7, 'cedarWood');
-  addInvisibleBox(-5.0, 8.98, -6.1, 3.6, 0.68, 2.7, 'cedarWood');
   registerHeroSlot('zone1/mantel_clock.glb', createMantelClockFallback(sb), {
     targetHeight: 9.8,
     targetPos: [-5.0, 0.11, -6.1],
     surfaceY: 0.11,
     auditName: 'MantelClock',
+    exactCollision: true,
+    surfaceMaterial: 'wood',
   });
 
   // 2 interlocking walkable brass gears (strictly inside grid cell x in [-12, 0), z in [-12, 0))
@@ -676,17 +667,14 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addClockGear(-6.8, 3.85, -3.35, 2.2, 8, CLOCK_GEAR_SPEED * 0.65);
   addClockGear(-2.7, 4.95, -3.35, 1.6, 6, -CLOCK_GEAR_SPEED * 0.9);
 
-  // Hero Slot: zone1/magnifying_glass.glb — Turned brass magnifier with crystal-clear specular glass lens
-  seatProp(addInvisibleCyl(6.2, 0.19, -2.0, 1.18, 1.28, 0.4, 'agedBrass', 12), 0);
-  seatProp(addInvisibleCyl(6.2, 1.95, -2.0, 0.22, 0.24, 3.2, 'agedBrass', 10), 0.36);
-  // Walkable brass lens crown & lower bezel perch so Spindle can crawl onto the magnifier
-  addInvisibleBox(6.2, 6.62, -2.0, 0.52, 0.36, 1.6, 'agedBrass');
-  addInvisibleBox(6.2, 3.28, -2.0, 0.52, 0.36, 1.6, 'agedBrass');
+  // Hero Slot: zone1/magnifying_glass.glb — exact triangle-level collision for base, stem, rim, and lens
   registerHeroSlot('zone1/magnifying_glass.glb', createMagnifyingGlassFallback(sb), {
     targetHeight: 6.75,
     targetPos: [6.2, 0, -2.0],
     surfaceY: 0,
     auditName: 'MagnifyingGlass',
+    exactCollision: true,
+    surfaceMaterial: 'brass',
   });
   const lightPatch = markNoOcclude(
     new Mesh(new PlaneGeometry(4.2, 4.2), createFloorGlowMaterial({ color: 0xfff0c0, opacity: 0.42 })),
@@ -695,15 +683,23 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   lightPatch.position.set(3.6, 0.03, -1.6);
   decorGroup.add(lightPatch);
 
-  // Sculpted brass wire spools & spiral coiled watch mainsprings for pounce/silk-bridge play
-  seatProp(addInvisibleCyl(-4.6, 0.83, 3.6, 0.98, 0.98, 1.66, 'agedBrass', 12), 0);
-  placeSculptedProp(createWireSpool(sb, { radius: 0.98, height: 1.66 }), -4.6, 0, 3.6, 0, 'WireSpoolA');
-  seatProp(addInvisibleCyl(1.8, 0.68, 5.2, 0.86, 0.86, 1.38, 'agedBrass', 12), 0);
-  placeSculptedProp(createWireSpool(sb, { radius: 0.86, height: 1.38 }), 1.8, 0, 5.2, 0, 'WireSpoolB');
-  seatProp(addInvisibleCyl(-1.0, 0.17, 2.2, 1.05, 1.05, 0.36, 'agedBrass', 12), 0);
-  placeSculptedProp(createWatchSpring(sb, { radius: 1.05 }), -1.0, 0, 2.2, 0, 'WatchSpringA');
-  seatProp(addInvisibleCyl(8.8, 0.17, 2.6, 1.05, 1.05, 0.36, 'agedBrass', 12), 0);
-  placeSculptedProp(createWatchSpring(sb, { radius: 1.05 }), 8.8, 0, 2.6, 0, 'WatchSpringB', 1.1);
+  // Sculpted brass wire spools & spiral coiled watch mainsprings with exact mesh colliders
+  placeSculptedProp(createWireSpool(sb, { radius: 0.98, height: 1.66 }), -4.6, 0, 3.6, 0, 'WireSpoolA', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'brass',
+  });
+  placeSculptedProp(createWireSpool(sb, { radius: 0.86, height: 1.38 }), 1.8, 0, 5.2, 0, 'WireSpoolB', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'brass',
+  });
+  placeSculptedProp(createWatchSpring(sb, { radius: 1.05 }), -1.0, 0, 2.2, 0, 'WatchSpringA', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'brass',
+  });
+  placeSculptedProp(createWatchSpring(sb, { radius: 1.05 }), 8.8, 0, 2.6, 0, 'WatchSpringB', 1.1, {
+    exactCollision: true,
+    surfaceMaterial: 'brass',
+  });
 
   // Half-pulled top tool drawer jutting out along front-center (sealed >=0.9u walls + overlapping corners)
   addBox(0, -2.625, 17.8, 13.0, 0.9, 6.8, 'oakWood', true);
@@ -713,11 +709,14 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addBox(0, -1.12, 20.92, 13.0, 3.05, 0.95, 'cedarWood', true);
   addBox(0, -0.95, 21.65, 3.2, 0.45, 0.65, 'agedBrass', true);
   // Sculpted watchmaker's screwdriver & curved brass tweezers seated flush on drawer floor (y = -2.175)
-  seatProp(addInvisibleBox(-3.2, -1.83, 17.4, 2.6, 0.72, 0.72, 'cedarWood'), -2.175);
-  seatProp(addInvisibleBox(-0.2, -1.96, 17.4, 3.6, 0.28, 0.28, 'darkIron'), -2.175);
-  placeSculptedProp(createScrewdriver(sb, { length: 6.2 }), -1.65, -2.175, 17.4, -2.175, 'DrawerScrewdriver');
-  seatProp(addInvisibleBox(2.2, -2.04, 19.1, 3.8, 0.3, 0.52, 'agedBrass'), -2.175);
-  placeSculptedProp(createBrassTweezers(sb, { length: 3.8 }), 2.2, -2.175, 19.1, -2.175, 'DrawerTweezers');
+  placeSculptedProp(createScrewdriver(sb, { length: 6.2 }), -1.65, -2.175, 17.4, -2.175, 'DrawerScrewdriver', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'wood',
+  });
+  placeSculptedProp(createBrassTweezers(sb, { length: 3.8 }), 2.2, -2.175, 19.1, -2.175, 'DrawerTweezers', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'brass',
+  });
   seatProp(addBox(-0.2, -1.64, 18.8, 0.32, 1.1, 3.2, 'oakWood', true), -2.175, 'DrawerDivider');
 
   // =========================================================================
@@ -725,12 +724,13 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   // =========================================================================
   addBox(0, 8.8, -14.8, 58.0, 13.5, 0.65, 'oakWood', true);
 
-  // Hero Slot: zone1/brass_calipers.glb — Curved bow calipers mounted on North pegboard with invisible colliders
-  addInvisibleBox(-20.5, 10.1, -14.15, 2.8, 5.4, 0.85, 'agedBrass');
+  // Hero Slot: zone1/brass_calipers.glb — exact triangle-level collision on curved bow calipers
   registerHeroSlot('zone1/brass_calipers.glb', createBrassCalipersFallback(sb), {
     targetHeight: 5.7,
     targetPos: [-20.5, 7.25, -14.18],
     surfaceY: null,
+    exactCollision: true,
+    surfaceMaterial: 'brass',
   });
   // Brass winding keys seated flush to pegboard
   for (const kx of [-13.0, 12.5]) {
@@ -749,18 +749,14 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   addBox(18.5, 9.4, -14.05, 0.45, 0.45, 1.4, 'darkIron', true);
   addCyl(18.5, 9.4, -13.4, 0.72, 0.52, 0.9, 'agedBrass', true, 12);
 
-  // Hero Slot: zone1/gooseneck_lamp.glb — Smooth curved brass gooseneck lamp with invisible walkable shell
-  seatProp(addInvisibleCyl(1.5, 0.44, -9.2, 2.0, 2.25, 0.9, 'darkIron', 14), 0);
-  addInvisibleCyl(1.5, 5.2, -9.2, 0.3, 0.34, 8.6, 'agedBrass', 10);
-  addInvisibleCyl(1.5, 11.8, -9.0, 0.28, 0.3, 6.2, 'agedBrass', 10);
-  addInvisibleBox(2.2, 15.2, -8.1, 1.6, 0.65, 2.0, 'agedBrass');
-  addInvisibleBox(3.1, 16.2, -6.9, 1.6, 0.65, 2.0, 'agedBrass');
-  addInvisibleCyl(3.8, 16.05, -5.8, 1.75, 3.1, 1.85, 'agedBrass', 14);
+  // Hero Slot: zone1/gooseneck_lamp.glb — exact triangle-level collision for curved neck, base, and shade
   registerHeroSlot('zone1/gooseneck_lamp.glb', createGooseneckLampFallback(sb), {
     targetHeight: 17.39,
     targetPos: [1.5, 0, -9.2],
     surfaceY: 0,
     auditName: 'GooseneckLamp',
+    exactCollision: true,
+    surfaceMaterial: 'brass',
   });
   const bulbMesh = markNoOcclude(new Mesh(new SphereGeometry(0.56, 14, 12), sb.lampBulb));
   bulbMesh.position.set(3.8, 15.52, -5.8);
@@ -970,17 +966,17 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
   seatProp(addInvisibleBox(19.5, 0.18, 4.2, 3.4, 0.36, 6.8, 'cedarWood'), 0);
   seatProp(addInvisibleCyl(19.5, 3.85, 4.2, 0.3, 0.42, 7.2, 'agedBrass', 10), 0.36);
   addInvisibleBox(19.5, 7.15, 4.2, 0.48, 0.45, 5.1, 'agedBrass');
-  // South weighing pan walkable surface synced dynamically to the moving brass dish floor
-  const southPanMesh = addInvisibleBox(
-    initialPanPose.panX,
-    initialPanPose.panFloorY - 0.08,
-    initialPanPose.panZ,
-    2.04,
-    0.16,
-    2.04,
-    'agedBrass',
-  );
-  const southPanCol = meshColliders.get(southPanMesh)?.[0] || null;
+  // South weighing pan walkable surface synced dynamically to the moving round brass dish floor
+  const southPanCol = collisionWorld.addCylinder({
+    cx: initialPanPose.panX,
+    cz: initialPanPose.panZ,
+    minY: initialPanPose.panFloorY - 0.16,
+    maxY: initialPanPose.panFloorY,
+    rBot: 1.02,
+    rTop: 1.02,
+    climbable: true,
+    surfaceMaterial: 'brass',
+  });
   // Sculpted stepped cedar & brass West loading ramp (clear of the moving dish rim at x = 18.40)
   const scaleRampDecor = markNoOcclude(new Group());
   scaleRampDecor.name = 'ScaleLoadingRamp';
@@ -1637,9 +1633,10 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       scalePlate.group.position.set(pose.panX, pose.panFloorY - 0.015, pose.panZ);
     }
     if (southPanCol) {
+      southPanCol.cx = pose.panX;
+      southPanCol.cz = pose.panZ;
       southPanCol.maxY = pose.panFloorY;
       southPanCol.minY = pose.panFloorY - 0.16;
-      southPanMesh.position.set(pose.panX, pose.panFloorY - 0.08, pose.panZ);
     }
   }
 

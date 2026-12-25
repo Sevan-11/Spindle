@@ -1,4 +1,4 @@
-import { Matrix3, Vector3 } from 'three';
+import { Box3, Matrix3, Mesh, Raycaster, Vector3 } from 'three';
 
 const _silkSampleA = new Vector3();
 const _silkSampleB = new Vector3();
@@ -7,15 +7,34 @@ const _obbDir = new Vector3();
 const _obbLocal = new Vector3();
 const _obbNormal = new Vector3();
 const _obbDown = new Vector3(0, -1, 0);
+const _meshRayOrigin = new Vector3();
+const _meshBroadBox = new Box3();
+const _meshNormMat = new Matrix3();
+const _meshWorldNormal = new Vector3();
+const _meshRaycaster = new Raycaster();
+const _meshHits = [];
+const _horizDirs = [
+  new Vector3(1, 0, 0),
+  new Vector3(-1, 0, 0),
+  new Vector3(0, 0, 1),
+  new Vector3(0, 0, -1),
+  new Vector3(Math.SQRT1_2, 0, Math.SQRT1_2),
+  new Vector3(-Math.SQRT1_2, 0, Math.SQRT1_2),
+  new Vector3(Math.SQRT1_2, 0, -Math.SQRT1_2),
+  new Vector3(-Math.SQRT1_2, 0, -Math.SQRT1_2),
+];
 
 /**
- * Spatial-hash accelerated collision world supporting AABBs, oriented boxes (OBBs),
- * rotating clockwork gears, and catenary silk bridges.
+ * Spatial-hash accelerated collision world supporting exact AABBs, oriented boxes (OBBs),
+ * analytical tapered cylinders/frustums, triangle-exact mesh colliders, rotating clockwork
+ * gears, and catenary silk bridges.
  */
 export class CollisionWorld {
   constructor() {
     this.boxes = [];
     this.orientedBoxes = [];
+    this.cylinders = [];
+    this.meshColliders = [];
     this.gears = [];
     this.silkBridges = [];
     this.anchorPins = [];
@@ -107,6 +126,269 @@ export class CollisionWorld {
     };
     this.orientedBoxes.push(obb);
     return obb;
+  }
+
+  /**
+   * Registers an exact analytical vertical cylinder or tapered cone-frustum collider.
+   * Zero square corners, zero stepped tiers — smooth circular collision at every height.
+   */
+  addCylinder({
+    cx,
+    cz,
+    minY,
+    maxY,
+    rBot,
+    rTop = rBot,
+    climbable = true,
+    surfaceMaterial = 'brass',
+    mesh = null,
+    noCameraOcclude = false,
+    ...rest
+  }) {
+    const cyl = {
+      cx,
+      cz,
+      minY,
+      maxY,
+      rBot: Math.max(0.01, rBot),
+      rTop: Math.max(0.01, rTop),
+      climbable: climbable !== false,
+      surfaceMaterial,
+      mesh,
+      noCameraOcclude: Boolean(noCameraOcclude),
+      userData: {
+        climbable: climbable !== false,
+        surfaceMaterial,
+      },
+      ...rest,
+    };
+    this.cylinders.push(cyl);
+    return cyl;
+  }
+
+  _cylinderRadiusAtY(cyl, y) {
+    const h = Math.max(1e-6, cyl.maxY - cyl.minY);
+    const t = Math.max(0, Math.min(1, (y - cyl.minY) / h));
+    return cyl.rBot + (cyl.rTop - cyl.rBot) * t;
+  }
+
+  _raycastCylinder(cyl, origin, dir, maxDist, padding = 0) {
+    const h = cyl.maxY - cyl.minY;
+    if (h <= 1e-6) return null;
+    const rBot = cyl.rBot + padding;
+    const rTop = cyl.rTop + padding;
+    const maxR = Math.max(rBot, rTop);
+    const minY = cyl.minY - padding;
+    const maxY = cyl.maxY + padding;
+    const effH = Math.max(1e-6, maxY - minY);
+
+    // Quick AABB rejection
+    const ox = origin.x - cyl.cx;
+    const oz = origin.z - cyl.cz;
+    if (
+      !this._intersectSlabs(
+        ox,
+        origin.y,
+        oz,
+        dir.x,
+        dir.y,
+        dir.z,
+        -maxR,
+        maxR,
+        minY,
+        maxY,
+        -maxR,
+        maxR,
+        maxDist,
+      )
+    ) {
+      return null;
+    }
+
+    let bestT = maxDist + 1e-9;
+    let bestNx = 0;
+    let bestNy = 0;
+    let bestNz = 0;
+    let found = false;
+
+    // 1. Top circular cap (y = maxY)
+    if (Math.abs(dir.y) > 1e-8) {
+      const tTop = (maxY - origin.y) / dir.y;
+      if (tTop >= 0 && tTop < bestT) {
+        const hx = ox + dir.x * tTop;
+        const hz = oz + dir.z * tTop;
+        if (hx * hx + hz * hz <= rTop * rTop) {
+          bestT = tTop;
+          bestNx = 0;
+          bestNy = 1;
+          bestNz = 0;
+          found = true;
+        }
+      }
+      // 2. Bottom circular cap (y = minY)
+      const tBot = (minY - origin.y) / dir.y;
+      if (tBot >= 0 && tBot < bestT) {
+        const hx = ox + dir.x * tBot;
+        const hz = oz + dir.z * tBot;
+        if (hx * hx + hz * hz <= rBot * rBot) {
+          bestT = tBot;
+          bestNx = 0;
+          bestNy = -1;
+          bestNz = 0;
+          found = true;
+        }
+      }
+    }
+
+    // 3. Exact curved lateral surface: (ox + t*dx)^2 + (oz + t*dz)^2 = (rBot + k*(oy + t*dy - minY))^2
+    const k = (rTop - rBot) / effH;
+    const r0 = rBot + k * (origin.y - minY);
+    const dr = k * dir.y;
+    const a = dir.x * dir.x + dir.z * dir.z - dr * dr;
+    const b = 2 * (ox * dir.x + oz * dir.z - r0 * dr);
+    const c = ox * ox + oz * oz - r0 * r0;
+
+    const trySideT = (tSide) => {
+      if (tSide < 0 || tSide >= bestT) return;
+      const hy = origin.y + dir.y * tSide;
+      if (hy < minY || hy > maxY) return;
+      const hx = ox + dir.x * tSide;
+      const hz = oz + dir.z * tSide;
+      const rAtH = Math.max(1e-5, rBot + k * (hy - minY));
+      let nx = hx / rAtH;
+      let ny = -k;
+      let nz = hz / rAtH;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      nx /= nLen;
+      ny /= nLen;
+      nz /= nLen;
+      bestT = tSide;
+      bestNx = nx;
+      bestNy = ny;
+      bestNz = nz;
+      found = true;
+    };
+
+    if (Math.abs(a) < 1e-8) {
+      if (Math.abs(b) > 1e-8) {
+        trySideT(-c / b);
+      }
+    } else {
+      const disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        const sqrtD = Math.sqrt(disc);
+        const inv2a = 0.5 / a;
+        trySideT((-b - sqrtD) * inv2a);
+        trySideT((-b + sqrtD) * inv2a);
+      }
+    }
+
+    if (!found || bestT > maxDist) return null;
+    return {
+      distance: bestT,
+      point: new Vector3(
+        origin.x + dir.x * bestT,
+        origin.y + dir.y * bestT,
+        origin.z + dir.z * bestT,
+      ),
+      normal: new Vector3(bestNx, bestNy, bestNz),
+      type: 'cylinder',
+      ref: cyl,
+      climbable: cyl.climbable,
+      surfaceMaterial: cyl.surfaceMaterial,
+      userData: cyl.userData,
+    };
+  }
+
+  /**
+   * Registers an exact triangle-mesh collider derived directly from a visible Object3D
+   * (hero GLBs, sculpted props, curved arches). Broadphase Box3 skips distant queries in ~10ns.
+   */
+  addMeshCollider(
+    rootObject,
+    { climbable = true, surfaceMaterial = 'brass', noCameraOcclude = false, ...rest } = {},
+  ) {
+    const entry = {
+      root: rootObject,
+      meshes: [],
+      bounds: new Box3(),
+      climbable: climbable !== false,
+      surfaceMaterial,
+      noCameraOcclude: Boolean(noCameraOcclude),
+      userData: {
+        climbable: climbable !== false,
+        surfaceMaterial,
+      },
+      ...rest,
+    };
+    this.refreshMeshCollider(entry);
+    this.meshColliders.push(entry);
+    return entry;
+  }
+
+  /** Re-collects visible meshes and recomputes world-space broadphase bounds after GLB swap/move. */
+  refreshMeshCollider(entry) {
+    if (!entry || !entry.root) return;
+    entry.root.updateMatrixWorld(true);
+    entry.meshes.length = 0;
+    entry.bounds.makeEmpty();
+    entry.root.traverse((child) => {
+      if (!child || !child.isMesh || !child.geometry) return;
+      if (child.userData && child.userData.noCollision) return;
+      if (child.material && child.material.transparent && child.material.opacity < 0.25) return;
+      entry.meshes.push(child);
+      entry.bounds.expandByObject(child);
+    });
+  }
+
+  _raycastMeshCollider(entry, origin, dir, maxDist, padding = 0) {
+    if (entry.disabled || !entry.meshes.length || entry.bounds.isEmpty()) return null;
+    const b = entry.bounds;
+    const pad = padding + 0.05;
+    _meshBroadBox.min.set(b.min.x - pad, b.min.y - pad, b.min.z - pad);
+    _meshBroadBox.max.set(b.max.x + pad, b.max.y + pad, b.max.z + pad);
+
+    _meshRaycaster.set(origin, dir);
+    _meshRaycaster.near = 0;
+    _meshRaycaster.far = maxDist + 1e-4;
+    if (!_meshBroadBox.containsPoint(origin) && !_meshRaycaster.ray.intersectsBox(_meshBroadBox)) {
+      return null;
+    }
+
+    _meshHits.length = 0;
+    // Call Mesh.prototype.raycast directly so legacy raycast-muted visual props still collide accurately
+    for (let m = 0; m < entry.meshes.length; m++) {
+      const mesh = entry.meshes[m];
+      if (!mesh.visible) continue;
+      Mesh.prototype.raycast.call(mesh, _meshRaycaster, _meshHits);
+    }
+    if (_meshHits.length === 0) return null;
+
+    let closest = _meshHits[0];
+    for (let i = 1; i < _meshHits.length; i++) {
+      if (_meshHits[i].distance < closest.distance) closest = _meshHits[i];
+    }
+    if (closest.distance > maxDist) return null;
+
+    if (closest.face && closest.face.normal) {
+      _meshNormMat.getNormalMatrix(closest.object.matrixWorld);
+      _meshWorldNormal.copy(closest.face.normal).applyMatrix3(_meshNormMat).normalize();
+      if (_meshWorldNormal.dot(dir) > 0) _meshWorldNormal.negate();
+    } else {
+      _meshWorldNormal.set(0, 1, 0);
+    }
+
+    return {
+      distance: closest.distance,
+      point: closest.point.clone(),
+      normal: _meshWorldNormal.clone(),
+      type: 'mesh',
+      ref: entry,
+      mesh: closest.object,
+      climbable: entry.climbable,
+      surfaceMaterial: entry.surfaceMaterial,
+      userData: entry.userData,
+    };
   }
 
   _intersectSlabs(origX, origY, origZ, dirX, dirY, dirZ, minX, maxX, minY, maxY, minZ, maxZ, maxDist) {
@@ -409,6 +691,26 @@ export class CollisionWorld {
       }
     }
 
+    for (let idx = 0; idx < this.cylinders.length; idx++) {
+      const cyl = this.cylinders[idx];
+      if (cyl.disabled || cyl.chunkCulled) continue;
+      const hit = this._raycastCylinder(cyl, origin, dir, bestDist, padding);
+      if (hit && hit.distance <= bestDist) {
+        bestDist = hit.distance;
+        bestHit = hit;
+      }
+    }
+
+    for (let idx = 0; idx < this.meshColliders.length; idx++) {
+      const entry = this.meshColliders[idx];
+      if (entry.disabled) continue;
+      const hit = this._raycastMeshCollider(entry, origin, dir, bestDist, padding);
+      if (hit && hit.distance <= bestDist) {
+        bestDist = hit.distance;
+        bestHit = hit;
+      }
+    }
+
     return bestHit;
   }
 
@@ -545,6 +847,42 @@ export class CollisionWorld {
       }
     }
 
+    for (let idx = 0; idx < this.cylinders.length; idx++) {
+      const cyl = this.cylinders[idx];
+      if (cyl.disabled || cyl.chunkCulled || !cyl.climbable) continue;
+      if (cyl.maxY > upperY || cyl.maxY < lowerY) continue;
+      const dx = x - cyl.cx;
+      const dz = z - cyl.cz;
+      const rEff = cyl.rTop + footprint;
+      if (dx * dx + dz * dz <= rEff * rEff && (!best || cyl.maxY > best.y)) {
+        best = {
+          type: 'cylinder',
+          y: cyl.maxY,
+          ref: cyl,
+          normal: new Vector3(0, 1, 0),
+          climbable: true,
+          surfaceMaterial: cyl.surfaceMaterial || 'brass',
+        };
+      }
+    }
+
+    for (let idx = 0; idx < this.meshColliders.length; idx++) {
+      const entry = this.meshColliders[idx];
+      if (entry.disabled || !entry.climbable) continue;
+      _silkSampleA.set(x, upperY, z);
+      const hit = this._raycastMeshCollider(entry, _silkSampleA, _obbDown, upperY - lowerY, 0);
+      if (hit && hit.normal.y > 0.25 && hit.point.y <= upperY && hit.point.y >= lowerY && (!best || hit.point.y > best.y)) {
+        best = {
+          type: 'mesh',
+          y: hit.point.y,
+          ref: entry,
+          normal: hit.normal,
+          climbable: true,
+          surfaceMaterial: entry.surfaceMaterial || 'brass',
+        };
+      }
+    }
+
     for (let idx = 0; idx < this.gears.length; idx++) {
       const gear = this.gears[idx];
       if (gear.topY <= upperY && gear.topY >= lowerY && this.isPointOnGear(gear, x, z, footprint) && (!best || gear.topY > best.y)) {
@@ -632,6 +970,40 @@ export class CollisionWorld {
           ref: obb,
           climbable: obb.climbable,
           surfaceMaterial: obb.surfaceMaterial,
+        };
+      }
+    }
+
+    for (let idx = 0; idx < this.cylinders.length; idx++) {
+      const cyl = this.cylinders[idx];
+      if (cyl.disabled || cyl.chunkCulled) continue;
+      if (cyl.maxY > y + 0.12) continue;
+      const dx = x - cyl.cx;
+      const dz = z - cyl.cz;
+      const rEff = cyl.rTop + footprint;
+      if (dx * dx + dz * dz <= rEff * rEff && (!best || cyl.maxY > best.y)) {
+        best = {
+          type: 'cylinder',
+          y: cyl.maxY,
+          ref: cyl,
+          climbable: cyl.climbable,
+          surfaceMaterial: cyl.surfaceMaterial || 'brass',
+        };
+      }
+    }
+
+    for (let idx = 0; idx < this.meshColliders.length; idx++) {
+      const entry = this.meshColliders[idx];
+      if (entry.disabled) continue;
+      _silkSampleA.set(x, y + 0.12, z);
+      const hit = this._raycastMeshCollider(entry, _silkSampleA, _obbDown, 16, 0);
+      if (hit && hit.normal.y > 0.25 && hit.point.y <= y + 0.12 && (!best || hit.point.y > best.y)) {
+        best = {
+          type: 'mesh',
+          y: hit.point.y,
+          ref: entry,
+          climbable: entry.climbable,
+          surfaceMaterial: entry.surfaceMaterial || 'brass',
         };
       }
     }
@@ -760,12 +1132,68 @@ export class CollisionWorld {
         pos.copy(_obbLocal).applyMatrix4(obb.matrixWorld);
       }
     }
+
+    for (let idx = 0; idx < this.cylinders.length; idx++) {
+      const cyl = this.cylinders[idx];
+      if (cyl.disabled || cyl.chunkCulled || pos.y + 0.05 <= cyl.minY || pos.y >= cyl.maxY - 0.02) {
+        continue;
+      }
+      const rAtY = this._cylinderRadiusAtY(cyl, pos.y);
+      const dx = pos.x - cyl.cx;
+      const dz = pos.z - cyl.cz;
+      const distSq = dx * dx + dz * dz;
+      const minClear = rAtY + radius;
+      if (distSq < minClear * minClear) {
+        if (distSq < rAtY * rAtY && cyl.maxY - pos.y < 0.25 && (cyl.maxY - cyl.minY >= 0.6 || cyl.minY < 0)) {
+          pos.y = cyl.maxY;
+          continue;
+        }
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const push = minClear - dist;
+          pos.x += (dx / dist) * push;
+          pos.z += (dz / dist) * push;
+        } else {
+          pos.x = cyl.cx + minClear;
+        }
+      }
+    }
+
+    for (let idx = 0; idx < this.meshColliders.length; idx++) {
+      const entry = this.meshColliders[idx];
+      if (entry.disabled || !entry.meshes.length || entry.bounds.isEmpty()) continue;
+      const b = entry.bounds;
+      if (
+        pos.x < b.min.x - radius ||
+        pos.x > b.max.x + radius ||
+        pos.y < b.min.y - 0.08 ||
+        pos.y > b.max.y + 0.08 ||
+        pos.z < b.min.z - radius ||
+        pos.z > b.max.z + radius
+      ) {
+        continue;
+      }
+      _meshRayOrigin.set(pos.x, pos.y + 0.14, pos.z);
+      for (let d = 0; d < _horizDirs.length; d++) {
+        const dir = _horizDirs[d];
+        const hit = this._raycastMeshCollider(entry, _meshRayOrigin, dir, radius + 0.02, 0);
+        if (hit && hit.distance < radius) {
+          const push = radius - hit.distance;
+          pos.x -= dir.x * push;
+          pos.z -= dir.z * push;
+          _meshRayOrigin.x = pos.x;
+          _meshRayOrigin.z = pos.z;
+        }
+      }
+    }
   }
 
-  /** Clears all boxes, OBBs, gears, silk bridges, anchors, and camera occluders before loading another zone. */
+  /** Clears all boxes, OBBs, cylinders, mesh colliders, gears, silk bridges, anchors, and camera occluders before loading another zone. */
   clear() {
     this.boxes.length = 0;
     this.orientedBoxes.length = 0;
+    this.cylinders.length = 0;
+    this.meshColliders.length = 0;
     this.gears.length = 0;
     this.silkBridges.length = 0;
     this.anchorPins.length = 0;

@@ -138,7 +138,7 @@ export function buildZone2Garden(scene, collisionWorld, puzzleSystem = null, ren
   const sb = getStorybookMaterials();
   const wcTex = getWatercolorTextures();
   const builder = createZoneBuilder({ root, decorGroup, collisionWorld, sb });
-  const { addBox, addCyl, addInvisibleBox, addInvisibleCyl, seatProp, placeSculptedProp, markNoOcclude, walkables, seatedProps } = builder;
+  const { addBox, addCyl, addInvisibleBox, seatProp, placeSculptedProp, markNoOcclude, walkables, seatedProps } = builder;
 
   // Floating golden garden pollen motes
   const pollenMotes = createFloatingMotes(
@@ -236,9 +236,10 @@ export function buildZone2Garden(scene, collisionWorld, puzzleSystem = null, ren
   // Stepping terracotta flower pots climbing up to the watering can & valve
   seatProp(addCyl(-16.2, 0.75, 10.5, 1.15, 0.85, 1.5, 'terracottaPot', true, 14), 0, 'PotStepA');
   seatProp(addCyl(-13.8, 1.35, 8.0, 1.25, 0.92, 2.7, 'terracottaPot', true, 14), 0, 'PotStepB');
-  seatProp(addInvisibleCyl(-9.5, 3.25, 10.5, 1.38, 1.52, 2.9, 'agedBrass', 12), 1.8);
-  addInvisibleBox(-7.4, 3.8, 10.5, 1.8, 0.65, 0.65, 'agedBrass');
-  placeSculptedProp(buildCopperWateringCan(sb), -9.5, 1.8, 10.5, 1.8, 'CopperWateringCan');
+  placeSculptedProp(buildCopperWateringCan(sb), -9.5, 1.8, 10.5, 1.8, 'CopperWateringCan', 0, {
+    exactCollision: true,
+    surfaceMaterial: 'brass',
+  });
 
   // Animated valve wheel + floating cork platform rising gently after Wing 1 latch pulls
   const wateringValve = markNoOcclude(new Mesh(new TorusGeometry(0.55, 0.09, 8, 16), sb.agedBrass));
@@ -250,8 +251,8 @@ export function buildZone2Garden(scene, collisionWorld, puzzleSystem = null, ren
   const corkMesh = new Mesh(new CylinderGeometry(1.5, 1.5, 0.45, 14), sb.cedarWood);
   corkFloatGroup.add(corkMesh);
   root.add(corkFloatGroup);
-  const corkCol = collisionWorld.addBox({
-    minX: -6.7, maxX: -3.7, minY: 1.68, maxY: 2.12, minZ: 4.7, maxZ: 7.7,
+  const corkCol = collisionWorld.addCylinder({
+    cx: -5.2, cz: 6.2, minY: 1.675, maxY: 2.125, rBot: 1.5, rTop: 1.5,
     climbable: true, surfaceMaterial: 'wood', mesh: corkMesh,
   });
 

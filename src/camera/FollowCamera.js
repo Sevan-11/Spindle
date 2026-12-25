@@ -1,4 +1,5 @@
 import { MathUtils, Matrix4, Quaternion, Raycaster, Vector3 } from 'three';
+import { CameraOcclusionFader } from './CameraOcclusionFader.js';
 
 const WORLD_UP = new Vector3(0, 1, 0);
 const BASIS_RIGHT = new Vector3(1, 0, 0);
@@ -129,6 +130,21 @@ export class FollowCamera {
     this._camScratchC = new Vector3();
     this._whiskerOut = { dist: 3.85, occluded: false, hitGear: false };
     this.applyViewport(initW, initH);
+    this.occlusionFader = new CameraOcclusionFader({ fadeOpacity: 0.18 });
+  }
+
+  /** Attaches the active zone root so objects between camera and Spindle smoothly drop opacity. */
+  setOcclusionRoot(root) {
+    if (this.occlusionFader) {
+      this.occlusionFader.setRoot(root);
+    }
+  }
+
+  /** Restores all faded meshes cleanly (call on zone switch, title return, or victory). */
+  clearOcclusionFade() {
+    if (this.occlusionFader) {
+      this.occlusionFader.clear();
+    }
   }
 
   /** Resets all dynamic momentum, shake, peel, and look-ahead offsets cleanly. */
@@ -924,6 +940,9 @@ export class FollowCamera {
     }
 
     this._applyCameraTransform(_finalPos, _finalLookAt, _bankedUp);
+    if (this.occlusionFader) {
+      this.occlusionFader.update(dt, _finalPos, _spiderCenter, _rightVec);
+    }
   }
 
   updateTitleOrbit(elapsedSec) {

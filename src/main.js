@@ -161,6 +161,7 @@ async function bootstrap() {
   const followCamera = new FollowCamera(camera, collisionWorld, {
     cameraMode: settingsStore.get('cameraMode'),
   });
+  followCamera.setOcclusionRoot(world.root);
 
   const particles = new ImpactParticles(scene);
   spider.onScuttleStep = (mat) => audio.playScuttleStep(mat);
@@ -433,6 +434,7 @@ async function bootstrap() {
       focusPounce.cancel();
       grappleSystem.detach();
       silkSystem.cancelPending();
+      followCamera.clearOcclusionFade();
       puzzleSystem.clear();
       collisionWorld.clear();
       if (world && world.root) {
@@ -441,6 +443,7 @@ async function bootstrap() {
       activeZoneId = nextZoneId;
       activeZoneMeta = getZoneMeta(nextZoneId);
       world = await activeZoneMeta.load(scene, collisionWorld, puzzleSystem, renderer);
+      followCamera.setOcclusionRoot(world.root);
       if (world && world.spawnPoint) {
         SPAWN_POSITION.copy(world.spawnPoint);
       }
