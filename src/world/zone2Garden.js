@@ -33,6 +33,7 @@ import {
   buildStoryClueHalo,
   buildWaterSpillPuddle,
 } from './storyProps.js';
+import { addGuardRail, addKneeBrace, addSupportPost, addTimberLadder } from './humanArchitecture.js';
 import {
   ZONE2_MEMORY_LINES,
   createZone2MilestoneState,
@@ -288,8 +289,14 @@ export function buildZone2Garden(scene, collisionWorld, puzzleSystem = null, ren
   for (const ty of [3.2, 6.4, 9.6, 12.8, 15.2]) {
     addBox(0, ty, -15.2, 26.2, 0.48, 0.68, 'oakWood', true);
   }
-  // North Wind Chime Arbor shelf (y = 12.8)
+  // North Wind Chime Arbor shelf (y = 12.8) supported by heavy timber posts, braces & orchard ladder
   addBox(0, 13.0, -13.4, 9.6, 0.52, 3.6, 'cedarWood', true);
+  addSupportPost(decorGroup, sb, { x: -4.2, z: -12.1, yBot: 0, yTop: 12.8, size: 0.72, matKey: 'oakWood' });
+  addSupportPost(decorGroup, sb, { x: 4.2, z: -12.1, yBot: 0, yTop: 12.8, size: 0.72, matKey: 'oakWood' });
+  addKneeBrace(decorGroup, sb, { x1: -4.2, y1: 9.8, z1: -12.1, x2: -2.0, y2: 12.75, z2: -12.1 });
+  addKneeBrace(decorGroup, sb, { x1: 4.2, y1: 9.8, z1: -12.1, x2: 2.0, y2: 12.75, z2: -12.1 });
+  // Gardener's leaning wooden orchard ladder from courtyard up onto the North Wind Chime Arbor
+  addTimberLadder(decorGroup, sb, { x: -4.6, z: -11.4, yBot: 0, yTop: 13.26, facing: 'z', width: 2.0 });
 
   // 5 Animated swaying brass wind chimes hanging beneath the arbor
   const chimeMeshes = [];
@@ -336,10 +343,18 @@ export function buildZone2Garden(scene, collisionWorld, puzzleSystem = null, ren
   }
   addBox(12.1, 18.95, 4.2, 13.8, 0.55, 0.9, 'cedarWood', true);
   addBox(12.1, 18.95, 13.8, 13.8, 0.55, 0.9, 'cedarWood', true);
-  // Stepping plank bridge connecting North Arbor (y=13) -> Pergola (y=18.6) via mid-height urns
+  // Corner trellis landing bridges grounded cleanly with support posts & diagonal braces
   addBox(13.5, 9.4, -5.2, 5.2, 0.5, 2.6, 'oakWood', true);
+  addSupportPost(decorGroup, sb, { x: 15.6, z: -5.2, yBot: 0, yTop: 9.2, size: 0.68, matKey: 'cedarWood' });
+  addKneeBrace(decorGroup, sb, { x1: 15.6, y1: 6.4, z1: -5.2, x2: 12.2, y2: 9.18, z2: -5.2 });
   addBox(14.8, 13.8, -0.5, 4.4, 0.5, 3.2, 'oakWood', true);
+  addSupportPost(decorGroup, sb, { x: 16.5, z: -0.5, yBot: 0, yTop: 13.6, size: 0.68, matKey: 'cedarWood' });
+  addKneeBrace(decorGroup, sb, { x1: 16.5, y1: 10.6, z1: -0.5, x2: 13.4, y2: 13.58, z2: -0.5 });
   addBox(12.1, 18.95, 9.0, 4.2, 0.45, 9.2, 'cedarWood', true);
+  // Human maintenance ladder climbing from courtyard stone straight up onto the Pergola deck
+  addTimberLadder(decorGroup, sb, { x: 6.0, z: 3.6, yBot: 0, yTop: 19.2, facing: 'z', width: 2.0 });
+  addTimberLadder(decorGroup, sb, { x: 13.5, z: -3.6, yBot: 9.6, yTop: 14.05, facing: 'z', width: 1.8 });
+  addGuardRail(decorGroup, sb, { x: 12.1, y: 19.18, z: 13.4, length: 11.4, axis: 'x', matKey: 'cedarWood' });
 
   // Coiled brass garden hose reel beside the SE urn for extra climbing joy
   seatProp(addCyl(11.0, 1.0, 11.6, 1.25, 1.25, 2.0, 'darkIron', true, 14), 0, 'HoseReel');
