@@ -192,6 +192,10 @@ export class SpiderController {
       return;
     }
     this._lastVisualOpacity = clamped;
+    if (this.rig && typeof this.rig.setOpacity === 'function') {
+      this.rig.setOpacity(clamped);
+      return;
+    }
     if (!this._visualMats && this.rig && this.rig.bodyGroup) {
       const seen = new Set();
       this.rig.bodyGroup.traverse((obj) => {
