@@ -26,6 +26,13 @@ import {
 } from '../render/watercolorToolkit.js';
 import { applyWindDraftForces, createWindDraftColumn, createZoneBuilder } from './zoneKit.js';
 import {
+  buildBellRopeCoil,
+  buildBrassSpectacles,
+  buildClockToothMallet,
+  buildStoryClueHalo,
+  buildTeaFlask,
+} from './storyProps.js';
+import {
   ZONE4_MEMORY_LINES,
   createZone4MilestoneState,
   enforceZone4Enclosure,
@@ -330,6 +337,32 @@ export function buildZone4ClockTower(scene, collisionWorld, puzzleSystem = null,
     });
     markNoOcclude(ringLever3.group);
 
+    // Physical storytelling evidence seated directly beside each Zone IV memory lever
+    const vaultSpecs = buildBrassSpectacles(sb, { scale: 1.5, withSilk: true });
+    vaultSpecs.position.set(9.8, 4.53, -15.4);
+    vaultSpecs.rotation.y = -0.35;
+    const teaFlaskRig = buildTeaFlask(sb);
+    teaFlaskRig.group.position.set(10.9, 4.53, -15.6);
+    const vaultHalo = buildStoryClueHalo(1.55);
+    vaultHalo.position.set(10.4, 4.54, -15.5);
+    decorGroup.add(vaultSpecs, teaFlaskRig.group, vaultHalo);
+    // Keep reference for gentle steam animation inside update()
+    decorGroup.userData.teaFlaskRig = teaFlaskRig;
+
+    const dialMallet = buildClockToothMallet(sb);
+    dialMallet.position.set(13.6, 18.86, 1.8);
+    dialMallet.rotation.y = 0.55;
+    const dialHalo = buildStoryClueHalo(1.3);
+    dialHalo.position.set(13.6, 18.88, 1.8);
+    decorGroup.add(dialMallet, dialHalo);
+
+    const belfryRope = buildBellRopeCoil(sb);
+    belfryRope.position.set(-12.6, 33.86, 10.6);
+    belfryRope.rotation.y = 0.45;
+    const belfryHalo = buildStoryClueHalo(1.4, 0xd8f4ff);
+    belfryHalo.position.set(-12.6, 33.88, 10.6);
+    decorGroup.add(belfryRope, belfryHalo);
+
     // Central Great Bell Clapper / Noon Lever — unlocked ONLY once all 3 Escapement Rings ignite!
     bellLever = puzzleSystem.addPullLever({
       x: 0.0, y: 37.35, z: -2.2,
@@ -474,6 +507,9 @@ export function buildZone4ClockTower(scene, collisionWorld, puzzleSystem = null,
       _time += stepDt;
       updateWatercolorTime(stepDt);
       towerMotes.update(stepDt);
+      if (decorGroup.userData.teaFlaskRig) {
+        decorGroup.userData.teaFlaskRig.update(_time);
+      }
       for (let i = 0; i < windDrafts.length; i++) {
         windDrafts[i].update(stepDt);
       }

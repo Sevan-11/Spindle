@@ -22,6 +22,12 @@ import {
 } from '../render/watercolorToolkit.js';
 import { applyWindDraftForces, createWindDraftColumn, createZoneBuilder } from './zoneKit.js';
 import {
+  buildJammedWrenchBrakeProp,
+  buildNoonDialPlaque,
+  buildOilCan,
+  buildStoryClueHalo,
+} from './storyProps.js';
+import {
   ZONE3_MEMORY_LINES,
   createZone3MilestoneState,
   enforceZone3Enclosure,
@@ -234,6 +240,30 @@ export function buildZone3Windmill(scene, collisionWorld, puzzleSystem = null, r
       onActivate: () => triggerMemory('loft', 2, 'THE SAIL LOFT'),
     });
     markNoOcclude(brakeLoft.group);
+
+    // Physical storytelling evidence seated directly beside each Zone III memory lever
+    const millOilCan = buildOilCan(sb, { tipped: true, withPuddle: true });
+    millOilCan.position.set(-12.2, 6.28, -4.4);
+    millOilCan.rotation.y = 0.7;
+    const hopperHalo = buildStoryClueHalo(1.2);
+    hopperHalo.position.set(-12.2, 6.3, -4.4);
+    decorGroup.add(millOilCan, hopperHalo);
+
+    // Signature visual clue: oversized antique brass wrench visibly jammed into the brake gear wheel!
+    const jammedWrench = buildJammedWrenchBrakeProp(sb);
+    jammedWrench.position.set(2.4, 14.36, -15.6);
+    jammedWrench.rotation.y = -0.25;
+    const crownHalo = buildStoryClueHalo(2.0);
+    crownHalo.position.set(2.4, 14.38, -15.6);
+    decorGroup.add(jammedWrench, crownHalo);
+
+    // Miniature 11:59 noon dial plaque on stand overlooking the Skyway Shutter east toward the tower
+    const loftDial = buildNoonDialPlaque(sb, { onStand: true });
+    loftDial.position.set(-11.4, 28.36, -2.2);
+    loftDial.rotation.y = Math.PI * 0.5;
+    const loftHalo = buildStoryClueHalo(1.1);
+    loftHalo.position.set(-11.4, 28.38, -2.2);
+    decorGroup.add(loftDial, loftHalo);
 
     skywayShutter = puzzleSystem.addMovingGate({
       x: 19.6, y: 33.7, z: 0,

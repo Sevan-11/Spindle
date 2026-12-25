@@ -29,6 +29,12 @@ import {
 } from '../render/watercolorToolkit.js';
 import { batchStaticGeometry } from '../render/staticBatcher.js';
 import {
+  buildBrassSpectacles,
+  buildNoonDialPlaque,
+  buildSilkNestCushion,
+  buildStoryClueHalo,
+} from './storyProps.js';
+import {
   createApothecaryVial,
   createBalanceScaleFallback,
   createBrassCalipersFallback,
@@ -1324,6 +1330,25 @@ export function buildZone1Workbench(scene, collisionWorld, puzzleSystem = null, 
       },
     });
     markNoOcclude(lampLever.group);
+
+    // Physical storytelling evidence seated directly beside each Zone I memory lever
+    const z1SilkNest = buildSilkNestCushion(sb);
+    z1SilkNest.position.set(3.8, -2.175, 16.4);
+    const z1DrawerHalo = buildStoryClueHalo(1.1);
+    z1DrawerHalo.position.set(3.8, -2.16, 16.4);
+    decorGroup.add(z1SilkNest, z1DrawerHalo);
+
+    const z1Specs = buildBrassSpectacles(sb, { scale: 1.45, withSilk: true });
+    z1Specs.position.set(-5.9, 8.65, -5.0);
+    z1Specs.rotation.y = 0.25;
+    const z1SpecsHalo = buildStoryClueHalo(1.15);
+    z1SpecsHalo.position.set(-5.9, 8.67, -5.0);
+    decorGroup.add(z1Specs, z1SpecsHalo);
+
+    const z1NoonPlaque = buildNoonDialPlaque(sb, { onStand: false });
+    z1NoonPlaque.position.set(3.65, 17.55, -5.25);
+    z1NoonPlaque.rotation.y = 0.45;
+    decorGroup.add(z1NoonPlaque);
 
     gramWeights.push(weightDrawer, weightClock, weightLamp);
     gramWeight = weightDrawer;
